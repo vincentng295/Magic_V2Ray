@@ -1,4 +1,8 @@
-# Magic V2Ray v5.0 Release Notes
+# Magic V2Ray v5.0.1 Release Notes
+
+Fix UI
+
+## Magic V2Ray v5.0 Release Notes
 
 ### Highlights
 
