@@ -1406,6 +1406,7 @@ extras  uri, name, exclude</pre>
                         <option value="xhttp">xhttp</option>
                         <option value="h2">h2</option>
                         <option value="grpc">grpc</option>
+                        <option value="xdrive">xdrive</option>
                     </select>
                 </div>
 
@@ -1499,6 +1500,33 @@ extras  uri, name, exclude</pre>
                     <div class="edit-item-field">
                         <label data-i18n="lbl_xhttp_extra">XHTTP Extra</label>
                         <textarea id="edit-xhttp-extra" rows="3" placeholder='{"noGRPCHeader":false}'></textarea>
+                    </div>
+                </div>
+
+                <!-- XDRIVE subfields (VLESS only; mux is always forced on) -->
+                <div id="subfields-xdrive" class="conditional-fields">
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_xdrive_service">xdrive service</label>
+                        <select id="edit-xdrive-service">
+                            <option value="google-drive">google-drive</option>
+                            <option value="s3">s3</option>
+                            <option value="template">template</option>
+                            <option value="local">local</option>
+                        </select>
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_xdrive_folder">xdrive remote folder</label>
+                        <input type="text" id="edit-xdrive-folder" placeholder="/xdrive/remote/folder">
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_xdrive_secrets">xdrive secrets</label>
+                        <input type="text" id="edit-xdrive-secrets" placeholder="secret-key" autocomplete="off" spellcheck="false">
+                        <small class="field-hint" data-i18n="hint_xdrive_secrets">Comma-separated (Google Drive: ClientID,ClientSecret,RefreshToken; S3: AccessKey,SecretKey[,SessionToken]).</small>
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_xdrive_extra">xdrive extra (JSON)</label>
+                        <textarea id="edit-xdrive-extra" rows="3" spellcheck="false" placeholder='{ "xdriveobj" : "value" }'></textarea>
+                        <small class="field-hint" data-i18n="hint_xdrive_extra">Raw XDriveObject JSON (s3, template, xmux, eagerWindowMs...). Mux is always enabled for xdrive; VLESS encryption is required.</small>
                     </div>
                 </div>
 

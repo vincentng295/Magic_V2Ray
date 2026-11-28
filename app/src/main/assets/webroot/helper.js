@@ -867,6 +867,21 @@ function _buildPolicyGroupOutbounds(settings) {
     return result;
 }
 
+// XDRIVE (Xray-core v26.11.8+): streamSettings.xdriveSettings. Share-link
+// params: service, folder (=remoteFolder), secrets (comma-separated; Google
+// Drive: ClientID,ClientSecret,RefreshToken), extra (raw XDriveObject JSON,
+// merged on top: s3 / template / xmux / eagerWindowMs ...).
+function _buildXdriveSettings(p) {
+    const xs = {
+        service: p.get('service') || 'google-drive',
+        remoteFolder: p.get('folder') || '',
+        secrets: (p.get('secrets') || '').split(',').map(s => s.trim()).filter(Boolean)
+    };
+    const extra = p.get('extra');
+    if (extra) { try { Object.assign(xs, JSON.parse(extra)); } catch (e) {} }
+    return xs;
+}
+
 // FinalMask (streamSettings.finalmask) is network-agnostic — it sits next to
 // tcpSettings/tlsSettings, not inside them — so it is carried in links as one
 // JSON blob rather than per-transport params: the `finalmask` query param for
@@ -1312,6 +1327,11 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     multiMode: p.get('mode') === 'multi',
                     ...(p.get('authority') ? { authority: p.get('authority') } : {})
                 };
+            } else if (net === 'xdrive') {
+                // XDRIVE only works with VLESS (+ encryption) and mux; Xray
+                // refuses to start otherwise (Xray-core PR #7182).
+                if (proto !== 'vless') throw new Error('xdrive transport requires VLESS');
+                outbound.streamSettings.xdriveSettings = _buildXdriveSettings(p);
             }
         }
         else if (uri.startsWith('ss://') || uri.startsWith('shadowsocks://')) {
@@ -1788,8 +1808,17 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         _mergeFinalMask(outbound.streamSettings, _extractFinalMaskFromUri(uri));
     }
 
-    if (settings.mux && !isDirectOnly && outbound.protocol !== 'masque') {
-        outbound.streamSettings.mux = {
+    // XDRIVE: mux is mandatory (each mux connection = one XDRIVE session).
+    // Xray-core refuses to start an xdrive client without outbound-level mux.
+    if (outbound.streamSettings && outbound.streamSettings.network === 'xdrive' && !isDirectOnly) {
+        outbound.mux = {
+            enabled: true,
+            concurrency: parseInt(settings.mux_connections) || 8,
+            xudpConcurrency: 8,
+            xudpProxyUDP443: "reject"
+        };
+    } else if (settings.mux && !isDirectOnly && outbound.protocol !== 'masque') {
+        outbound.mux = {
             enabled: true,
             concurrency: parseInt(settings.mux_connections) || 8
         };
@@ -2268,6 +2297,14 @@ function convert_outbound_to_uri(outbound) {
                 q.path = xs.path || '/';
                 q.host = xs.host || '';
                 if (xs.mode && xs.mode !== 'auto') q.mode = xs.mode;
+            } else if (net === 'xdrive') {
+                const xd = ss.xdriveSettings || {};
+                q.service = xd.service || 'google-drive';
+                if (xd.remoteFolder) q.folder = xd.remoteFolder;
+                if (Array.isArray(xd.secrets) && xd.secrets.length) q.secrets = xd.secrets.join(',');
+                const xrest = Object.assign({}, xd);
+                delete xrest.service; delete xrest.remoteFolder; delete xrest.secrets;
+                if (Object.keys(xrest).length) q.extra = JSON.stringify(xrest);
             } else if (net === 'h2' || net === 'http') {
                 const hs = ss.httpSettings || {};
                 q.path = hs.path || '/';

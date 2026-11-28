@@ -2288,6 +2288,11 @@ function getFullNodeDetails(node) {
         xhttpHost: "",
         xhttpPath: "/",
         xhttpExtra: "",
+        // XDRIVE
+        xdriveService: "google-drive",
+        xdriveFolder: "",
+        xdriveSecrets: "",
+        xdriveExtra: "",
         // FinalMask (streamSettings.finalmask, network-agnostic)
         finalMask: "",
         // H2
@@ -2452,6 +2457,11 @@ function getFullNodeDetails(node) {
                 d.xhttpHost = p.get('host') || '';
                 d.xhttpPath = p.get('path') || '/';
                 try { d.xhttpExtra = p.get('extra') ? JSON.stringify(JSON.parse(p.get('extra'))) : ''; } catch(e) { d.xhttpExtra = p.get('extra') || ''; }
+            } else if (d.network === 'xdrive') {
+                d.xdriveService = p.get('service') || 'google-drive';
+                d.xdriveFolder = p.get('folder') || '';
+                d.xdriveSecrets = p.get('secrets') || '';
+                try { d.xdriveExtra = p.get('extra') ? JSON.stringify(JSON.parse(p.get('extra'))) : ''; } catch(e) { d.xdriveExtra = p.get('extra') || ''; }
             } else if (d.network === 'h2' || d.network === 'http') {
                 d.h2Host = p.get('host') || '';
                 d.h2Path = p.get('path') || '/';
@@ -2714,6 +2724,11 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.xhttpHost) params.set('host', d.xhttpHost);
             if (d.xhttpPath) params.set('path', d.xhttpPath);
             if (d.xhttpExtra) { try { params.set('extra', d.xhttpExtra); } catch(e) {} }
+        } else if (d.network === 'xdrive') {
+            if (d.xdriveService) params.set('service', d.xdriveService);
+            if (d.xdriveFolder) params.set('folder', d.xdriveFolder);
+            if (d.xdriveSecrets) params.set('secrets', d.xdriveSecrets);
+            if (d.xdriveExtra) params.set('extra', d.xdriveExtra);
         } else if (d.network === 'h2' || d.network === 'http') {
             if (d.h2Host) params.set('host', d.h2Host);
             if (d.h2Path) params.set('path', d.h2Path);
@@ -2913,6 +2928,11 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.xhttpHost) params.set('host', d.xhttpHost);
             if (d.xhttpPath) params.set('path', d.xhttpPath);
             if (d.xhttpExtra) { try { params.set('extra', d.xhttpExtra); } catch(e) {} }
+        } else if (d.network === 'xdrive') {
+            if (d.xdriveService) params.set('service', d.xdriveService);
+            if (d.xdriveFolder) params.set('folder', d.xdriveFolder);
+            if (d.xdriveSecrets) params.set('secrets', d.xdriveSecrets);
+            if (d.xdriveExtra) params.set('extra', d.xdriveExtra);
         } else if (d.network === 'h2' || d.network === 'http') {
             if (d.h2Host) params.set('host', d.h2Host);
             if (d.h2Path) params.set('path', d.h2Path);
@@ -3102,7 +3122,8 @@ function _populateEditModal(node, isNew = false) {
         flow: "", network: "tcp", tcpHeaderType: "none", tcpHttpHost: "", tcpHttpPath: "/",
         kcpHeader: "none", kcpHost: "", kcpSeed: "", wsPath: "/", wsHost: "",
         httpupgradeHost: "", httpupgradePath: "/", xhttpMode: "auto", xhttpHost: "",
-        xhttpPath: "/", xhttpExtra: "", finalMask: "", h2Host: "", h2Path: "/", grpcMode: "gun",
+        xhttpPath: "/", xhttpExtra: "", xdriveService: "google-drive", xdriveFolder: "", xdriveSecrets: "", 
+        xdriveExtra: "", finalMask: "", h2Host: "", h2Path: "/", grpcMode: "gun",
         grpcAuth: "", grpcServiceName: "", security: node.security || "none", sni: "",
         fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", alterId: "0",
         headerType: "none", wgSecretKey: "", wgPublicKey: "", wgPresharedKey: "",
@@ -3146,6 +3167,11 @@ function _populateEditModal(node, isNew = false) {
     document.getElementById('edit-xhttp-host').value = d.xhttpHost;
     document.getElementById('edit-xhttp-path').value = d.xhttpPath;
     document.getElementById('edit-xhttp-extra').value = d.xhttpExtra;
+    // XDRIVE
+    document.getElementById('edit-xdrive-service').value = d.xdriveService || 'google-drive';
+    document.getElementById('edit-xdrive-folder').value = d.xdriveFolder || '';
+    document.getElementById('edit-xdrive-secrets').value = d.xdriveSecrets || '';
+    document.getElementById('edit-xdrive-extra').value = d.xdriveExtra || '';
     // FinalMask — pretty-printed so a multi-layer mask is readable in the textarea
     const fmEl = document.getElementById('edit-finalmask');
     if (fmEl) {
@@ -3275,6 +3301,18 @@ function updateEditFormVisibility() {
     const sec = document.getElementById('edit-security').value;
     const tcpHeader = document.getElementById('edit-header-type').value;
 
+    // xdrive transport exists only for VLESS (Xray requires VLESS + encryption + mux)
+    const xdOpt = document.querySelector('#edit-network option[value="xdrive"]');
+    if (xdOpt) {
+        const vlessOnly = (currentEditingProtocol === 'vless');
+        xdOpt.disabled = !vlessOnly;
+        xdOpt.hidden = !vlessOnly;
+        if (!vlessOnly && net === 'xdrive') {
+            document.getElementById('edit-network').value = 'tcp';
+            return updateEditFormVisibility();
+        }
+    }
+
     // TCP header-type row: only for tcp (and vmess tcp)
     const showTcpHeaderRow = (net === 'tcp');
     document.getElementById('field-group-header-type').style.display = showTcpHeaderRow ? 'flex' : 'none';
@@ -3286,6 +3324,7 @@ function updateEditFormVisibility() {
     document.getElementById('subfields-ws').style.display = (net === 'ws') ? 'flex' : 'none';
     document.getElementById('subfields-httpupgrade').style.display = (net === 'httpupgrade') ? 'flex' : 'none';
     document.getElementById('subfields-xhttp').style.display = (net === 'xhttp' || net === 'splithttp') ? 'flex' : 'none';
+    document.getElementById('subfields-xdrive').style.display = (net === 'xdrive') ? 'flex' : 'none';
     document.getElementById('subfields-h2').style.display = (net === 'h2' || net === 'http') ? 'flex' : 'none';
     document.getElementById('subfields-grpc').style.display = (net === 'grpc') ? 'flex' : 'none';
 
@@ -3337,6 +3376,15 @@ function _collectEditFormData() {
         xhttpHost: document.getElementById('edit-xhttp-host').value.trim(),
         xhttpPath: document.getElementById('edit-xhttp-path').value.trim() || "/",
         xhttpExtra: document.getElementById('edit-xhttp-extra').value.trim(),
+        // XDRIVE
+        xdriveService: document.getElementById('edit-xdrive-service').value,
+        xdriveFolder: document.getElementById('edit-xdrive-folder').value.trim(),
+        xdriveSecrets: document.getElementById('edit-xdrive-secrets').value.trim(),
+        xdriveExtra: (() => {
+            const raw = document.getElementById('edit-xdrive-extra').value.trim();
+            if (!raw) return "";
+            try { return JSON.stringify(JSON.parse(raw)); } catch (e) { return raw; }
+        })(),
         // FinalMask — stored minified; the textarea holds the pretty-printed form
         finalMask: (() => {
             const raw = (document.getElementById('edit-finalmask')?.value || "").trim();
