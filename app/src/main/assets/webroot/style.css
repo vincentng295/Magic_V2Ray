@@ -3648,3 +3648,41 @@ input.traffic-limit-input { flex: 1; }
     background: var(--md-primary);
     color: var(--md-on-primary);
 }
+
+/* Category pickers: long category names are cut with an ellipsis instead of
+   overflowing the field (edit node, move node, policy group pickers). */
+#edit-node-category,
+#move-node-target,
+#pg-container,
+#pg-category {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#edit-node-category option,
+#move-node-target option,
+#pg-container option,
+#pg-category option {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Every dropdown: a long selected label is cut with an ellipsis instead of
+   overflowing its field or stretching the layout. */
+select {
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+select option {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
