@@ -1,58 +1,51 @@
-# Magic V2Ray v4.0 Release Notes
+# Magic V2Ray v5.0 Release Notes
 
 ### Highlights
 
-- **Hotspot sharing without Shizuku**: share your proxy over hotspot using Wireless debugging (ADB) pairing and a built-in `app_process` helper.
-- **Multi-hop proxy chains**: build chains of 2-16 hops.
-- **In-app updates**: download, verify and install new APKs directly from the app.
-- **External API level 2**: permission-gated node access for other apps.
+- **XDRIVE transport**: tunnel VLESS traffic through a shared cloud-drive folder (Google Drive, S3, ...), with the required mux enabled automatically.
+- **Process-based routing**: route traffic by Android app (package name or "unknown apps"), backed by a built-in UID lookup server.
+- **External API level 3**: unlimited routing rules and hosts, file-based overrides, custom geo databases and `policygroup://` connections.
+- **32-bit Android support**: new `armeabi-v7a` and `x86` builds alongside `arm64-v8a` and `x86_64`.
 
 ### Added
 
-- **ADB-based hotspot sharing (no Shizuku required)**
-  - Wireless debugging pairing and an `app_process` helper, with ADB status and pairing controls in the Web UI and notification-based pairing.
-  - Optional persistent ADB TCP mode that reconnects without re-pairing after the first wireless ADB connection. It can be disabled in settings, and a warning is shown that the port is reachable on networks the phone joins.
-  - Configurable ADB TCP port: random or custom, persisted, validated from 1024 to 65535, and used for reconnections. The current port is shown on the pairing screen.
-  - Localized setup, status and TCP-mode guidance.
-- **Multi-hop proxy chains**
-  - Create and configure chains with 2-16 hops, including dynamic hop selection and Xray outbound routing.
-  - Duplicate nodes are allowed in a chain.
-  - Legacy two-hop chain URIs are still supported.
-  - Updated chain display, log export and plaintext checks for hop lists.
-- **In-app APK update installation**
-  - Downloads and verifies update APKs securely, then installs them through `PackageInstaller`.
-  - Handles install permissions and shows progress in the Web UI.
-  - Update info is now fetched without cache.
-- **External API level 2**
-  - Permission-gated node access: anonymous or full access, granted by user consent.
-  - New provider methods for listing nodes and getting the active node, plus access management.
-  - `connect` now supports direct, chained and node-ID URIs.
-  - Added an English API guide documenting level 2 node access and special connect URIs.
-- **Happy Eyeballs (RFC 8305)** for proxy and direct `freedom` outbounds, with interleaved address families and bounded concurrent connection attempts.
-- **More ALPN and TLS fingerprint presets**: common choices added, custom ALPN values are preserved when editing, and MASQUE ALPN defaults to `h3`.
-- **WebView navigation**: Android Back now dismisses the active modal and revisits previous tabs before sending the app to the background.
+- **XDRIVE transport (VLESS only)**
+  - New `xdrive` network in the node editor with service (`google-drive`, `s3`, `template`, `local`), remote folder, secret keys and raw XDriveObject JSON (`extra`) fields. FinalMask is supported as usual.
+  - Share links parse and serialize the XDRIVE settings (`service`, `folder`, `secrets`, `extra`).
+  - XDRIVE requires VLESS with encryption; mux is always enabled for these nodes, regardless of the global mux setting. Requires Xray-core v26.11.8 or newer.
+  - Localized labels and hints (English, Chinese, Traditional Chinese, Vietnamese, Russian).
+- **Process-based routing rules**
+  - Match apps by package name or by unknown-app status, with an installed-app picker. Packages are resolved to UIDs when Xray rules are generated.
+  - Process conditions are supported in rule editing, summaries and JSON import/export.
+  - Android connection-owner UID lookups are served over a private local socket for Xray's process matching, kept alive together with Xray. A UID-based process finder is registered for routing process rules.
+  - A warning is shown when a process rule may not work (Android below 10, or RouteOnly disabled).
+- **Source address and port routing rules**: match source IP and port across the editor, Xray configuration and External API, with import/export and documentation support. A default block rule is added for excluded apps.
+- **External API level 3**
+  - Unlimited routing rules and hosts, overrides loaded from granted content URIs, and consent-gated custom geo databases used for a session.
+  - **Policy groups**: session-only `policygroup://` connections with 2-256 nodes and Xray balancing strategies, including node access handling, confirmation prompts and active-node reporting.
+  - Process selectors in routing overrides accept Android package names and `__unknown_apps__`.
+  - **Per-app activity logs**: connection and node-access requests are recorded per app and shown in Access permissions. Always-allowed apps are no longer prompted when their settings change, and the consent dialogs are simplified.
+  - API documentation and translations updated for all of the above.
+- **Headless external connects**: approved external connection requests run in a hidden WebView hosted by a short-lived foreground service when the app has no screen, avoiding a flash of `MainActivity`. Falls back to the existing UI flow when headless setup is unavailable.
+- **32-bit ABIs**: `armeabi-v7a` and `x86` binaries are built and packaged next to the 64-bit ones. Installer selection, CI artifacts and release metadata cover all four architectures.
+- **Touch-friendly drag reordering** for categories and routing rules using pointer-based drag handles, with localized accessibility labels. Category order is persisted and routing-rule saves are debounced.
+- **Unsaved changes prompt**: leaving Traffic or Network settings with unapplied changes offers apply, discard or stay.
+- **Root mode** can now try the `adb testtun` hotspot for testing.
 
 ### Changed
 
-- **Native HTTP bridge**: WebUI requests, downloads and probes no longer use shell-based `curl`. SOCKS routing is preserved, request limits and redirect schemes are enforced, and insecure TLS stays opt-in per subscription.
-- **Native subscription updater**: the shell-based hourly updater is replaced by a stoppable native worker that downloads, decodes, caches and publishes changed subscriptions for the WebUI. Legacy updater processes are cleaned up, and host tests cover decoding, hashing and update behavior.
-- **Geo-IP lookup** now queries `api.ip.sb` and `ipwho.is` in parallel, normalizes the responses, prefers the first complete result and keeps a valid partial result as a fallback.
-- **MASQUE URI handling** synced with v2rayNG.
-- **Documentation**: translated READMEs and API guides moved into locale directories. All README translations now explain that KernelSU ZIP downloads are installers, not APKs, and link to the Releases page for APK downloads.
+- **WebUI sync**: the UI refreshes when it becomes visible, and live WebUI sessions are notified after Quick Settings tile or notification actions change the proxy state (with a delayed ping for teardown).
+- **Observatory delay tests** now exclude handshakes.
+- **Mux is now written at the outbound level** (`outbound.mux`), where Xray reads it. Previously it was emitted under `streamSettings`, so it may not have taken effect for regular nodes.
 
 ### Fixed
 
-- **Hotspot Binder handoff reliability**: the helper Binder is delivered through a synchronous `ContentProvider` call with broadcast fallbacks, and `adb shell` reads are bounded so detached helpers can no longer leave startup waiting indefinitely.
-- **ROM-specific provider call signatures**: the correct `IContentProvider.call` overload is selected (preferring `AttributionSource`, falling back to the one with the most parameters) to avoid the deprecated Android 12 variant that forwards an invalid authority. The reflected method is logged, and plausible authority argument positions are tried.
-- **Hotspot broadcasts** are now sent through `IActivityManager` first, with `Context` as a fallback, because bare `app_process` callers may lack an application thread and broadcasts could fail or be dropped.
-- **Wireless debugging connections**: the TLS connect port is discovered through system properties and mDNS before falling back to library discovery. Early shell stream closure is tolerated, while replies indicating an unexpected shell UID are still rejected.
-- **ADB pairing flow**: refreshed pairing screen and notifications with localized strings and status feedback. mDNS service resolution is serialized for Android versions that allow only one resolve request at a time.
-- **System DNS leaks for local hosts**: reserved local names are excluded from system DNS queries, and dial probes resolve using configured or known local addresses, falling back to loopback.
+- **Excluded-app bypass**: IPv4 and IPv6 filter rules now reject excluded UIDs that send traffic through `xraytun0`, closing a bypass of the mangle-based exclusion. The hook and chain lifecycle is managed, with iptables tests covering add, remove and teardown.
 
 ### Notes
 
-- Hotspot sharing via ADB requires Wireless debugging (Android 11+).
-- KernelSU ZIP downloads are installers, not APKs. Download the APK from the repository Releases page.
+- XDRIVE needs Xray-core v26.11.8 or newer, plus VLESS encryption on both ends.
+- Process-based routing works best on Android 10 or newer with RouteOnly enabled.
 
 ---
 
