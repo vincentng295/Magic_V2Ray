@@ -2325,7 +2325,10 @@ function getFullNodeDetails(node) {
         wgReserved: "",
         wgLocalAddress: "172.16.0.2/32",
         // Hysteria2
+        hy2ObfsType: "",
         hy2ObfsPassword: "",
+        hy2MinPacket: "",
+        hy2MaxPacket: "",
         hy2PortHopping: "",
         hy2HopInterval: "",
         hy2BandwidthDown: "",
@@ -2618,6 +2621,12 @@ function getFullNodeDetails(node) {
             d.uuid = decodeURIComponent(u.username);
             const obfs = p.get('obfs-password') || p.get('obfsPassword') || "";
             d.hy2ObfsPassword = obfs;
+            const obfsT = (p.get('obfs') || "").toLowerCase();
+            d.hy2ObfsType = obfs ? (obfsT === 'gecko' ? 'gecko' : 'salamander') : "";
+            d.hy2MinPacket = p.get('minPacketSize') || "";
+            d.hy2MaxPacket = p.get('maxPacketSize') || "";
+            d.pcs = p.get('pinSHA256') || p.get('pcs') || "";
+            d.allowInsecure = p.get('insecure') === '1' || p.get('allowInsecure') === '1';
             d.hy2Sni = p.get('sni') || p.get('peer') || "";
             d.hy2BandwidthDown = p.get('down') || p.get('bandwidth') || "";
             d.hy2BandwidthUp = p.get('up') || "";
@@ -2771,7 +2780,18 @@ function serializeNodeDetailsToUri(d, protocol) {
     // Hysteria2
     if (protocol === 'hysteria2') {
         const params = new URLSearchParams();
-        if (d.hy2ObfsPassword) { params.set('obfs', 'salamander'); params.set('obfs-password', d.hy2ObfsPassword); }
+        params.set('security', 'tls');
+        params.set('insecure', d.allowInsecure ? '1' : '0');
+        if (d.hy2ObfsPassword && d.hy2ObfsType !== 'none') {
+            const isGecko = (d.hy2ObfsType === 'gecko');
+            params.set('obfs', isGecko ? 'gecko' : 'salamander');
+            params.set('obfs-password', d.hy2ObfsPassword);
+            if (isGecko) {
+                if (d.hy2MinPacket) params.set('minPacketSize', d.hy2MinPacket);
+                if (d.hy2MaxPacket) params.set('maxPacketSize', d.hy2MaxPacket);
+            }
+        }
+        if (d.pcs) params.set('pinSHA256', d.pcs);
         if (d.hy2Sni) params.set('sni', d.hy2Sni);
         if (d.hy2BandwidthDown) params.set('down', d.hy2BandwidthDown);
         if (d.hy2BandwidthUp) params.set('up', d.hy2BandwidthUp);
@@ -3129,6 +3149,7 @@ function _populateEditModal(node, isNew = false) {
         fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", alterId: "0",
         headerType: "none", wgSecretKey: "", wgPublicKey: "", wgPresharedKey: "",
         wgReserved: "", wgLocalAddress: "172.16.0.2/32", hy2ObfsPassword: "",
+        hy2ObfsType: "", hy2MinPacket: "", hy2MaxPacket: "",
         hy2PortHopping: "", hy2HopInterval: "", hy2BandwidthDown: "", hy2BandwidthUp: "",
         hy2Sni: "", proxyUsername: "", proxyPassword: "", ssMethod: "aes-256-gcm",
         masqueHost: "", masquePath: "", masqueHeaders: "", masqueDns: "",
@@ -3209,7 +3230,14 @@ function _populateEditModal(node, isNew = false) {
     document.getElementById('edit-wg-local-address').value = d.wgLocalAddress;
     document.getElementById('edit-wg-mtu').value = d.wgMTU || 1420;
     // Hysteria2
+    document.getElementById('edit-hy2-obfs-type').value = d.hy2ObfsPassword ? (d.hy2ObfsType === 'gecko' ? 'gecko' : 'salamander') : 'none';
     document.getElementById('edit-hy2-obfs-password').value = d.hy2ObfsPassword;
+    document.getElementById('edit-hy2-min-packet').value = d.hy2MinPacket || '';
+    document.getElementById('edit-hy2-max-packet').value = d.hy2MaxPacket || '';
+    document.getElementById('edit-hy2-ech').value = d.ech || '';
+    document.getElementById('edit-hy2-pcs').value = d.pcs || '';
+    document.getElementById('edit-hy2-allowinsecure').checked = !!d.allowInsecure;
+    _updateHy2ObfsVisibility();
     document.getElementById('edit-hy2-port-hopping').value = d.hy2PortHopping;
     document.getElementById('edit-hy2-hop-interval').value = d.hy2HopInterval;
     document.getElementById('edit-hy2-bandwidth-down').value = d.hy2BandwidthDown;
@@ -3423,7 +3451,10 @@ function _collectEditFormData() {
         wgLocalAddress: document.getElementById('edit-wg-local-address').value.trim() || "172.16.0.2/32",
         wgMTU: parseInt(document.getElementById('edit-wg-mtu').value, 10) || 1420,
         // Hysteria2
+        hy2ObfsType: document.getElementById('edit-hy2-obfs-type').value,
         hy2ObfsPassword: document.getElementById('edit-hy2-obfs-password').value.trim(),
+        hy2MinPacket: document.getElementById('edit-hy2-min-packet').value.trim(),
+        hy2MaxPacket: document.getElementById('edit-hy2-max-packet').value.trim(),
         hy2PortHopping: document.getElementById('edit-hy2-port-hopping').value.trim(),
         hy2HopInterval: document.getElementById('edit-hy2-hop-interval').value.trim(),
         hy2BandwidthDown: document.getElementById('edit-hy2-bandwidth-down').value.trim(),
@@ -3458,7 +3489,33 @@ function _collectEditFormData() {
         d.vcn = document.getElementById('edit-masque-vcn').value.trim();
         d.ech = "";
     }
+    if (currentEditingProtocol === 'hysteria2') {
+        // Hysteria2 has its own TLS inputs (the generic Security section is hidden).
+        d.ech = document.getElementById('edit-hy2-ech').value.trim();
+        d.pcs = document.getElementById('edit-hy2-pcs').value.trim();
+        d.allowInsecure = document.getElementById('edit-hy2-allowinsecure').checked;
+        if (d.hy2ObfsType === 'none') {
+            d.hy2ObfsPassword = "";
+            d.hy2MinPacket = "";
+            d.hy2MaxPacket = "";
+        } else if (d.hy2ObfsType !== 'gecko') {
+            d.hy2MinPacket = "";
+            d.hy2MaxPacket = "";
+        }
+    }
     return d;
+}
+
+// Packet-size window only applies to gecko; password only when obfs is on.
+function _updateHy2ObfsVisibility() {
+    const type = document.getElementById('edit-hy2-obfs-type')?.value || 'none';
+    const show = (id, on) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = on ? 'flex' : 'none';
+    };
+    show('field-hy2-obfs-password', type !== 'none');
+    show('field-hy2-min-packet', type === 'gecko');
+    show('field-hy2-max-packet', type === 'gecko');
 }
 
 function saveEditedNode() {

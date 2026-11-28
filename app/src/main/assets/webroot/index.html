@@ -1283,8 +1283,24 @@ extras  uri, name, exclude</pre>
                 <!-- Hysteria2-specific fields -->
                 <div id="subfields-hysteria2" class="conditional-fields" style="display:none;">
                     <div class="edit-item-field">
+                        <label data-i18n="lbl_hy2_obfs_type">Obfs Type</label>
+                        <select id="edit-hy2-obfs-type" onchange="_updateHy2ObfsVisibility()">
+                            <option value="none" data-i18n="opt_hy2_obfs_none">None</option>
+                            <option value="salamander">salamander</option>
+                            <option value="gecko">gecko</option>
+                        </select>
+                    </div>
+                    <div class="edit-item-field" id="field-hy2-obfs-password">
                         <label data-i18n="lbl_hy2_obfs_password">Obfs Password (optional)</label>
                         <input type="text" id="edit-hy2-obfs-password" placeholder="">
+                    </div>
+                    <div class="edit-item-field" id="field-hy2-min-packet" style="display:none;">
+                        <label data-i18n="lbl_hy2_min_packet">Min packet size (optional, default 512)</label>
+                        <input type="number" id="edit-hy2-min-packet" placeholder="512" min="1">
+                    </div>
+                    <div class="edit-item-field" id="field-hy2-max-packet" style="display:none;">
+                        <label data-i18n="lbl_hy2_max_packet">Max packet size (optional, default 1200)</label>
+                        <input type="number" id="edit-hy2-max-packet" placeholder="1200" min="1">
                     </div>
                     <div class="edit-item-field">
                         <label data-i18n="lbl_hy2_port_hopping">Port Hopping Range</label>
@@ -1305,6 +1321,17 @@ extras  uri, name, exclude</pre>
                     <div class="edit-item-field">
                         <label data-i18n="lbl_hy2_tls">TLS (SNI)</label>
                         <input type="text" id="edit-hy2-sni" placeholder="example.com">
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_hy2_ech">echConfigList</label>
+                        <input type="text" id="edit-hy2-ech" placeholder="base64 echConfigList">
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_hy2_pcs">Certificate fingerprint (SHA-256)</label>
+                        <input type="text" id="edit-hy2-pcs" placeholder="base64 or hex sha256">
+                    </div>
+                    <div class="edit-item-field">
+                        <label><input type="checkbox" id="edit-hy2-allowinsecure"> <span data-i18n="lbl_hy2_allowinsecure">Allow insecure (skip certificate check)</span></label>
                     </div>
                 </div>
 
