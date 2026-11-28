@@ -1952,6 +1952,7 @@ function renderProfiles() {
 
         const title = document.createElement('strong');
         title.textContent = `${category} (${catData.nodes.length})`;
+        title.title = title.textContent; // full name on long-press/hover when truncated
         if (catData.website) {
             // Provider category: site icon + name, with the site's <title> underneath.
             const left = document.createElement('div');

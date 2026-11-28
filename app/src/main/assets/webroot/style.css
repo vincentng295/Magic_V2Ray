@@ -674,6 +674,25 @@ textarea::placeholder { color: var(--md-outline); }
     text-transform: uppercase;
 }
 
+/* Long category names: truncate with an ellipsis instead of overflowing the
+   card or pushing the drag/expand/menu buttons out of view. */
+.category-header { gap: 8px; min-width: 0; }
+.category-header > strong,
+.category-header > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.category-header strong {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.category-header > div:first-child > div { overflow: hidden; }
+.category-header .category-menu-container { flex: none; }
+
 /* ===== Config Items ===== */
 .config-item {
     display: flex;
