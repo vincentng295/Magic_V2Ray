@@ -312,6 +312,11 @@ final class ExternalSession {
     }
     private static final Pattern IFACE_RE = Pattern.compile("^[A-Za-z0-9_.:+-]{1,15}$");
     private static final Pattern DOMAIN_RE = Pattern.compile("^[A-Za-z0-9*_.-]{1,253}$");
+    // A hosts key may also be a Xray matcher: "domain:", "full:", "keyword:", "geosite:" or "ext:<file>.dat:<tag>".
+    // The ":" of those prefixes is not in DOMAIN_RE, so such keys used to be dropped silently.
+    private static final Pattern HOST_MATCHER_RE = Pattern.compile(
+            "^(?:domain|full|keyword|geosite):[A-Za-z0-9*_.@!-]{1,240}$"
+                    + "|^ext:[A-Za-z0-9_.-]{1,64}\\.dat:[A-Za-z0-9_.@!-]{1,100}$");
     private static final Pattern IP_RE = Pattern.compile("^[0-9A-Fa-f:.]{2,45}$");
     private static final Pattern CIDR_LIST_RE = Pattern.compile("^[0-9A-Fa-f:./\\s]*$");
     private static final java.util.Set<String> BUILTIN_TAGS = new java.util.HashSet<>(java.util.Arrays.asList("proxy", "direct", "block"));
@@ -572,7 +577,7 @@ final class ExternalSession {
                 java.util.Iterator<String> it = he.keys();
                 while (it.hasNext()) {
                     String dom = it.next();
-                    if (!DOMAIN_RE.matcher(dom).matches()) continue;
+                    if (!DOMAIN_RE.matcher(dom).matches() && !HOST_MATCHER_RE.matcher(dom).matches()) continue;
                     Object v = he.get(dom);
                     JSONArray ips = new JSONArray();
                     if (v instanceof String) {
