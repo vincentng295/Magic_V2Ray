@@ -1,55 +1,39 @@
-# Magic V2Ray v5.0.1 Release Notes
-
-Fix UI
-
-## Magic V2Ray v5.0 Release Notes
+# Magic V2Ray v5.1 Release Notes
 
 ### Highlights
 
-- **XDRIVE transport**: tunnel VLESS traffic through a shared cloud-drive folder (Google Drive, S3, ...), with the required mux enabled automatically.
-- **Process-based routing**: route traffic by Android app (package name or "unknown apps"), backed by a built-in UID lookup server.
-- **External API level 3**: unlimited routing rules and hosts, file-based overrides, custom geo databases and `policygroup://` connections.
-- **32-bit Android support**: new `armeabi-v7a` and `x86` builds alongside `arm64-v8a` and `x86_64`.
+- **Hysteria2 editor overhaul**: obfs type (salamander / gecko), packet-size window, ECH and certificate pinning are now editable, and generated configs follow Xray's `finalmask` layout.
+- **Subscription usage**: quota and expiry from the `Subscription-Userinfo` header are shown under each subscription.
 
 ### Added
 
-- **XDRIVE transport (VLESS only)**
-  - New `xdrive` network in the node editor with service (`google-drive`, `s3`, `template`, `local`), remote folder, secret keys and raw XDriveObject JSON (`extra`) fields. FinalMask is supported as usual.
-  - Share links parse and serialize the XDRIVE settings (`service`, `folder`, `secrets`, `extra`).
-  - XDRIVE requires VLESS with encryption; mux is always enabled for these nodes, regardless of the global mux setting. Requires Xray-core v26.11.8 or newer.
-  - Localized labels and hints (English, Chinese, Traditional Chinese, Vietnamese, Russian).
-- **Process-based routing rules**
-  - Match apps by package name or by unknown-app status, with an installed-app picker. Packages are resolved to UIDs when Xray rules are generated.
-  - Process conditions are supported in rule editing, summaries and JSON import/export.
-  - Android connection-owner UID lookups are served over a private local socket for Xray's process matching, kept alive together with Xray. A UID-based process finder is registered for routing process rules.
-  - A warning is shown when a process rule may not work (Android below 10, or RouteOnly disabled).
-- **Source address and port routing rules**: match source IP and port across the editor, Xray configuration and External API, with import/export and documentation support. A default block rule is added for excluded apps.
-- **External API level 3**
-  - Unlimited routing rules and hosts, overrides loaded from granted content URIs, and consent-gated custom geo databases used for a session.
-  - **Policy groups**: session-only `policygroup://` connections with 2-256 nodes and Xray balancing strategies, including node access handling, confirmation prompts and active-node reporting.
-  - Process selectors in routing overrides accept Android package names and `__unknown_apps__`.
-  - **Per-app activity logs**: connection and node-access requests are recorded per app and shown in Access permissions. Always-allowed apps are no longer prompted when their settings change, and the consent dialogs are simplified.
-  - API documentation and translations updated for all of the above.
-- **Headless external connects**: approved external connection requests run in a hidden WebView hosted by a short-lived foreground service when the app has no screen, avoiding a flash of `MainActivity`. Falls back to the existing UI flow when headless setup is unavailable.
-- **32-bit ABIs**: `armeabi-v7a` and `x86` binaries are built and packaged next to the 64-bit ones. Installer selection, CI artifacts and release metadata cover all four architectures.
-- **Touch-friendly drag reordering** for categories and routing rules using pointer-based drag handles, with localized accessibility labels. Category order is persisted and routing-rule saves are debounced.
-- **Unsaved changes prompt**: leaving Traffic or Network settings with unapplied changes offers apply, discard or stay.
-- **Root mode** can now try the `adb testtun` hotspot for testing.
+- **Hysteria2 node editor fields**
+  - **Obfs type** selector: none, `salamander` or `gecko`. The obfs password appears only when obfs is enabled.
+  - **Min / max packet size** for `gecko` (defaults 512 / 1200).
+  - **echConfigList**, **certificate fingerprint (SHA-256)** and **Allow insecure** are available directly in the Hysteria2 editor. They used to live in the Security section, which is hidden for Hysteria2.
+  - Localized labels (English, Chinese, Traditional Chinese, Vietnamese, Russian).
+- **Subscription usage display**
+  - The HTTP bridge now returns the `Subscription-Userinfo` response header (`upload`, `download`, `total`, `expire`).
+  - Each subscription shows a usage bar (`used/total`, MB/GB/TB) and a "Valid until" line. The bar turns red at 90% or more used, and the expiry line turns red once expired.
+  - Without a `total`, only the used amount is shown. Reloading a subscription whose provider no longer sends the header clears the old value.
 
 ### Changed
 
-- **WebUI sync**: the UI refreshes when it becomes visible, and live WebUI sessions are notified after Quick Settings tile or notification actions change the proxy state (with a delayed ping for teardown).
-- **Observatory delay tests** now exclude handshakes.
-- **Mux is now written at the outbound level** (`outbound.mux`), where Xray reads it. Previously it was emitted under `streamSettings`, so it may not have taken effect for regular nodes.
-
-### Fixed
-
-- **Excluded-app bypass**: IPv4 and IPv6 filter rules now reject excluded UIDs that send traffic through `xraytun0`, closing a bypass of the mangle-based exclusion. The hook and chain lifecycle is managed, with iptables tests covering add, remove and teardown.
+- **Hysteria2 share links**
+  - `obfs=salamander|gecko`, `obfs-password`, `minPacketSize`, `maxPacketSize`, `pinSHA256` (also `pcs`), `ech`, `insecure` and `mport` are parsed and generated. Colon-separated hex fingerprints are normalized.
+  - Round-tripping a node back to a link reads obfs, brutal bandwidth and port hopping from `finalmask`, so they are no longer dropped. Legacy `hysteriaSettings` values from older saves are still honoured.
+- **Hysteria2 outbound config** now matches current Xray-core:
+  - `hysteriaSettings` carries only `auth` and `version`.
+  - Bandwidth (`down` / `up`) is written as `finalmask.quicParams` with `congestion: "brutal"`, `brutalDown` and `brutalUp`.
+  - Port hopping is written as a `udphop` mask in `finalmask.udp` (`mode: intervallocal,intervalremote`, string `interval`, `remotePorts`).
+  - `gecko` is written as a `salamander` mask with `packetSize: "<min>-<max>"`.
+  - `tlsSettings` always includes `allowInsecure` and `alpn` (`h3` by default), plus `pinnedPeerCertSha256` and `echConfigList` when set.
+  - `udpIdleTimeout` is only written when the link specifies it, instead of always forcing 60.
 
 ### Notes
 
-- XDRIVE needs Xray-core v26.11.8 or newer, plus VLESS encryption on both ends.
-- Process-based routing works best on Android 10 or newer with RouteOnly enabled.
+- Subscription usage is refreshed when a subscription is reloaded in the app. Background auto-update does not read the header yet.
+- Links imported through the External API still use the previous Hysteria2 parsing path.
 
 ---
 
