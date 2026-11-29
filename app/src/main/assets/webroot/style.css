@@ -3722,3 +3722,30 @@ select option {
 }
 .sub-usage-expire { color: var(--text-muted); }
 .sub-usage-expire.expired { color: #e5484d; }
+
+/* ===== Rounded corners with a wallpaper: usage row + selected-node stripe ===== */
+/* A subscription's usage row sits between the header and the (hidden) node list, so when the
+   category is collapsed the row — not the header — is the bottom edge of the rounded card. */
+html.has-bg .category-group:has(> .sub-usage-row):has(> .nodes-list[style*="display: none"]) > .category-header {
+    border-radius: var(--md-shape-xl) var(--md-shape-xl) 0 0;
+    border-bottom-color: var(--md-outline-variant);
+}
+html.has-bg .category-group:has(> .nodes-list[style*="display: none"]) > .sub-usage-row {
+    border-radius: 0 0 var(--md-shape-xl) var(--md-shape-xl);
+    border-bottom-color: transparent;
+}
+/* Keep the usage text clear of the rounded corners */
+html.has-bg .sub-usage-row { padding-left: 24px; padding-right: 24px; }
+
+/* The 3px selected/hover stripe is square, so on the last node it poked out of the card's rounded
+   bottom-left corner. Give the stripe's box the same corner radius and draw the 3px with a
+   gradient, so the curve clips it. */
+html.has-bg .category-group .config-item:last-child::before {
+    width: var(--md-shape-xl);
+    border-bottom-left-radius: var(--md-shape-xl);
+    background: transparent;
+}
+html.has-bg .category-group .config-item.selected:last-child::before,
+html.has-bg .category-group .config-item:last-child:hover::before {
+    background: linear-gradient(to right, var(--md-primary) 3px, transparent 3px);
+}
