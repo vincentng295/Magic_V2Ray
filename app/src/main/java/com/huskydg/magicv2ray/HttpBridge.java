@@ -60,7 +60,8 @@ import javax.net.ssl.X509TrustManager;
  *   encoding         "text" (default, UTF-8) | "base64" for a binary body
  * </pre>
  *
- * Result meta (JSON): {ok, status, finalUrl, ttfbMs, totalMs, size, error}. ttfbMs is the time until the
+ * Result meta (JSON): {ok, status, finalUrl, userinfo, ttfbMs, totalMs, size, error}. userinfo is the
+ * Subscription-Userinfo response header when present. ttfbMs is the time until the
  * response headers arrived (curl's time_starttransfer), totalMs until the last byte (time_total).
  */
 final class HttpBridge {
@@ -188,6 +189,9 @@ final class HttpBridge {
                     put(meta, "status", status);
                     put(meta, "finalUrl", url.toString());
                     put(meta, "ttfbMs", ttfb);
+                    // Subscription providers report quota/expiry here (upload=..; download=..; total=..; expire=..)
+                    String userinfo = c.getHeaderField("Subscription-Userinfo");
+                    if (userinfo != null && userinfo.length() <= 512) put(meta, "userinfo", userinfo.trim());
                     if (failOnError && status >= 400) return fail(meta, t0, "HTTP " + status);
 
                     long size = 0;

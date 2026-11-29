@@ -133,7 +133,7 @@ function execShellAsync(cmd) {
 //
 // httpRequest({url, method, headers, body, socks, schemes, maxRedirects, timeoutMs, connectTimeoutMs,
 //              maxBytes, failOnError, allowInsecureTls, encoding}) resolves, never rejects, with
-//   {ok, status, body, finalUrl, ttfbMs, totalMs, size, error}
+//   {ok, status, body, finalUrl, userinfo, ttfbMs, totalMs, size, error}
 // httpDownload(...) takes the same options and puts the body in a cache file: the result's `path`.
 // `socks` ("127.x.y.z:port") sends the request through a loopback SOCKS5 inbound, host name unresolved.
 // ---------------------------------------------------------------------------
@@ -156,6 +156,7 @@ function _bridgeHttp(fn, opts) {
                 body: fn === 'httpDownload' ? '' : String(body || ''),
                 path: fn === 'httpDownload' && ok ? String(body || '') : '',
                 finalUrl: meta.finalUrl || '',
+                userinfo: meta.userinfo || '',
                 ttfbMs: typeof meta.ttfbMs === 'number' ? meta.ttfbMs : null,
                 totalMs: typeof meta.totalMs === 'number' ? meta.totalMs : null,
                 size: meta.size || 0,
@@ -1363,7 +1364,75 @@ async function fetchSubscription(category, url, isReload = false) {
             categoryExpandedState[category] = false;
             renderProfiles();
         }
+        // Quota / expiry from the Subscription-Userinfo response header. A reload without the
+        // header clears a stale value, so a provider that dropped it doesn't keep showing old data.
+        if (profiles[category]) {
+            const usage = parseSubUserinfo(r.userinfo);
+            if (usage) profiles[category].usage = usage; else delete profiles[category].usage;
+            saveProfiles();
+            renderProfiles();
+        }
     }
+}
+
+// "upload=3227862256; download=49747199155; total=1073741822926258200; expire=1798437240"
+// -> {up, down, total, expire} (bytes / unix seconds), or null when nothing usable is in it.
+// Values past 2^53 lose their last digits as Numbers, which is irrelevant for a GB display.
+function parseSubUserinfo(header) {
+    if (!header || typeof header !== 'string') return null;
+    const f = {};
+    header.split(';').forEach(part => {
+        const i = part.indexOf('=');
+        if (i < 0) return;
+        const v = parseFloat(part.slice(i + 1).trim());
+        if (isFinite(v) && v >= 0) f[part.slice(0, i).trim().toLowerCase()] = v;
+    });
+    const up = f.upload || 0, down = f.download || 0;
+    const total = f.total || 0, expire = f.expire || 0;
+    if (!total && !expire && !up && !down) return null;
+    return { up, down, total, expire };
+}
+
+function _fmtBytesGB(n, nf) {
+    const GB = 1024 * 1024 * 1024;
+    if (n < GB) return nf.format(n / (1024 * 1024)) + ' MB';
+    if (n >= GB * 1024) return nf.format(n / (GB * 1024)) + ' TB';
+    return nf.format(n / GB) + ' GB';
+}
+
+// Usage bar + expiry line shown under a subscription's header.
+function _mkSubUsageRow(usage) {
+    const nf = new Intl.NumberFormat(currentLang === 'zh-tw' ? 'zh-TW' : currentLang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const used = usage.up + usage.down;
+    const row = document.createElement('div');
+    row.className = 'sub-usage-row';
+    if (usage.total > 0) {
+        const pct = Math.min(100, used / usage.total * 100);
+        const bar = document.createElement('div');
+        bar.className = 'sub-usage-bar' + (pct >= 90 ? ' danger' : '');
+        const fill = document.createElement('div');
+        fill.className = 'sub-usage-fill';
+        fill.style.width = pct + '%';
+        const label = document.createElement('span');
+        label.textContent = `${_fmtBytesGB(used, nf)}/${_fmtBytesGB(usage.total, nf)}`;
+        bar.appendChild(fill);
+        bar.appendChild(label);
+        row.appendChild(bar);
+    } else {
+        const label = document.createElement('span');
+        label.className = 'sub-usage-text';
+        label.textContent = _fmtBytesGB(used, nf);
+        row.appendChild(label);
+    }
+    if (usage.expire > 0) {
+        const exp = document.createElement('small');
+        exp.className = 'sub-usage-expire' + (usage.expire * 1000 < Date.now() ? ' expired' : '');
+        const d = new Date(usage.expire * 1000);
+        const when = d.toLocaleString(currentLang === 'zh-tw' ? 'zh-TW' : currentLang, { dateStyle: 'medium', timeStyle: 'short' });
+        exp.textContent = t(usage.expire * 1000 < Date.now() ? 'sub_expired_at' : 'sub_valid_until', { date: when });
+        row.appendChild(exp);
+    }
+    return row;
 }
  
 function buildNodeKey(node) {
@@ -2041,6 +2110,7 @@ function renderProfiles() {
 
         header.appendChild(menuWrap);
         group.appendChild(header);
+        if (catData.usage) group.appendChild(_mkSubUsageRow(catData.usage));
         if (fetching) group.appendChild(_mkCategoryLoadingRow());
 
         const listNode = document.createElement('div');
