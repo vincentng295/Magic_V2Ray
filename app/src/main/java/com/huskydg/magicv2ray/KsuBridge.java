@@ -723,6 +723,21 @@ final class KsuBridge {
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Magic V2Ray", text));
     }
 
+    // ------------------------------------------------ Always-on VPN (VpnService mode, see AlwaysOn)
+
+    /** JSON: {"known":bool,"alwaysOn":bool,"lockdown":bool}; "known" is false when Android does not tell. */
+    @JavascriptInterface
+    public String getAlwaysOnState() {
+        return AlwaysOn.state(ctx.getApplicationContext()).toString();
+    }
+
+    /** Opens Android's VPN settings, where "Always-on VPN" and "Block connections without VPN" live. */
+    @JavascriptInterface
+    public void openVpnSettings() {
+        if (activity == null) return;      // headless host: no screen
+        activity.runOnUiThread(() -> AlwaysOn.openSettings(activity));
+    }
+
     // ------------------------------------------------ App update check (see UpdateChecker)
 
     /** App Settings toggle: check for a new version in the background and notify. */

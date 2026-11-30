@@ -120,6 +120,10 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="vpn" />
+            <!-- "Always-on VPN" in Android's VPN settings (the default, stated so it stays that way). -->
+            <meta-data
+                android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
+                android:value="true" />
         </service>
 
         <!-- Runs an approved external request (magicv2ray://connect ...) in a hidden WebUI when the app has no

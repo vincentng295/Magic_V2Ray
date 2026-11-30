@@ -747,6 +747,15 @@
                     </div>
                 </div>
 
+                <!-- Only shown inside the APK in VpnService mode (window.ksu.getAlwaysOnState); see appsettings.js -->
+                <div class="settings-group-box" id="vpn-always-box" style="display:none;">
+                    <h4 data-i18n="grp_always_on">Always-on VPN</h4>
+                    <div class="setting-item-row">
+                        <label for="btn-vpn-always"><span data-i18n="lbl_always_on">Always-on VPN</span><small data-i18n="desc_always_on">Let Android start Magic V2Ray by itself after a reboot or when the VPN drops. Switch it on in the system VPN settings, where &ldquo;Block connections without VPN&rdquo; is also found. VpnService mode only.</small><small id="app-always-on-status"></small></label>
+                        <button type="button" class="btn btn-secondary" id="btn-vpn-always" data-i18n="btn_open_vpn_settings">Open VPN settings</button>
+                    </div>
+                </div>
+
                 <!-- Only shown inside the APK (window.ksu.checkUpdate); see updatecheck.js -->
                 <div class="settings-group-box" id="update-box" style="display:none;">
                     <h4 data-i18n="grp_updates">Updates</h4>

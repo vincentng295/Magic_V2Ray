@@ -58,6 +58,8 @@ public class MagicVpnService extends VpnService {
     static volatile android.content.Context appContext;
 
     static final String ACTION_START = "com.huskydg.magicv2ray.VPN_START";
+    /** What the system sends to start an "Always-on VPN" (same as VpnService.SERVICE_INTERFACE, which needs API 29). */
+    private static final String SERVICE_INTERFACE_ACTION = "android.net.VpnService";
 
     private final Object lock = new Object();
     private ParcelFileDescriptor tun;
@@ -97,12 +99,31 @@ public class MagicVpnService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         showForeground();
-        if (intent != null && ACTION_START.equals(intent.getAction())) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_START.equals(action)) {
             new Thread(this::bringUp, "mv-vpn-up").start();
+        } else if (intent == null || SERVICE_INTERFACE_ACTION.equals(action)) {
+            // Started by the system, not by the app: "Always-on VPN" (boot, after a crash, after the
+            // app was updated). Nobody is waiting for an answer here, so the saved config decides.
+            if (tun != null || VpnController.isStarting()) {
+                return START_NOT_STICKY;           // already up / coming up: nothing to do
+            }
+            if (canAutoStart()) {
+                VpnController.markStarting();
+                new Thread(this::bringUp, "mv-vpn-up").start();
+            } else {
+                VpnController.setFailed("Always-on VPN: no saved config or VPN permission missing, open the app once");
+                stopSelf();
+            }
         } else if (!VpnController.isStarting()) {
             stopSelf();
         }
         return START_NOT_STICKY;
+    }
+
+    /** True when the engine can come up without the UI: VpnService mode, a saved config, VPN consent given. */
+    private boolean canAutoStart() {
+        return RunMode.isNonRoot(this) && NonRootEnv.configReady(this) && VpnService.prepare(this) == null;
     }
 
     @Override

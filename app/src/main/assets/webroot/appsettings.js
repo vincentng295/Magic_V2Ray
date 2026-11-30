@@ -197,5 +197,25 @@
             try { k.setNotifTraffic(nt.checked); } catch (e) { /* host without the option */ }
         });
     }
+
+    // ---- Always-on VPN (VpnService mode): the switch is Android's, this only shows its state and opens the page
+    var ab = $('vpn-always-box');
+    if (ab && k && typeof k.getAlwaysOnState === 'function' && typeof k.openVpnSettings === 'function'
+        && typeof MV_NONROOT !== 'undefined' && MV_NONROOT) {
+        ab.style.display = '';
+        var paintAlwaysOn = function () {
+            var st = {};
+            try { st = JSON.parse(k.getAlwaysOnState()) || {}; } catch (e) { /* host without the state */ }
+            $('app-always-on-status').textContent = !st.known ? t('always_on_unknown')
+                : st.alwaysOn ? t(st.lockdown ? 'always_on_on_lockdown' : 'always_on_on') : t('always_on_off');
+        };
+        paintAlwaysOn();
+        $('btn-vpn-always').addEventListener('click', function () {
+            try { k.openVpnSettings(); } catch (e) { /* host without the page */ }
+        });
+        // back from the system settings: show what the user chose there
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) paintAlwaysOn(); });
+        window.addEventListener('focus', paintAlwaysOn);
+    }
     }
 })();

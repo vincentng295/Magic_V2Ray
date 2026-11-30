@@ -38,6 +38,12 @@ final class VpnController {
         return state == STARTING;
     }
 
+    /** The service was started by the system (Always-on VPN), not through {@link #start}. */
+    static void markStarting() {
+        lastError = "";
+        state = STARTING;
+    }
+
     static void setRunning() {
         state = RUNNING;
         ExternalApi.engine(MagicVpnService.appContext, true, ExternalApi.REASON_STARTED);
