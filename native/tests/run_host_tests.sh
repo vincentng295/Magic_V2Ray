@@ -13,3 +13,5 @@ gcc -Wno-override-init -D_GNU_SOURCE -fsanitize=address,undefined -o /tmp/test_c
 /tmp/test_counters
 gcc -std=gnu11 -Wno-override-init -D_GNU_SOURCE -DMV_STUB_DIR='"/tmp/mv_traffic_test"' -DMV_DATADIR='"/tmp/mv_traffic_test/data"' -fsanitize=address,undefined -o /tmp/test_traffic native/tests/test_traffic.c $S/traffic.c $S/ipt.c -lpthread
 /tmp/test_traffic
+g++ -std=c++17 -Wall -o /tmp/test_randport native/tests/test_randport.cpp
+/tmp/test_randport
