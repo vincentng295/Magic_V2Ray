@@ -39,7 +39,7 @@ import rikka.shizuku.Shizuku;
  *   hotspot client ──► tethering stack ──► test-network TUN (shell-owned, HotspotService)
  *                                              │ fd, handed over by Binder
  *                                              ▼
- *                       bridge xray: `tun` inbound ──► SOCKS5 to 127.17.1.3:50808
+ *                       bridge xray: `tun` inbound ──► SOCKS5 to the random loopback (NonRootEnv.socksLoopback)
  *                                              │
  *                                              ▼
  *                       main xray (MagicVpnService): socks-test-in ──► routing ──► proxy node

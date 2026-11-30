@@ -57,10 +57,9 @@ public class ProviderBrowserActivity extends Activity {
     private static volatile String nodesJson = "[]";
     private static volatile String nodesCategory;
 
-    /** The engine's SOCKS inbound (socks-test-in). Non-root mode moves it by NONROOT_PORT_OFFSET (see NonRootEnv). */
+    /** The engine's SOCKS inbound (socks-test-in) in root mode. Non-root mode uses its random loopback instead (NonRootEnv.socksLoopback). */
     private static final String PROXY_HOST = "127.17.1.3";
     private static final int PROXY_PORT = 808;
-    private static final int NONROOT_PORT_OFFSET = 50000;
 
     private WebView web;
     private boolean proxyApplied;
@@ -214,24 +213,27 @@ public class ProviderBrowserActivity extends Activity {
      * open through the proxy anyway; without a running core the page loads directly, as before.
      */
     private void startLoading(Bundle saved) {
-        final int port = PROXY_PORT + (RunMode.isNonRoot(this) ? NONROOT_PORT_OFFSET : 0);
+        final boolean nonRoot = RunMode.isNonRoot(this);
         new Thread(() -> {
-            boolean up = proxyReachable(port);
+            // off the UI thread: the very first call may have to run get_randport
+            final String host = nonRoot ? NonRootEnv.socksHost(this) : PROXY_HOST;
+            final int port = nonRoot ? NonRootEnv.socksPort(this) : PROXY_PORT;
+            boolean up = proxyReachable(host, port);
             runOnUiThread(() -> {
                 if (isDestroyed() || web == null) return;
                 Runnable go = () -> {
                     if (web == null) return;
                     if (saved != null) web.restoreState(saved); else web.loadUrl(startUrl);
                 };
-                if (up && applyProxy(port, go)) return;
+                if (up && applyProxy(host, port, go)) return;
                 go.run();
             });
         }, "provider-proxy-probe").start();
     }
 
-    private static boolean proxyReachable(int port) {
+    private static boolean proxyReachable(String host, int port) {
         try (java.net.Socket s = new java.net.Socket()) {
-            s.connect(new java.net.InetSocketAddress(PROXY_HOST, port), 500);
+            s.connect(new java.net.InetSocketAddress(host, port), 500);
             return true;
         } catch (java.io.IOException e) {
             return false;
@@ -239,10 +241,10 @@ public class ProviderBrowserActivity extends Activity {
     }
 
     /** @return true when the override was requested; {@code then} runs once it is in effect. */
-    private boolean applyProxy(int port, Runnable then) {
+    private boolean applyProxy(String host, int port, Runnable then) {
         try {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return false;
-            ProxyConfig cfg = new ProxyConfig.Builder().addProxyRule("socks5://" + PROXY_HOST + ":" + port).build();
+            ProxyConfig cfg = new ProxyConfig.Builder().addProxyRule("socks5://" + host + ":" + port).build();
             proxyApplied = true;
             ProxyController.getInstance().setProxyOverride(cfg, Runnable::run, then);
             return true;

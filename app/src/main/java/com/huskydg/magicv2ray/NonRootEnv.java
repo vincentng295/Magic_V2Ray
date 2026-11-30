@@ -232,6 +232,15 @@ final class NonRootEnv {
                 if (!tmp.renameTo(dst)) throw new IOException("cannot replace " + dst);
             }
         }
+        // First start in non-root mode: pick the random SOCKS5 loopback now (the helper symlink exists by here) and
+        // keep it for good. Best effort: socksLoopback() tries again on its next call.
+        if (RunMode.isNonRoot(c)) {
+            try {
+                socksLoopback(c);
+            } catch (RuntimeException e) {
+                android.util.Log.w("NonRootEnv", "socks loopback: " + e.getMessage());
+            }
+        }
     }
 
     /** Module dir the WebUI shell works against: the app's own in non-root mode, the root module otherwise. */
@@ -406,6 +415,10 @@ final class NonRootEnv {
             while ((n = in.read(b)) > 0) bo.write(b, 0, n);
             Object root = new org.json.JSONTokener(bo.toString("UTF-8")).nextValue();
             stripMarks(root);
+            if (root instanceof JSONObject) {
+                JSONArray ins = ((JSONObject) root).optJSONArray("inbounds");
+                if (ins != null) pinSocksInbound(ins, socksHost(c), socksPort(c));
+            }
             if (blockIpv6 && root instanceof JSONObject) dropIpv6((JSONObject) root);
             File dst = new File(workdir(c), "config.nonroot.json");
             File dstDir = dst.getParentFile();
@@ -419,9 +432,141 @@ final class NonRootEnv {
         }
     }
 
-    /** Where the main engine's socks-test-in inbound listens when the runtime config cannot be read. */
+    /**
+     * Root mode: where the root engine's socks-test-in inbound listens (iptables keeps app UIDs away from it).
+     * Non-root mode used to listen on this address too, shifted by +50000, which any app could probe; it now
+     * listens on a random loopback endpoint of its own, see {@link #socksLoopback}.
+     */
     private static final String SOCKS_TEST_HOST = "127.17.1.3";
-    private static final int SOCKS_TEST_PORT = 808 + 50000;       // NONROOT_PORT_OFFSET in helper.js
+    private static final int SOCKS_TEST_PORT = 808;
+
+    /** Pre-randomisation non-root endpoint: used only while {@code get_randport} cannot produce one. */
+    private static final String SOCKS_LEGACY_HOST = "127.17.1.3";
+    private static final int SOCKS_LEGACY_PORT = 808 + 50000;     // NONROOT_PORT_OFFSET in helper.js
+
+    private static final java.util.regex.Pattern LOOPBACK_RE =
+            java.util.regex.Pattern.compile("^127\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3}):(\\d{1,5})$");
+
+    /** The permanent random endpoint of non-root mode. In filesDir, outside DATADIR: never backed up or imported. */
+    static File socksLoopbackFile(Context c) {
+        return new File(root(c), "socks_loopback");
+    }
+
+    /** "127.a.b.c:port" when {@code s} is a usable loopback endpoint (host byte 1..254, port 1024..65535), else null. */
+    static String parseLoopback(String s) {
+        if (s == null) return null;
+        java.util.regex.Matcher m = LOOPBACK_RE.matcher(s.trim());
+        if (!m.matches()) return null;
+        int a = Integer.parseInt(m.group(1)), b = Integer.parseInt(m.group(2)), d = Integer.parseInt(m.group(3));
+        int port = Integer.parseInt(m.group(4));
+        if (a > 255 || b > 255 || d < 1 || d > 254 || port < 1024 || port > 65535) return null;
+        return "127." + a + "." + b + "." + d + ":" + port;
+    }
+
+    /**
+     * The loopback endpoint ("127.x.y.z:port") of the non-root engine's SOCKS5 inbound (socks-test-in).
+     *
+     * <p>The inbound has no authentication and every app may connect to loopback, so a fixed, well-known
+     * address would let any app probe for the proxy. The first call picks a random free endpoint with
+     * {@code xhuskydg_helper get_randport} and keeps it for good (until the user asks for another one in
+     * Traffic Settings, see {@link #rerollSocksLoopback}). If the helper cannot run, the legacy fixed endpoint
+     * is returned for now and nothing is stored, so the next call tries again.
+     */
+    static synchronized String socksLoopback(Context c) {
+        try {
+            String saved = parseLoopback(readText(socksLoopbackFile(c)));
+            if (saved != null) return saved;
+        } catch (IOException ignored) {
+            // first start (or an unreadable file): pick one below
+        }
+        String fresh = randomLoopback(c);
+        if (fresh != null && storeLoopback(c, fresh)) return fresh;
+        return SOCKS_LEGACY_HOST + ":" + SOCKS_LEGACY_PORT;
+    }
+
+    /** Picks and stores a new random endpoint. Returns it, or null (nothing changed) when none could be had. */
+    static synchronized String rerollSocksLoopback(Context c) {
+        String old = null;
+        try {
+            old = parseLoopback(readText(socksLoopbackFile(c)));
+        } catch (IOException ignored) {
+        }
+        for (int i = 0; i < 4; i++) {
+            String fresh = randomLoopback(c);
+            if (fresh == null) return null;
+            if (fresh.equals(old)) continue;
+            return storeLoopback(c, fresh) ? fresh : null;
+        }
+        return null;
+    }
+
+    static String socksHost(Context c) {
+        String s = socksLoopback(c);
+        return s.substring(0, s.lastIndexOf(':'));
+    }
+
+    static int socksPort(Context c) {
+        String s = socksLoopback(c);
+        return Integer.parseInt(s.substring(s.lastIndexOf(':') + 1));
+    }
+
+    private static boolean storeLoopback(Context c, String spec) {
+        File dst = socksLoopbackFile(c);
+        File tmp = new File(dst.getPath() + ".new");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write((spec + "\n").getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
+        } catch (IOException e) {
+            android.util.Log.w("NonRootEnv", "socks_loopback: " + e.getMessage());
+            return false;
+        }
+        if (!tmp.renameTo(dst)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return false;
+        }
+        return true;
+    }
+
+    /** Runs {@code xhuskydg_helper get_randport} (prints one "A:B" line). Null when it fails or times out. */
+    private static String randomLoopback(Context c) {
+        File helper = bin(c, "xhuskydg_helper");      // the symlink ensure() creates
+        Process p = null;
+        try {
+            p = new ProcessBuilder(helper.getPath(), "get_randport").redirectErrorStream(true).start();
+            p.getOutputStream().close();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] b = new byte[256];
+            int n;
+            try (InputStream in = p.getInputStream()) {
+                while ((n = in.read(b)) > 0 && bo.size() < 1024) bo.write(b, 0, n);
+            }
+            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS) || p.exitValue() != 0) return null;
+            return parseLoopback(bo.toString("UTF-8"));
+        } catch (IOException | InterruptedException e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            android.util.Log.w("NonRootEnv", "get_randport: " + e.getMessage());
+            return null;
+        } finally {
+            if (p != null) p.destroy();
+        }
+    }
+
+    /**
+     * Forces the SOCKS5 inbound (tag socks-test-in) of a non-root config onto {@link #socksLoopback}, whatever the
+     * file says. That covers a config.v2.json written by an older version (fixed 127.17.1.3:50808), a
+     * professional-mode config written by hand, and an external session's config: none of them has to know the
+     * random endpoint.
+     */
+    private static void pinSocksInbound(JSONArray inbounds, String host, int port) throws JSONException {
+        for (int i = 0; i < inbounds.length(); i++) {
+            JSONObject in = inbounds.optJSONObject(i);
+            if (in != null && "socks-test-in".equals(in.optString("tag")) && "socks".equals(in.optString("protocol"))) {
+                in.put("listen", host);
+                in.put("port", port);
+            }
+        }
+    }
 
     static File hotspotConfigFile(Context c) {
         return new File(workdir(c), "config.hotspot.json");
@@ -448,11 +593,11 @@ final class NonRootEnv {
 
     /**
      * @param rootEngine root mode: the main engine is the root service, whose socks-test-in sits on
-     *                   127.17.1.3:808 (no non-root port offset) and whose config the app cannot read.
+     *                   127.17.1.3:808 (fixed, behind iptables) and whose config the app cannot read.
      */
     static File hotspotConfig(Context c, boolean blockIpv6, boolean rootEngine) throws IOException {
-        String host = SOCKS_TEST_HOST;
-        int port = rootEngine ? SOCKS_TEST_PORT - 50000 : SOCKS_TEST_PORT;
+        String host = rootEngine ? SOCKS_TEST_HOST : socksHost(c);
+        int port = rootEngine ? SOCKS_TEST_PORT : socksPort(c);
         if (!rootEngine) try {
             JSONObject main = new JSONObject(readText(new File(workdir(c), "config.nonroot.json")));
             JSONArray inbounds = main.optJSONArray("inbounds");
@@ -464,7 +609,7 @@ final class NonRootEnv {
                 }
             }
         } catch (IOException | JSONException ignored) {
-            // the main engine is not up yet or the file is unreadable: the defaults are what helper.js emits
+            // the main engine is not up yet or the file is unreadable: use the stored random endpoint
         }
         try {
             JSONObject cfg = new JSONObject();

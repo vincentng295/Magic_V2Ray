@@ -501,6 +501,30 @@ final class KsuBridge {
         return RunMode.isNonRoot(ctx) ? RunMode.NONROOT : RunMode.ROOT;
     }
 
+    /**
+     * "127.x.y.z:port" of the engine's SOCKS5 inbound (socks-test-in), which the latency / IP checks and
+     * the app's own HTTP bridge dial. Non-root mode: a random loopback endpoint picked once with
+     * {@code xhuskydg_helper get_randport} and kept (NonRootEnv.socksLoopback), so apps cannot find the
+     * proxy by probing a well-known port. Root mode: the fixed 127.17.1.3:808, which iptables already
+     * keeps app UIDs away from.
+     */
+    @JavascriptInterface
+    public String socksLoopback() {
+        return RunMode.isNonRoot(ctx) ? NonRootEnv.socksLoopback(ctx) : "127.17.1.3:808";
+    }
+
+    /**
+     * Non-root mode, Traffic Settings: picks another random loopback endpoint and keeps it. The engine has
+     * to be restarted to listen there. Returns "" in root mode or when no free endpoint could be had
+     * (the stored one is then unchanged).
+     */
+    @JavascriptInterface
+    public String rerollSocksLoopback() {
+        if (!RunMode.isNonRoot(ctx)) return "";
+        String s = NonRootEnv.rerollSocksLoopback(ctx);
+        return s != null ? s : "";
+    }
+
     @JavascriptInterface
     public String moddir() {
         return NonRootEnv.moddir(ctx).getPath();

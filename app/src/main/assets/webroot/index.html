@@ -235,6 +235,17 @@
                     </div>
                 </div>
 
+                <!-- Non-root only (shown by applyRunModeUi): random loopback of the engine's SOCKS5 inbound -->
+                <div class="settings-group-box" id="socks-loopback-box" style="display:none;">
+                    <h4 data-i18n="group_socks_loopback">Local SOCKS5 loopback</h4>
+                    <p class="lan-bypass-desc" data-i18n="desc_socks_loopback">The engine's local SOCKS5 inbound listens on a random loopback address and port, picked on the first start and kept from then on, so other apps cannot find it by probing a well-known port. Pick a new one if you think it was discovered. The engine restarts to apply it.</p>
+                    <p class="lan-bypass-desc" data-i18n="lbl_socks_loopback">Current loopback</p>
+                    <div class="exposesocks-conn-info">
+                        <div class="exposesocks-conn-row" id="socks-loopback-value" style="cursor:default;">&mdash;</div>
+                    </div>
+                    <button type="button" class="btn btn-secondary" style="margin-top:8px;" onclick="rerollSocksLoopbackUi()" data-i18n="btn_socks_loopback_roll">Pick a new random loopback</button>
+                </div>
+
                 <div class="settings-group-box">
                     <div class="setting-item-row toggle-row">
                         <label for="set-exposesocks"><span data-i18n="lbl_exposesocks">Expose SOCKS5 port to LAN</span><small data-i18n="desc_exposesocks">Open a SOCKS5 proxy on this device so other devices on the same network or hotspot can use it.</small></label>

@@ -443,7 +443,9 @@ function normalizeUriIPv6Host(uri) {
 // connecting (see selectNode in main.js).
 // ===========================================================================
 // Non-root mode cannot bind ports below 1024, so every local listener moves up by this offset
-// (socks-test-in 808 -> 50808).
+// (plain-VLESS pool 80 -> 50080). socks-test-in no longer uses it in non-root mode: it listens on the random
+// loopback endpoint the APK keeps (SOCKS_TEST_ADDR / SOCKS_TEST_PORT in vars.js, from ksu.socksLoopback()).
+// The offset is also the legacy fixed port (808 -> 50808) used when the APK cannot supply one.
 const NONROOT_PORT_OFFSET = 50000;
 
 // ===========================================================================
@@ -1069,7 +1071,9 @@ function buildExposedSocksInbounds(settings, sniffing) {
 }
 
 // is_nonroot: the config is for the VpnService engine. An unprivileged process cannot bind ports
-// below 1024, so the local listeners (socks-test-in 808, plain-VLESS pool 80) get +50000.
+// below 1024, so the plain-VLESS pool (80) gets +50000, and socks-test-in moves to the random loopback endpoint
+// of this install (vars.js) so that other apps cannot find it by probing a well-known port. The APK pins that
+// inbound again when it starts xray (NonRootEnv.runtimeConfig), so a stale config can never leave it elsewhere.
 function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     const settings = optional_settings || {
         loglevel: "none",
@@ -1988,8 +1992,8 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         inbounds: [
             {
                 "tag": "socks-test-in",
-                "port": 808 + (is_nonroot ? NONROOT_PORT_OFFSET : 0),
-                "listen": "127.17.1.3",
+                "port": is_nonroot && typeof SOCKS_TEST_PORT === 'number' ? SOCKS_TEST_PORT : 808 + (is_nonroot ? NONROOT_PORT_OFFSET : 0),
+                "listen": is_nonroot && typeof SOCKS_TEST_ADDR === 'string' ? SOCKS_TEST_ADDR : "127.17.1.3",
                 "protocol": "socks",
                 "settings": {
                     "auth": "noauth",

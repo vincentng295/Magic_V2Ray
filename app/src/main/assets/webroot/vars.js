@@ -74,9 +74,23 @@ const OVERRIDE_DIR = MV_NONROOT ? ksu.overrideDir() : "/mnt/runtime/magicv2ray/r
 // Per-subscription override lives in profiles[category].useragent.
 const DEFAULT_SUB_USERAGENT = "v2rayNG/2.2.3";
 // Xray's local SOCKS inbound (latency / IP tests, subscription fetch through the proxy).
-// +50000 in non-root mode, see convert_uri_to_xray_json(..., is_nonroot).
-const SOCKS_TEST_ADDR = "127.17.1.3";
-const SOCKS_TEST_PORT = 808 + (MV_NONROOT ? NONROOT_PORT_OFFSET : 0);
+// Root mode: fixed 127.17.1.3:808 (iptables keeps app UIDs away from it). Non-root mode: nothing stops an app
+// from probing loopback, so the APK picks a random free endpoint on the first start (xhuskydg_helper
+// get_randport), keeps it, and hands it over through ksu.socksLoopback(); Traffic Settings can roll a new one.
+// `let`, because rerollSocksLoopback() swaps it while the page is open.
+let SOCKS_TEST_ADDR = "127.17.1.3";
+let SOCKS_TEST_PORT = 808 + (MV_NONROOT ? NONROOT_PORT_OFFSET : 0);   // legacy fixed endpoint, used if the APK cannot say
+// Takes "127.x.y.z:port" and makes it the endpoint. False (nothing changed) when it is not one.
+function setSocksTestEndpoint(spec) {
+    const m = /^(127(?:\.\d{1,3}){3}):(\d{1,5})$/.exec(String(spec || '').trim());
+    if (!m || +m[2] < 1024 || +m[2] > 65535) return false;
+    SOCKS_TEST_ADDR = m[1];
+    SOCKS_TEST_PORT = +m[2];
+    return true;
+}
+if (MV_NONROOT && typeof ksu.socksLoopback === 'function') {
+    try { setSocksTestEndpoint(ksu.socksLoopback()); } catch (e) { /* keep the legacy endpoint */ }
+}
 // Host name injected into dns.hosts (see injectGatewayLocalHosts() in main.js) pointing at
 // every local address of this device (e.g. 192.168.43.1 on a hotspot). Shown under
 // "Expose SOCKS5 port to LAN" next to the raw addresses.
@@ -403,7 +417,7 @@ const TRAFFIC_SETTINGS_DEFAULTS = Object.freeze(
 // edit rather than invent: fwmark 255 on every dialing outbound, the tun-in
 // inbound bound to xraytun0, and the socks-test-in inbound the latency/IP
 // test buttons dial into.
-const CUSTOM_CONFIG_TEMPLATE = `{
+const customConfigTemplate = () => `{
   "log": {
     "loglevel": "warning"
   },
@@ -415,7 +429,7 @@ const CUSTOM_CONFIG_TEMPLATE = `{
     {
       "tag": "socks-test-in",
       "port": ${SOCKS_TEST_PORT},
-      "listen": "127.17.1.3",
+      "listen": "${SOCKS_TEST_ADDR}",
       "protocol": "socks",
       "settings": { "auth": "noauth", "udp": true },
       "sniffing": { "enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": false }

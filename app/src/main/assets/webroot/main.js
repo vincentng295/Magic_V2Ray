@@ -700,7 +700,8 @@ function validateCustomConfig(text) {
 
     const socksIn = inbounds.find(i => i && i.protocol === 'socks' && i.tag === 'socks-test-in');
     if (!socksIn) warnings.push(t('pro_warn_no_socks'));
-    else if (String(socksIn.port) !== String(SOCKS_TEST_PORT) || socksIn.listen !== SOCKS_TEST_ADDR) {
+    else if (!MV_NONROOT && (String(socksIn.port) !== String(SOCKS_TEST_PORT) || socksIn.listen !== SOCKS_TEST_ADDR)) {
+        // non-root: the APK moves this inbound onto the random loopback endpoint when it starts xray
         warnings.push(t('pro_warn_socks_addr'));
     }
 
@@ -747,7 +748,7 @@ async function loadCustomConfigTemplate() {
         const ok = await showConfirm(t('confirm_pro_template'));
         if (!ok) return;
     }
-    area.value = CUSTOM_CONFIG_TEMPLATE;
+    area.value = customConfigTemplate();
 }
 
 // Writes `text` straight to config.json and reloads/restarts the engine the
@@ -812,7 +813,7 @@ function toggleProMode(checkbox) {
 
     const area = document.getElementById('pro-config-input');
     if (on && area && !area.value.trim()) {
-        area.value = customConfigText || CUSTOM_CONFIG_TEMPLATE;
+        area.value = customConfigText || customConfigTemplate();
     }
     updateProModeVisibility();
 
@@ -909,6 +910,13 @@ function applyRunModeUi() {
     if (!MV_NONROOT) return;
     const notice = document.getElementById('nonroot-notice');
     if (notice) notice.style.display = '';
+    refreshSocksLoopbackUi();
+    // Professional mode doc: in non-root mode the app, not the config, decides where socks-test-in listens
+    const socksDoc = document.querySelector('[data-i18n="pro_doc_socks"]');
+    if (socksDoc) {
+        socksDoc.setAttribute('data-i18n', 'pro_doc_socks_nonroot');
+        socksDoc.innerHTML = t('pro_doc_socks_nonroot');
+    }
     const hint = t('hint_root_only');
     const grey = (el, noNote) => {
         if (!el) return;
@@ -945,6 +953,35 @@ function applyRunModeUi() {
         const list = document.getElementById('lan-bypass-list');
         grey(list ? list.closest('.settings-group-box') : null);
     }
+}
+
+// Traffic Settings (non-root only): the SOCKS5 loopback endpoint of this install. The APK picks it at random on
+// the first start (xhuskydg_helper get_randport) and keeps it, so apps cannot find the proxy by probing a
+// well-known port; the button rolls a new one. Root mode has no such box: iptables keeps apps out already.
+function refreshSocksLoopbackUi() {
+    const box = document.getElementById('socks-loopback-box');
+    if (!box) return;
+    const k = window.ksu;
+    box.style.display = (MV_NONROOT && k && typeof k.rerollSocksLoopback === 'function') ? '' : 'none';
+    const v = document.getElementById('socks-loopback-value');
+    if (v) v.textContent = `${SOCKS_TEST_ADDR}:${SOCKS_TEST_PORT}`;
+}
+
+async function rerollSocksLoopbackUi() {
+    const k = window.ksu;
+    if (!MV_NONROOT || !k || typeof k.rerollSocksLoopback !== 'function') return;
+    if (!(await showConfirm(t('confirm_socks_loopback_roll')))) return;
+    let spec = '';
+    try { spec = k.rerollSocksLoopback(); } catch (e) { spec = ''; }
+    if (!setSocksTestEndpoint(spec)) {
+        showToast(t('toast_socks_loopback_failed'), 'error');
+        return;
+    }
+    refreshSocksLoopbackUi();
+    showToast(t('toast_socks_loopback_rolled'), 'success');
+    // Rebuild config.v2.json with the new endpoint; restart the engine only if it is running (it starts
+    // listening on the new endpoint then; the APK pins the inbound even if the config were stale).
+    applyActiveConfig({ force: true, onlyIfRunning: true });
 }
 
 function changeRunMode(mode) {
