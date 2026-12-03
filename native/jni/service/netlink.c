@@ -128,7 +128,7 @@ static int rule_msg(int cmd, const nl_rule *r)
         if (!q.f.action) q.f.action = FR_ACT_TO_TBL;
     }
     if (r->pref) addattr32(&q.n, m, FRA_PRIORITY, r->pref);
-    if (r->has_mark) addattr32(&q.n, m, FRA_FWMARK, r->mark);
+    if (r->has_mark) { addattr32(&q.n, m, FRA_FWMARK, r->mark); if (r->mask) addattr32(&q.n, m, FRA_FWMASK, r->mask); }
     if (r->iif) addattr_str(&q.n, m, FRA_IIFNAME, r->iif);
     int al = r->family == AF_INET ? 4 : 16;
     if (r->src) { q.f.src_len = r->src_len; addattr(&q.n, m, FRA_SRC, r->src, al); }

@@ -214,6 +214,7 @@ static void ip_rule(int fam, uint8_t action, uint32_t pref, int table, const cha
     uint8_t sb[16], db[16];
     r.action = action; r.pref = pref; r.table = table; r.iif = iif; r.suppress_plen = suppress;
     r.goto_pref = gt; r.has_mark = mark; r.mark = markv;
+    if (mark && markv == PROXY_MARK) r.mask = PROXY_MARK;   /* match that bit only, keep netd's bits irrelevant */
     char tmp[64];
     for (int i = 0; i < 2; i++) {
         const char *s = i ? dst : src;
@@ -249,7 +250,7 @@ static void mark_uid(ipt_tx *t, const char *oif)
 {
     for (size_t i = 0; i < sizeof UID_LIST / sizeof *UID_LIST; i++)
         NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = oif, .owner = true, .uid_lo = UID_LIST[i].lo,
-                                             .uid_hi = UID_LIST[i].hi, .target = MVT_MARK, .set_mark = 1)));
+                                             .uid_hi = UID_LIST[i].hi, .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
 }
 
 /* Proxying chain, shared by IPv4 and IPv6-enabled (the shell duplicated it). */
@@ -265,7 +266,7 @@ static void build_xray_mark(ipt_tx *t, bool v6, const cfg_t *c)
     /* DNS capture: every local UDP/TCP 53 packet goes into the tun, except to loopback resolvers */
     static const int protos[2] = { IPPROTO_UDP, IPPROTO_TCP };
     for (int i = 0; i < 2; i++) {
-        NOP(ipt_append(t, "XRAY_MARK", &SPEC(.proto = protos[i], .dport_lo = 53, .dst = always, .dst_inv = true, .target = MVT_MARK, .set_mark = 1)));
+        NOP(ipt_append(t, "XRAY_MARK", &SPEC(.proto = protos[i], .dport_lo = 53, .dst = always, .dst_inv = true, .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
         NOP(ipt_append(t, "XRAY_MARK", &SPEC(.proto = protos[i], .dport_lo = 53, .dst = always, .dst_inv = true, .target = MVT_RETURN)));
     }
     for (int i = 0; i < ns; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.dst = skip[i], .target = MVT_RETURN)));
@@ -340,7 +341,7 @@ int apply_routing_rules(void)
 
     /* ---------------------------------------------------------------- IPv4 */
     install_tun_blackhole();
-    ip_rule(AF_INET, 0, 1010, 100, NULL, NULL, NULL, -1, 0, true, 1);
+    ip_rule(AF_INET, 0, 1010, 100, NULL, NULL, NULL, -1, 0, true, PROXY_MARK);
 
     ipt_tx *t = begin(AF_INET, "mangle");
     if (t) {
@@ -350,7 +351,7 @@ int apply_routing_rules(void)
         if (c.tether) {               /* ICMP too, so it reaches table 100 like tcp/udp */
             static const int hp[3] = { IPPROTO_TCP, IPPROTO_UDP, IPPROTO_ICMP };
             for (int i = 0; i < 3; i++)
-                NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .proto = hp[i], .target = MVT_MARK, .set_mark = 1)));
+                NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .proto = hp[i], .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
         }
         NOP(ipt_insert(t, "PREROUTING", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_PREROUTING")));
         /* clamp TCP MSS to avoid fragmentation over the tun */
@@ -389,12 +390,12 @@ int apply_routing_rules(void)
     /* ---------------------------------------------------------------- IPv6 */
     if (c.ipv6) {
         install_tun_blackhole();
-        ip_rule(AF_INET6, 0, 1010, 100, NULL, NULL, NULL, -1, 0, true, 1);
+        ip_rule(AF_INET6, 0, 1010, 100, NULL, NULL, NULL, -1, 0, true, PROXY_MARK);
         if ((t = begin(AF_INET6, "mangle"))) {
             build_xray_mark(t, true, &c);
             NOP(ipt_new_chain(t, "HOTSPOT_PREROUTING"));
             for (int i = 0; i < c.n6; i++) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .dst = c.skip6[i], .target = MVT_RETURN)));
-            if (c.tether) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .target = MVT_MARK, .set_mark = 1)));
+            if (c.tether) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
             NOP(ipt_insert(t, "PREROUTING", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_PREROUTING")));
             NOP(ipt_new_chain(t, "HOTSPOT_FORWARD"));
             NOP(ipt_append(t, "HOTSPOT_FORWARD", &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = 1330)));
@@ -412,7 +413,7 @@ int apply_routing_rules(void)
         if (c.tether) for (const char **p = LAN_V6; *p; p++) RULE_TABLE(AF_INET6, 5030, 100, NULL, *p, NULL, -1, 0, false, 0);
     } else {
         /* Block IPv6 (modes 1/2 let the non-proxied interfaces keep their own) */
-        if (c.mode != 1 && c.mode != 2) ip_rule(AF_INET6, FR_ACT_UNREACHABLE, 1010, -1, NULL, NULL, NULL, -1, 0, true, 1);
+        if (c.mode != 1 && c.mode != 2) ip_rule(AF_INET6, FR_ACT_UNREACHABLE, 1010, -1, NULL, NULL, NULL, -1, 0, true, PROXY_MARK);
         if ((t = begin(AF_INET6, "mangle"))) {
             build_v6_block(t, &c);
             NOP(ipt_new_chain(t, "HOTSPOT_PREROUTING"));
@@ -521,7 +522,7 @@ void clear_routing_rules(void)
         NOP(ipt_delete(t, "FORWARD", &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = 1350)));
         commit(t, "v4 mangle clear");
     }
-    { nl_rule r = NL_RULE(AF_INET); r.has_mark = true; r.mark = 1; r.table = 100; r.pref = 1010; NOP(nl_rule_del(&r)); }
+    rule_del(AF_INET, 1010, true);          /* by pref: also removes the legacy "fwmark 1" rule of older builds */
     if ((t = ipt_tx_begin(AF_INET, "filter"))) {
         pthread_mutex_lock(&g_allow_mu);
         proxy_allow_locked(t, -1);             /* the app's ACCEPT, with the uid it was installed for */

@@ -11,6 +11,7 @@ typedef struct {
     uint32_t pref;              /* 0 = unspecified */
     int table;                  /* -1 = none */
     bool has_mark; uint32_t mark;
+    uint32_t mask;              /* 0 = exact match (kernel default 0xffffffff), else FRA_FWMASK */
     const char *iif;
     const void *src, *dst; uint8_t src_len, dst_len;
     int suppress_plen;          /* -1 = none */

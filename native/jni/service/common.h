@@ -51,6 +51,18 @@
 
 #define RULE_PRIORITY  1000
 #define FWMARK         255
+/* Mark that sends a packet into the tun (ip rule pref 1010 -> table 100).
+ * It is a single DEDICATED BIT, set with --set-xmark PROXY_MARK/PROXY_MARK and matched with
+ * fwmark PROXY_MARK/PROXY_MARK, so every other bit of the mark survives: the netId, the
+ * "explicitly selected" / "protect from VPN" bits and the permission bits netd put on the
+ * socket (e.g. 0x6a / 0x1006a). The old value was a plain 1 written over the whole mark,
+ * which wiped them: netd's per-uid rules stopped matching and the socket's mark no longer
+ * agreed with the network ConnectivityManager reports (breaks apps that bind to a Network,
+ * like GMS / Play Store). Bit 30 is not used by AOSP's Fwmark layout (bits 0-22) nor by the
+ * tethering/clat marks; override with -DPROXY_MARK=0x... if a ROM claims it. */
+#ifndef PROXY_MARK
+#define PROXY_MARK     0x40000000u
+#endif
 #define TUN_NAME       "xraytun0"
 #define TUN_ADDR       "127.17.1.3"
 #define TUN_PORT       808
