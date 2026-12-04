@@ -531,6 +531,60 @@ async function resolveOutboundViaSystemDns(configStr, opts = {}) {
     }
 }
 
+// ===== Network-dependent parts of the config =====
+// localdns / dns-gateway.local (DNS servers of the current network), gateway.local (own addresses) and the IPs of
+// the outbound domains are pinned in dns.hosts when the config is written, so they go stale when the network
+// changes. This runs the three steps and records in the config, under "_mv2r_dyn", which names it pinned and how it
+// resolved them, so the native side can redo exactly that on a network change without the WebUI:
+//   non-root: MagicVpnService (DnsRefresh.java) then swaps xray only; root: the service daemon runs
+//   DnsRefreshMain through app_process and soft-restarts xray. Format: see DnsRefresh.java.
+const DYN_DNS_KEY = '_mv2r_dyn';
+
+// "localdns" stays a token (expanded on the native side to the current servers); other entries are literal IPs.
+function _getOutboundResolverSpec() {
+    const raw = typeof advSettings.dnsOutboundDomain === 'string' ? advSettings.dnsOutboundDomain : '';
+    const entries = raw.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+    if (!entries.length) entries.push(LOCAL_DNS_HOST);
+    const out = [];
+    entries.forEach(entry => {
+        const host = _hostOf(entry).replace(/%.*$/, '');
+        if (host.toLowerCase() === LOCAL_DNS_HOST) { if (!out.includes(LOCAL_DNS_HOST)) out.push(LOCAL_DNS_HOST); return; }
+        if (!host || host === '0.0.0.0' || host === '::') return;
+        if (typeof isIpAddr === 'function' && isIpAddr(host) && !out.includes(host)) out.push(host);
+    });
+    return out;
+}
+
+async function finalizeConfigDns(configStr) {
+    const hostKeys = s => { try { const c = JSON.parse(s); return Object.keys((c.dns && c.dns.hosts) || {}); } catch (e) { return []; } };
+    try {
+        const k0 = hostKeys(configStr);
+        const s1 = await resolveOutboundViaSystemDns(configStr);
+        const s2 = await injectGatewayLocalHosts(s1);
+        const k2 = hostKeys(s2);
+        const s3 = await injectLocalDnsHost(s2);
+        const k3 = hostKeys(s3);
+        const cfg = JSON.parse(s3);
+        const meta = { v: 1 };
+        const gw = k3.filter(k => k === GATEWAY_LOCAL_HOST && !k0.includes(k));
+        const ld = k3.filter(k => (k === LOCAL_DNS_HOST || k === LOCAL_DNS_HOST_DOTTED) && !k2.includes(k));
+        if (gw.length) meta.gateway = gw;
+        if (ld.length) meta.localdns = ld;
+        if (advSettings.dnsSystemResolveOutbound !== false) {
+            const servers = _getOutboundResolverSpec();
+            const domains = Array.from(new Set([..._collectOutboundDomains(cfg), ..._collectDnsServerDomains(cfg)]))
+                .filter(d => !k0.includes(d));          // a user / built-in entry always wins
+            if (servers.length && domains.length) meta.resolve = { domains, servers };
+        }
+        if (!meta.gateway && !meta.localdns && !meta.resolve) return s3;
+        cfg[DYN_DNS_KEY] = meta;
+        return JSON.stringify(cfg);
+    } catch (e) {
+        console.warn('[dyn-dns] meta failed, config left without it', e);
+        return configStr;
+    }
+}
+
 // Regenerates config.json for the currently active node and restarts the
 // engine only if it is already running. Used by every "settings changed"
 // path so the write/validate/restart sequence exists in exactly one place.
@@ -588,7 +642,7 @@ function applyActiveConfig(options = {}) {
     }
     showLoading(t("toast_reload_xray"));
 
-    resolveOutboundViaSystemDns(res.config).then(injectGatewayLocalHosts).then(injectLocalDnsHost).then(finalConfig => writeFileB64(CONFIG_JSON, finalConfig, () => {
+    finalizeConfigDns(res.config).then(finalConfig => writeFileB64(CONFIG_JSON, finalConfig, () => {
         if (sessionOn) {
             hideLoading();
             showToast(t('ext_select_deferred'), 'info');

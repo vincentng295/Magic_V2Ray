@@ -592,32 +592,7 @@ final class KsuBridge {
      */
     @JavascriptInterface
     public String localAddresses() {
-        JSONArray out = new JSONArray();
-        java.util.HashSet<String> seen = new java.util.HashSet<>();
-        try {
-            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm != null) {
-                for (Network n : cm.getAllNetworks()) {
-                    NetworkCapabilities c = cm.getNetworkCapabilities(n);
-                    if (c == null || c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
-                    LinkProperties lp = cm.getLinkProperties(n);
-                    if (lp == null || lp.getInterfaceName() == null) continue;
-                    for (LinkAddress la : lp.getLinkAddresses()) {
-                        addLocalAddr(out, seen, lp.getInterfaceName(), la.getAddress());
-                    }
-                }
-            }
-        } catch (RuntimeException e) { /* fall through to NetworkInterface */ }
-        try {
-            java.util.Enumeration<java.net.NetworkInterface> ifs = java.net.NetworkInterface.getNetworkInterfaces();
-            while (ifs != null && ifs.hasMoreElements()) {
-                java.net.NetworkInterface ni = ifs.nextElement();
-                try { if (!ni.isUp()) continue; } catch (java.net.SocketException e) { continue; }
-                java.util.Enumeration<java.net.InetAddress> as = ni.getInetAddresses();
-                while (as.hasMoreElements()) addLocalAddr(out, seen, ni.getName(), as.nextElement());
-            }
-        } catch (java.net.SocketException | RuntimeException e) { /* keep what we have */ }
-        return out.toString();
+        return NetInfo.localAddresses(ctx).toString();
     }
 
     private static void addLocalAddr(JSONArray out, java.util.Set<String> seen, String iface, java.net.InetAddress a) {
@@ -646,39 +621,7 @@ final class KsuBridge {
      */
     @JavascriptInterface
     public String getSystemDnsServers() {
-        JSONArray out = new JSONArray();
-        try {
-            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return out.toString();
-            Network pick = null;
-            Network act = cm.getActiveNetwork();
-            if (act != null && isPhysical(cm, act)) pick = act;
-            if (pick == null) {
-                for (Network n : cm.getAllNetworks()) {
-                    if (isPhysical(cm, n)) {
-                        pick = n;
-                        break;
-                    }
-                }
-            }
-            if (pick == null) return out.toString();
-            LinkProperties lp = cm.getLinkProperties(pick);
-            if (lp == null) return out.toString();
-            java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
-            for (java.net.InetAddress a : lp.getDnsServers()) {
-                if (a == null || a.isAnyLocalAddress() || a.isLoopbackAddress()) continue;
-                if (a instanceof java.net.Inet6Address && a.isLinkLocalAddress()) continue;
-                String host = a.getHostAddress();
-                if (host == null) continue;
-                int pct = host.indexOf('%');
-                if (pct >= 0) host = host.substring(0, pct);
-                if (host.isEmpty() || "0.0.0.0".equals(host) || "::".equals(host)) continue;
-                seen.add(host);
-            }
-            for (String h : seen) out.put(h);
-        } catch (RuntimeException ignored) {
-        }
-        return out.toString();
+        return NetInfo.systemDnsServers(ctx).toString();
     }
 
     @JavascriptInterface

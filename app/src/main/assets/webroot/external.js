@@ -112,7 +112,7 @@ function _extSleep(ms) {
 async function _extBuildConfig(rawUri) {
     const res = resolveXrayConfigChecked(rawUri);
     if (!res.ok) return res;
-    const text = await resolveOutboundViaSystemDns(res.config).then(injectGatewayLocalHosts).then(injectLocalDnsHost);
+    const text = await finalizeConfigDns(res.config);
     return { ok: true, text };
 }
 

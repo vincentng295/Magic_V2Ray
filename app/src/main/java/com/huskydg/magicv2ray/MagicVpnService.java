@@ -163,6 +163,7 @@ public class MagicVpnService extends VpnService {
                 VpnController.setRunning();
                 ProxyNotifier.syncTraffic(this);      // opt-in speed in the notification
                 watchNetwork();
+                watchDns();
                 ShizukuHotspot.onEngineUp(this);
             } catch (Exception e) {
                 VpnController.setFailed(String.valueOf(e.getMessage()));
@@ -318,7 +319,95 @@ public class MagicVpnService extends VpnService {
         }
     }
 
+    // ---- network-dependent DNS pins (localdns, gateway.local, resolved outbound domains) ----
+    private static final long DNS_DEBOUNCE_MS = 2000;
+    private ConnectivityManager.NetworkCallback dnsCb;
+    private volatile ScheduledExecutorService dnsExec;
+    private volatile ScheduledFuture<?> dnsPending;
+    private volatile String dnsSig = "";
+
+    /**
+     * The config pins the DNS servers of the network it was generated on and the IPs of the outbound domains.
+     * When the network changes those pins are stale, so: regenerate the dynamic part of the config and swap
+     * xray only. The VpnService / tun stay up.
+     */
+    private void watchDns() {
+        if (dnsCb != null) return;
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            dnsSig = NetInfo.signature(this);
+            dnsExec = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "mv-vpn-dns"));
+            dnsCb = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network n) {
+                    scheduleDnsRefresh();
+                }
+
+                @Override
+                public void onLinkPropertiesChanged(Network n, android.net.LinkProperties lp) {
+                    scheduleDnsRefresh();
+                }
+
+                @Override
+                public void onLost(Network n) {
+                    scheduleDnsRefresh();
+                }
+            };
+            cm.registerDefaultNetworkCallback(dnsCb);
+        } catch (RuntimeException e) {
+            stopDnsWatch();
+        }
+    }
+
+    private void stopDnsWatch() {
+        ConnectivityManager.NetworkCallback cb = dnsCb;
+        dnsCb = null;
+        if (cb != null) {
+            try {
+                getSystemService(ConnectivityManager.class).unregisterNetworkCallback(cb);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        ScheduledExecutorService ex = dnsExec;
+        dnsExec = null;
+        dnsPending = null;
+        if (ex != null) ex.shutdownNow();
+    }
+
+    private void scheduleDnsRefresh() {
+        ScheduledExecutorService ex = dnsExec;
+        if (ex == null) return;
+        ScheduledFuture<?> f = dnsPending;
+        if (f != null) f.cancel(false);     // a hand-over emits several callbacks: act once it is quiet
+        try {
+            dnsPending = ex.schedule(this::refreshDns, DNS_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
+    private void refreshDns() {
+        if (closing) return;
+        String sig = NetInfo.signature(this);
+        if (sig.equals(dnsSig)) return;     // the callbacks fired but nothing we pin has changed
+        try {
+            String r = DnsRefresh.refresh(this, NonRootEnv.config(this), NonRootEnv.bin(this, "xhuskydg_helper"));
+            dnsSig = sig;
+            if (!"changed".equals(r)) return;
+            synchronized (lock) {
+                if (tun == null || closing) return;
+                if (!standby) {
+                    killXray();
+                    startXray();                // same tun, new config; the VpnService stays up
+                }
+            }
+        } catch (Exception e) {
+            // best effort: the old config keeps working on the old pins; the next change tries again
+            dnsSig = "";
+        }
+    }
+
     private void stopNetWatch() {
+        stopDnsWatch();
         ConnectivityManager.NetworkCallback cb = netCb;
         netCb = null;
         if (cb != null) {

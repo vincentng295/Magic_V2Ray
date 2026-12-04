@@ -49,6 +49,9 @@ void release_traffic(void);
 void proxy_allow_self(bool remove); /* let the app itself reach the proxy inbound (see routing.c) */
 void root_direct_window(bool on);   /* soft restart: let uid 0 bypass the tun blackhole */
 
+/* dnsrefresh.c - re-pin localdns / gateway.local / outbound domain IPs after a network change (app_process) */
+int  dns_refresh_run(void);
+
 /* latency.c */
 void latency_monitor_start(void);
 void latency_monitor_stop(void);
