@@ -210,7 +210,7 @@ let advSettings = {
     dnsServeExpiredTTL: 0,
     dnsDisableFallback: false,
     dnsDisableFallbackIfMatch: false,
-    dnsParallelQuery: true, // speed up DNS (Xray's own default is false)
+    dnsParallelQuery: false,
     dnsUseSystemHosts: false,
     // Resolve the outbound server's domain with the device's DNS before connecting and pin the
     // result in dns.hosts (see resolveOutboundViaSystemDns() in main.js). Default ON.

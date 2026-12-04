@@ -1133,7 +1133,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         dnsServeExpiredTTL: 0,
         dnsDisableFallback: false,
         dnsDisableFallbackIfMatch: false,
-        dnsParallelQuery: true,
+        dnsParallelQuery: false,
         dnsUseSystemHosts: false,
         dnsOutboundDomain: "localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query",
         localDns: false,
