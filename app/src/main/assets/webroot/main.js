@@ -4691,7 +4691,7 @@ function migrateDnsSettings() {
     }
     // Settings saved by older versions have no outbound DNS: default localdns.
     if (typeof advSettings.dnsOutboundDomain !== 'string' || !advSettings.dnsOutboundDomain.trim()) {
-        advSettings.dnsOutboundDomain = LOCAL_DNS_HOST;
+        advSettings.dnsOutboundDomain = LOCAL_DNS_HOST + ", " + DEFAULT_FOREIGN_DNS;
     }
 }
 
@@ -4770,7 +4770,7 @@ function saveDnsModal() {
         if (c && c.bulk) dnsDraft[d.key] = parseDnsEntries(c.textarea.value);
         advSettings[d.field] = dnsDraft[d.key].join(', ');
     });
-    if (!advSettings.dnsOutboundDomain.trim()) advSettings.dnsOutboundDomain = LOCAL_DNS_HOST;
+    if (!advSettings.dnsOutboundDomain.trim()) advSettings.dnsOutboundDomain = LOCAL_DNS_HOST + ", " + DEFAULT_FOREIGN_DNS;
     updateDnsSummary();
     closeDnsModal();
     showToast(t('toast_dns_staged'), 'success');
