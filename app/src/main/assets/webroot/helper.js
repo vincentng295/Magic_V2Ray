@@ -1012,6 +1012,39 @@ function _dnsServerRouteTarget(addr) {
     return isIpAddr(host) ? { ip: host } : { domain: host };
 }
 
+// "DNS domain outbound" (DNS modal, settings.dnsOutboundDomain, default "localdns"): dns.servers entries that
+// carry purpose: ["outbound"], so Xray uses them ONLY to resolve the address an outbound is about to dial
+// (the proxy server's own domain, dialerProxy targets, sockopt.domainStrategy) and never for apps' queries.
+//   - "localdns"          -> udp+local://localdns: dialed by the OS outside the tunnel; the name itself comes from
+//                            dns.hosts (the device's resolvers, or 0.0.0.0 and :: when none was found)
+//   - bare IP / host      -> udp+local://<it>, same: never routed, never looped into the tunnel
+//   - scheme://... as typed (https+local://, quic+local://, ... stay local; others get a direct routing rule)
+// "fakedns" is dropped: a FakeIP cannot be dialed, and the core rejects it together with purpose outbound.
+// An empty list means the default, localdns.
+function _buildOutboundDnsServers(settings) {
+    let list = splitDnsList(settings && settings.dnsOutboundDomain);
+    if (!list.length) list = ["localdns"];
+    const seen = new Set();
+    const servers = [];
+    list.forEach(entry => {
+        const lower = entry.toLowerCase();
+        if (lower === "fakedns") return;
+        let address = entry;
+        if (lower === "localdns") address = "udp+local://localdns";
+        else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(entry) && lower !== "localhost") address = "udp+local://" + entry;
+        if (seen.has(address)) return;
+        seen.add(address);
+        servers.push({
+            id: "outbound-dns-" + (servers.length + 1),
+            address: address,
+            purpose: ["outbound"],
+            timeoutMs: 3000,
+            skipFallback: true
+        });
+    });
+    return servers;
+}
+
 // Builds one "field" routing rule per configured DNS upstream so that the
 // DNS module's own upstream queries are split the same way the resolution
 // itself already is: directDns always goes direct, foreignDns (Proxy DNS)
@@ -1019,8 +1052,6 @@ function _dnsServerRouteTarget(addr) {
 // choice. Only meaningful in "Local DNS" (structured) mode, since legacy
 // mode has no domestic/foreign distinction to preserve.
 function _buildDnsUpstreamRoutingRules(settings) {
-    if (!settings || !settings.localDns) return [];
-
     const rules = [];
     const pushRule = (addr, outboundTag) => {
         const target = _dnsServerRouteTarget(addr);
@@ -1032,6 +1063,11 @@ function _buildDnsUpstreamRoutingRules(settings) {
             ...(target.ip ? { "ip": [target.ip] } : { "domain": [target.domain] })
         });
     };
+
+    // Outbound-resolve servers always go direct (the "+local" ones never reach routing at all).
+    _buildOutboundDnsServers(settings).forEach(s => pushRule(s.address, "direct"));
+
+    if (!settings || !settings.localDns) return rules;
 
     splitDnsList(settings.directDns).forEach(addr => pushRule(addr, "direct"));
 
@@ -1096,6 +1132,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         dnsDisableFallbackIfMatch: false,
         dnsParallelQuery: true,
         dnsUseSystemHosts: false,
+        dnsOutboundDomain: "localdns",
         localDns: false,
         fakeDnsLocal: false,
         domainStrategy: "AsIs",
@@ -1959,6 +1996,11 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
             });
         }
     }
+
+    // Outbound-resolve servers (purpose: ["outbound"]) in both modes, right behind the FakeDNS entry. Scoped to
+    // that purpose, they never answer apps' queries.
+    const fakeLead = (dnsServers[0] && typeof dnsServers[0] === "object" && dnsServers[0].address === "fakedns") ? 1 : 0;
+    dnsServers.splice(fakeLead, 0, ..._buildOutboundDnsServers(settings));
 
     // routing.domainStrategy: honor an explicit Xray strategy from the Routing
     // tab; any other value (missing, corrupted, or the removed "auto" saved by

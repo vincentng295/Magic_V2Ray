@@ -372,6 +372,25 @@ function _getSystemDnsServers() {
     }
 }
 
+// IPs that `dnsjson` may ask for the pre-connect lookup, taken from the "DNS domain outbound" list of the DNS modal.
+// `localdns` expands to the device's own resolvers; a full DNS address (`quic+local://223.5.5.5`, `1.1.1.1:53`,
+// `[2606:4700::1111]`) contributes its IP; hostnames are skipped because dnsjson takes IPs only. An empty list behaves
+// like the default, `localdns`.
+function _getOutboundResolverServers() {
+    const raw = typeof advSettings.dnsOutboundDomain === 'string' ? advSettings.dnsOutboundDomain : '';
+    const entries = raw.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+    if (!entries.length) entries.push(LOCAL_DNS_HOST);
+    const out = [];
+    const add = ip => { if (ip && !out.includes(ip)) out.push(ip); };
+    entries.forEach(entry => {
+        if (_hostOf(entry).toLowerCase() === LOCAL_DNS_HOST) { _getSystemDnsServers().forEach(add); return; }
+        const host = _hostOf(entry).replace(/%.*$/, '');
+        if (!host || host === '0.0.0.0' || host === '::') return;
+        if (typeof isIpAddr === 'function' && isIpAddr(host)) add(host);
+    });
+    return out;
+}
+
 // Host part of "host", "host:port", "[v6]:port" or a URL-ish string.
 function _hostOf(v) {
     let h = String(v || '').trim();
@@ -485,7 +504,7 @@ async function resolveOutboundViaSystemDns(configStr, opts = {}) {
         const cfg = JSON.parse(configStr);
         const domains = Array.from(new Set([..._collectOutboundDomains(cfg), ..._collectDnsServerDomains(cfg)]));
         if (!domains.length) return configStr;
-        const servers = _getSystemDnsServers();
+        const servers = _getOutboundResolverServers();
         if (!servers.length) return configStr;
 
         const resolveOne = opts.cache ? _resolveDomainCached : _resolveDomainViaServers;
@@ -4554,18 +4573,19 @@ async function injectGatewayLocalHosts(configStr) {
 
 // Adds `localdns` and `dns-gateway.local` -> the DNS servers of the device's current network (the same list the
 // system-resolver feature uses) to dns.hosts of a generated config. A user / built-in entry with
-// the same name wins; nothing is added when the device reports no usable server.
+// the same name wins. When the device reports no usable server the names get
+// LOCAL_DNS_NO_RESOLVER_HOSTS (["0.0.0.0", "::"]) instead of being left undefined.
 async function injectLocalDnsHost(configStr) {
     try {
-        const servers = _getSystemDnsServers();
-        if (!servers.length) return configStr;
+        const found = _getSystemDnsServers();
+        const servers = found.length ? found : LOCAL_DNS_NO_RESOLVER_HOSTS.slice();
         const cfg = JSON.parse(configStr);
         if (!cfg.dns || typeof cfg.dns !== 'object') return configStr;
         const hosts = (cfg.dns.hosts && typeof cfg.dns.hosts === 'object') ? cfg.dns.hosts : {};
         let added = 0;
         [LOCAL_DNS_HOST, LOCAL_DNS_HOST_DOTTED].forEach(name => {
             if (Object.prototype.hasOwnProperty.call(hosts, name)) return;   // user entry wins
-            hosts[name] = servers;
+            hosts[name] = servers.slice();
             added++;
         });
         if (!added) return configStr;
@@ -4669,12 +4689,19 @@ function migrateDnsSettings() {
     if (typeof advSettings.foreignDns !== 'string') {
         advSettings.foreignDns = DEFAULT_FOREIGN_DNS;
     }
+    // Settings saved by older versions have no outbound DNS: default localdns.
+    if (typeof advSettings.dnsOutboundDomain !== 'string' || !advSettings.dnsOutboundDomain.trim()) {
+        advSettings.dnsOutboundDomain = LOCAL_DNS_HOST;
+    }
 }
 
 const DNS_LIST_DEFS = [
     { key: 'direct',  field: 'directDns',        title: 'dns_card_direct',  desc: 'dns_card_direct_desc',  ph: 'quic+local://223.5.5.5' },
     { key: 'domains', field: 'directDnsDomains', title: 'dns_card_domains', desc: 'dns_card_domains_desc', ph: 'geosite:cn' },
     { key: 'proxy',   field: 'foreignDns',       title: 'dns_card_proxy',   desc: 'dns_card_proxy_desc',   ph: 'https://8.8.8.8/dns-query' },
+    // Servers tagged purpose:["outbound"] in the generated config (see helper.js): used only to resolve the
+    // address an outbound dials. `localdns` = the device's own resolver.
+    { key: 'outbound', field: 'dnsOutboundDomain', title: 'dns_card_outbound', desc: 'dns_card_outbound_desc', ph: 'localdns' },
 ];
 
 const _DNS_SVG = (inner) => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + inner + '</svg>';
@@ -4698,7 +4725,8 @@ function updateDnsSummary() {
     el.textContent = t('dns_summary', {
         direct: parseDnsEntries(advSettings.directDns).length,
         domains: parseDnsEntries(advSettings.directDnsDomains).length,
-        proxy: parseDnsEntries(advSettings.foreignDns).length
+        proxy: parseDnsEntries(advSettings.foreignDns).length,
+        outbound: parseDnsEntries(advSettings.dnsOutboundDomain).length
     });
 }
 
@@ -4742,6 +4770,7 @@ function saveDnsModal() {
         if (c && c.bulk) dnsDraft[d.key] = parseDnsEntries(c.textarea.value);
         advSettings[d.field] = dnsDraft[d.key].join(', ');
     });
+    if (!advSettings.dnsOutboundDomain.trim()) advSettings.dnsOutboundDomain = LOCAL_DNS_HOST;
     updateDnsSummary();
     closeDnsModal();
     showToast(t('toast_dns_staged'), 'success');
