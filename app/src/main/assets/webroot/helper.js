@@ -306,8 +306,8 @@ function serializeHostsFile(entries) {
 }
 
 const LEGACY_DNS = [
-    "https://1.1.1.1/dns-query", // DoH DNS for Cloudflare
-    "https://8.8.8.8/dns-query", // DoH DNS for Google
+    "https://one.one.one.one/dns-query", // DoH DNS for Cloudflare
+    "https://dns.google/dns-query", // DoH DNS for Google
 ]
 
 // FakeDNS address pools. The IPv6 pool is only added when IPv6 is enabled
@@ -1135,7 +1135,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         dnsDisableFallbackIfMatch: false,
         dnsParallelQuery: true,
         dnsUseSystemHosts: false,
-        dnsOutboundDomain: "localdns",
+        dnsOutboundDomain: "localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query",
         localDns: false,
         fakeDnsLocal: false,
         domainStrategy: "AsIs",

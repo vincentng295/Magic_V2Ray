@@ -217,7 +217,7 @@ let advSettings = {
     dnsSystemResolveOutbound: true,
     // DNS used for that lookup: comma-separated IPs; the word "localdns" stands for the device's own
     // resolver (ksu.getSystemDnsServers). Default: localdns.
-    dnsOutboundDomain: "localdns",
+    dnsOutboundDomain: "localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query",
     localDns: false,
     fakeDnsLocal: false,
     // Professional mode: when true, config.json is taken verbatim from
