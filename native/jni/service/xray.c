@@ -2,6 +2,7 @@
  * /dev/net/tun, TUNSETIFF, hand the fd to xray via XRAY_TUN_FD, exec. */
 #include "service.h"
 #include "privdrop.h"
+#include "xray_verify.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -272,6 +273,10 @@ static pid_t spawn_xray(void)
 {
     char xray[300], cfg[300], envfd[32], envasset[64];
     bin(xray, sizeof xray, "xray");
+    {   /* only the xray-core this helper was built with may run */
+        char resolved[300], why[512];
+        if (mv_xray_verify(xray, resolved, sizeof resolved, why, sizeof why) != 0) { log_msg("%s", why); return -1; }
+    }
     u_ov_path(cfg, sizeof cfg, CONFIG_NAME, DATADIR "/" CONFIG_NAME);   /* override session first */
     int tun = open_tun_retry();
     if (tun < 0) return -1;

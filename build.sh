@@ -23,6 +23,10 @@
 # is cached per-arch in module/bin/<arch>/xhuskydg_helper, stamped in
 # module/bin/<arch>/xhuskydg_helper.version with a hash of native/ + build settings, and
 # rebuilt whenever the sources change or --update-helper is passed.
+# The helper only runs the xray it was built with: build_helper hashes module/bin/<arch>/xray (SHA-256) and compiles
+# the digest in (-DMV_XRAY_SHA256, native/jni/service/xray_verify.c). The service daemon, `openxtun` and `vpnrun`
+# refuse to exec any xray binary with a different digest. The digest is part of the helper's cache stamp, so a
+# changed xray always rebuilds the helper; verify_flashable also checks that each APK carries that exact xray.
 # It also carries curl (`xhuskydg_helper curl ...`): native/curl is vendored curl-android (curl tool + libcurl +
 # nghttp2/nghttp3/ngtcp2) compiled with the NDK and linked against BoringSSL, which build.sh downloads (Maven
 # Central AAR, cached in native/curl/.deps; MV_BORINGSSL_DIR / MV_BORINGSSL_VERSION override it).
@@ -200,11 +204,16 @@ build_curl_lib() {
     echo -n "$hash" > "$out/.stamp"
 }
 
+# SHA-256 of the xray binary built for <arch>; baked into that arch's xhuskydg_helper.
+xray_sha256() { sha256sum "module/bin/$1/xray" | cut -d' ' -f1; }
+
 helper_src_hash() {
+    local arch="$1"
     { find native -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' \) -not -path 'native/tests/*' \
             -not -path 'native/curl/*' -print0 | sort -z | xargs -0 sha256sum
       echo "xtables_lock=${MV_XTABLES_LOCK}"
       echo "curl=$(curl_src_hash)"
+      echo "xray_sha256=$(xray_sha256 "$arch")"
     } | sha256sum | cut -d' ' -f1
 }
 
@@ -212,7 +221,9 @@ build_helper() {
     local arch="$1"
     local dest="module/bin/${arch}"
     local vfile="${dest}/xhuskydg_helper.version"
-    local hash; hash=$(helper_src_hash)
+    need "${dest}/xray"          # build_xray runs first: its digest is compiled into the helper
+    local xsha; xsha=$(xray_sha256 "$arch")
+    local hash; hash=$(helper_src_hash "$arch")
     if [[ "$FORCE_UPDATE_HELPER" != "1" && -x "${dest}/xhuskydg_helper" && -f "$vfile" && "$(cat "$vfile")" == "$hash" ]]; then
         echo "==> module/bin/${arch}/xhuskydg_helper is up to date, skipping build"
         return
@@ -233,11 +244,12 @@ build_helper() {
     fetch_boringssl "$arch"; locate_boringssl "$arch"
     build_curl_lib "$arch" "$cc" "${tc}/llvm-ar"
 
-    echo "==> building xhuskydg_helper for ${arch} (NDK: ${ndk})"
+    echo "==> building xhuskydg_helper for ${arch} (NDK: ${ndk}, xray sha256 ${xsha})"
     local obj; obj=$(mktemp -d)
     local cflags=(-std=gnu11 -D_GNU_SOURCE -Os -ffunction-sections -fdata-sections
                   -fstack-protector-strong -Wall -Wextra -Wno-override-init
-                  "-DMV_XTABLES_LOCK=\"${MV_XTABLES_LOCK}\"")
+                  "-DMV_XTABLES_LOCK=\"${MV_XTABLES_LOCK}\""
+                  "-DMV_XRAY_SHA256=\"${xsha}\"")
     local cxxflags=(-std=c++17 -Os -ffunction-sections -fdata-sections)
     local objs=() src o
     for src in native/jni/service/*.c; do
@@ -373,6 +385,11 @@ verify_flashable() {
         for lib in libxray.so libxhuskydg_helper.so libbusybox.so; do
             grep -q " lib/${abi}/${lib}\$" <<<"$list" || { echo "!! $f is missing lib/${abi}/${lib}" >&2; exit 1; }
         done
+        # the xray in the APK must be the one whose digest this ABI's helper has compiled in
+        local want got
+        want=$(xray_sha256 "$abi")
+        got=$(unzip -p "$f" "lib/${abi}/libxray.so" | sha256sum | cut -d' ' -f1)
+        [[ "$got" == "$want" ]] || { echo "!! $f: lib/${abi}/libxray.so (sha256 $got) is not the xray the helper expects ($want)" >&2; exit 1; }
     done
 }
 

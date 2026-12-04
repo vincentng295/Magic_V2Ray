@@ -11,6 +11,7 @@
 #include <cstdlib>
 
 #include "service/privdrop.h"
+#include "service/xray_verify.h"
 
 // Delete the interface if it still exists (e.g. left over from a killed xray,
 // or still held by an orphaned child process). `ip link delete` works on tun
@@ -113,6 +114,13 @@ int run_openxtun(int argc, char* argv[]) {
     int cmd_argc = argc - i - 1;
 
     // Make sure no stale interface is left over before opening.
+    // Only the xray-core this helper was built with may run: checked before the tun is touched.
+    char xray_path[4096], xray_why[512];
+    if (mv_xray_verify(cmd[0], xray_path, sizeof xray_path, xray_why, sizeof xray_why) != 0) {
+        std::cerr << "[opentun] " << xray_why << "\n";
+        return 1;
+    }
+
     ensure_iface_closed(tun_name);
 
     struct ifreq ifr;
@@ -151,9 +159,9 @@ int run_openxtun(int argc, char* argv[]) {
     for (int k = 0; k < cmd_argc; ++k) exec_args[k] = cmd[k];
     exec_args[cmd_argc] = nullptr;
 
-    execvp(exec_args[0], exec_args);
+    execv(xray_path, exec_args);   // the path that was verified, not a second PATH lookup
 
-    perror("execvp failed");
+    perror("execv failed");
     delete[] exec_args;
     close(tun_fd);
     return 1;

@@ -15,3 +15,10 @@ gcc -std=gnu11 -Wno-override-init -D_GNU_SOURCE -DMV_STUB_DIR='"/tmp/mv_traffic_
 /tmp/test_traffic
 g++ -std=c++17 -Wall -o /tmp/test_randport native/tests/test_randport.cpp
 /tmp/test_randport
+# xray checksum gate: the helper only runs the xray whose SHA-256 was compiled in
+XV=/tmp/mv_xray_verify_test; rm -rf $XV; mkdir -p $XV; printf 'pretend xray-core binary\n' > $XV/xray; chmod 0755 $XV/xray
+XSHA=$(sha256sum $XV/xray | cut -d' ' -f1)
+gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -DMV_XRAY_SHA256="\"$XSHA\"" -o /tmp/test_xray_verify native/tests/test_xray_verify.c $S/xray_verify.c
+/tmp/test_xray_verify $XV/xray
+gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -DNO_DIGEST -o /tmp/test_xray_verify_nodigest native/tests/test_xray_verify.c $S/xray_verify.c
+/tmp/test_xray_verify_nodigest $XV/xray

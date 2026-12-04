@@ -15,10 +15,18 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "service/xray_verify.h"
+
 int run_vpnrun(int argc, char* argv[]) {
     if (argc < 3) {
         fprintf(stderr, "usage: vpnrun <abstract-socket-name> <program> [args...]\n");
         return 2;
+    }
+    // Only the xray-core this helper was built with may run (checked before the tun fd is requested).
+    char program[4096], why[512];
+    if (mv_xray_verify(argv[2], program, sizeof program, why, sizeof why) != 0) {
+        fprintf(stderr, "vpnrun: %s\n", why);
+        return 126;
     }
     const char* name = argv[1];
     size_t nl = strlen(name);
@@ -71,7 +79,7 @@ int run_vpnrun(int argc, char* argv[]) {
     char env[32];
     snprintf(env, sizeof env, "%d", fd);
     setenv("XRAY_TUN_FD", env, 1);
-    execv(argv[2], argv + 2);
+    execv(program, argv + 2);
     perror("vpnrun: exec");
     return 127;
 }
