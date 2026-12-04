@@ -385,24 +385,41 @@ public class MagicVpnService extends VpnService {
         }
     }
 
+    /** One line into the log file the Log tab shows, so a network change can be followed without adb. */
+    private void dnsLog(String msg) {
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(NonRootEnv.logFile(this), true)) {
+            o.write(("[dns-refresh] " + msg + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+        }
+    }
+
     private void refreshDns() {
         if (closing) return;
         String sig = NetInfo.signature(this);
-        if (sig.equals(dnsSig)) return;     // the callbacks fired but nothing we pin has changed
+        if (sig.equals(dnsSig)) {
+            dnsLog("network callback, but DNS servers / local addresses are the same: " + sig);
+            return;
+        }
+        dnsLog("network changed: " + dnsSig + " -> " + sig);
         try {
             String r = DnsRefresh.refresh(this, NonRootEnv.config(this), NonRootEnv.bin(this, "xhuskydg_helper"));
             dnsSig = sig;
+            dnsLog("config: " + r);
             if (!"changed".equals(r)) return;
             synchronized (lock) {
                 if (tun == null || closing) return;
-                if (!standby) {
-                    killXray();
-                    startXray();                // same tun, new config; the VpnService stays up
+                if (standby) {
+                    dnsLog("standby on this network, xray not restarted");
+                    return;
                 }
+                killXray();
+                startXray();                // same tun, new config; the VpnService stays up
+                dnsLog("xray restarted with the new config");
             }
         } catch (Exception e) {
             // best effort: the old config keeps working on the old pins; the next change tries again
             dnsSig = "";
+            dnsLog("failed: " + e);
         }
     }
 
