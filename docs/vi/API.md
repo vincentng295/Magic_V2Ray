@@ -115,7 +115,7 @@ Android 11+: thêm `<queries><package android:name="com.huskydg.magicv2ray"/></q
            "extras": ["uri", "name", "exclude", "overrides", "overridesUri", "assets"],
            "overrides": ["traffic", "network", "exclude", "routing", "hosts", "assets"],
            "provider": { "authority": "com.huskydg.magicv2ray.api", "methods": ["getInfo", "getState", "getNodes", "getActiveNode", "getNodeAccess"], "uris": ["..."] },
-           "features": ["connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider", "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid", "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup"] },
+           "features": ["connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider", "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid", "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup", "custom_outbounds", "dns_outbound_domain"] },
   "state": { "connected": true, "known": true, "mode": "root",
              "session": { "active": true, "name": "My server", "caller": "com.example.app", "startedAt": 1731670000000 } } }
 ```
@@ -248,7 +248,7 @@ Lưu ý: từ Android 10, `am start` chạy nền cần cấp cho Termux quyền
 Ngoài node, `connect` có thể kèm tham số `overrides` để **đổi tạm** Thiết lập lưu lượng, Thiết lập mạng, Loại trừ ứng dụng, Định tuyến và Hosts tùy chỉnh trong lúc kết nối. `uri` là tùy chọn khi có `overrides` (khi đó dùng node bạn đang chọn).
 
 - Liên kết: `magicv2ray://connect?uri=...&overrides=<base64url của JSON>`; intent / broadcast: extra `overrides` là chuỗi JSON.
-- Chỉ các khóa trong danh sách trắng và đúng kiểu / khoảng giá trị mới được nhận, phần còn lại bị bỏ (xem `ExternalSession.sanitizeOverrides`). Không thể đổi: `exposeSocks*`, chế độ chuyên nghiệp, ngôn ngữ / giao diện. Quy tắc định tuyến chỉ nhận `outboundTag` là `proxy`, `direct`, `block`.
+- Chỉ các khóa trong danh sách trắng và đúng kiểu / khoảng giá trị mới được nhận, phần còn lại bị bỏ (xem `ExternalSession.sanitizeOverrides`). Không thể đổi: `exposeSocks*`, chế độ chuyên nghiệp, ngôn ngữ / giao diện. Quy tắc định tuyến nhận `outboundTag` là `proxy`, `direct`, `block` hoặc tên một outbound tùy chỉnh khai báo trong cùng request (API level 4, xem bên dưới); không bao giờ là node hoặc nhóm của người dùng.
 
 ```json
 {
@@ -369,3 +369,49 @@ startActivity(i);
 ```
 
 Đọc lại bằng `getInfo`: `api.connectUris` liệt kê dạng này, `api.features` có `connect_policygroup`. Trong `activeNode`, nhóm được báo kèm các thành viên (ẩn danh với ứng dụng không có quyền xem đầy đủ node).
+
+---
+
+### Outbound tùy chỉnh và DNS cho domain của outbound (API level 4)
+**Kiểm tra:** `getInfo` -> `api.level >= 4`, hoặc `"custom_outbounds"` / `"dns_outbound_domain"` trong `api.features`.
+
+#### `overrides.routing.outbounds`: outbound riêng cho quy tắc định tuyến
+
+Request có thể khai báo thêm các outbound **không phải** node của kết nối. Chúng chỉ để quy tắc định tuyến dùng: một quy tắc gửi lưu lượng tới outbound theo tên, bên cạnh `proxy`, `direct` và `block`.
+
+```json
+{
+  "routing": {
+    "mode": "prepend",
+    "outbounds": [
+      { "name": "work",   "uri": "vless://...@work.example.com:443?security=reality&...#Work" },
+      { "name": "bridge", "uri": "chain://localhost/?hopList=<urlencode(mảng JSON các node uri)>" },
+      { "name": "local",  "uri": "freedom://localhost" }
+    ],
+    "rules": [
+      { "domain": "geosite:google", "outboundTag": "work" },
+      { "process": ["com.example.app"], "outboundTag": "bridge" }
+    ]
+  }
+}
+```
+
+| Trường | Ý nghĩa |
+|---|---|
+| `name` | 1 đến 32 ký tự `A-Z a-z 0-9 _ . -`. `proxy`, `direct`, `block` (không phân biệt hoa thường) là tên dành riêng. Tên trùng bị bỏ qua. |
+| `uri` | Node uri (`vless://`, `trojan://`, `ss://`, ...), `freedom://localhost` hoặc `chain://` gồm các node uri. Không nhận `nodeid://` (kể cả làm hop) và `policygroup://`. |
+
+- **Độc lập với node của người dùng.** Outbound nằm trong không gian tên riêng: tên không bao giờ trúng node hay nhóm chính sách người dùng đã lưu, dù trùng tên, và outbound tùy chỉnh không thể tham chiếu node của người dùng. Chúng không được lưu, không hiện trong danh sách node và mất khi phiên kết thúc.
+- Tối đa 64 outbound mỗi request. Quy tắc có `outboundTag` không phải tên có sẵn hay tên khai báo trong cùng request sẽ bị bỏ như trước. Outbound không quy tắc nào đang bật dùng thì không được thêm vào config của engine.
+- Địa chỉ server và thông tin xác thực của outbound chỉ được ghi vào config engine của phiên. Nhật ký phiên chỉ giữ tên và scheme. Hộp thoại xác nhận lặp lại cảnh báo VLESS / Trojan không mã hóa cho từng outbound tùy chỉnh.
+- Mục `routing` hiện trong hộp thoại cấp quyền như mọi override khác; app người dùng đã chọn **Luôn cho phép** thì không bị hỏi lại.
+
+#### `overrides.traffic.dnsOutboundDomain`: DNS phân giải domain của outbound
+
+Các DNS server dùng **chỉ** để phân giải địa chỉ mà outbound sắp kết nối (domain của chính node, hop của chuỗi, outbound tùy chỉnh ở trên), không bao giờ cho truy vấn của app. Đây cũng là giá trị "DNS domain outbound" trong thiết lập DNS, nên nó cũng quyết định lượt tra cứu Magic V2Ray làm trước khi kết nối.
+
+```json
+{ "traffic": { "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, 1.1.1.1" } }
+```
+
+Chuỗi tối đa 2000 ký tự: các mục ngăn cách bằng dấu phẩy hoặc khoảng trắng; `localdns` là các resolver của thiết bị. Bỏ trống hoặc không gửi thì giữ thiết lập của người dùng; giá trị của người dùng không bao giờ bị đổi.

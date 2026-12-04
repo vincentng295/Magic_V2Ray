@@ -108,14 +108,14 @@ Android 11+: добавьте `<queries><package android:name="com.huskydg.magic
 
 ```json
 { "app": "Magic V2Ray", "package": "com.huskydg.magicv2ray", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
-  "api": { "level": 3,
+  "api": { "level": 4,
            "actions": ["com.huskydg.magicv2ray.action.CONNECT", "...DISCONNECT", "...GET_INFO"],
            "schemes": ["magicv2ray://connect", "magicv2ray://disconnect"],
            "events": ["com.huskydg.magicv2ray.event.STATE_CHANGED"],
            "extras": ["uri", "name", "exclude", "overrides", "overridesUri", "assets"],
            "overrides": ["traffic", "network", "exclude", "routing", "hosts", "assets"],
            "provider": { "authority": "com.huskydg.magicv2ray.api", "methods": ["getInfo", "getState", "getNodes", "getActiveNode", "getNodeAccess"], "uris": ["..."] },
-           "features": ["connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider", "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid", "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup"] },
+           "features": ["connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider", "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid", "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup", "custom_outbounds", "dns_outbound_domain"] },
   "state": { "connected": true, "known": true, "mode": "root",
              "session": { "active": true, "name": "My server", "caller": "com.example.app", "startedAt": 1731670000000 } } }
 ```
@@ -248,7 +248,7 @@ echo "Magic V2Ray отключён"
 Помимо узла, `connect` может содержать параметр `overrides`, который **временно изменяет** настройки трафика, настройки сети, исключённые приложения, маршрутизацию и пользовательские hosts на время соединения. При наличии `overrides` параметр `uri` необязателен (тогда используется выбранный вами узел).
 
 - Ссылка: `magicv2ray://connect?uri=...&overrides=<base64url от JSON>`; intent / broadcast: extra `overrides` — это строка JSON.
-- Принимаются только ключи из белого списка с правильным типом и диапазоном значений, всё остальное отбрасывается (см. `ExternalSession.sanitizeOverrides`). Нельзя переопределить: `exposeSocks*`, профессиональный режим, язык / тему. Правила маршрутизации принимают в `outboundTag` только `proxy`, `direct` или `block`.
+- Принимаются только ключи из белого списка с правильным типом и диапазоном значений, всё остальное отбрасывается (см. `ExternalSession.sanitizeOverrides`). Нельзя переопределить: `exposeSocks*`, профессиональный режим, язык / тему. Правила маршрутизации принимают в `outboundTag` `proxy`, `direct`, `block` или имя своего outbound, определённого в том же запросе (API level 4, см. ниже); никогда — узел или группу пользователя.
 
 ```json
 {
@@ -369,3 +369,64 @@ startActivity(i);
 ```
 
 Проверка через `getInfo`: `api.connectUris` содержит эту форму, `api.features` — `connect_policygroup`. В `activeNode` группа возвращается со своими участниками (обезличенными для приложений без полного доступа к узлам).
+
+---
+
+### Свои outbound и DNS для домена outbound (API level 4)
+**Проверка:** `getInfo` -> `api.level >= 4` или `"custom_outbounds"` / `"dns_outbound_domain"` в `api.features`.
+
+#### `overrides.routing.outbounds`: собственные outbound-узлы для правил маршрутизации
+
+Запрос может определить дополнительные outbound, которые **не** являются узлом соединения. Они существуют только для правил маршрутизации: правило направляет трафик в такой outbound по его имени — наряду с `proxy`, `direct` и `block`.
+
+```json
+{
+  "routing": {
+    "mode": "prepend",
+    "outbounds": [
+      { "name": "work",   "uri": "vless://...@work.example.com:443?security=reality&...#Work" },
+      { "name": "bridge", "uri": "chain://localhost/?hopList=<urlencode(JSON-массив uri узлов)>" },
+      { "name": "local",  "uri": "freedom://localhost" }
+    ],
+    "rules": [
+      { "domain": "geosite:google", "outboundTag": "work" },
+      { "process": ["com.example.app"], "outboundTag": "bridge" }
+    ]
+  }
+}
+```
+
+| Поле | Значение |
+|---|---|
+| `name` | От 1 до 32 символов `A-Z a-z 0-9 _ . -`. Имена `proxy`, `direct` и `block` (в любом регистре) зарезервированы. Повторяющееся имя игнорируется. |
+| `uri` | uri узла (`vless://`, `trojan://`, `ss://`, ...), `freedom://localhost` или `chain://` из uri узлов. Не `nodeid://` (в том числе как hop) и не `policygroup://`. |
+
+- **Не зависят от узлов пользователя.** Outbound живут в собственном пространстве имён: имя никогда не совпадёт с сохранённым узлом или группой политик пользователя, даже при одинаковом названии, а свой outbound не может ссылаться на узлы пользователя. Они нигде не сохраняются, не попадают в список узлов пользователя и исчезают при завершении сессии.
+- До 64 outbound в одном запросе. Правило, у которого `outboundTag` не является ни встроенным, ни именем из этого же запроса, отбрасывается, как и раньше. Outbound, который не использует ни одно включённое правило, в конфигурацию движка не добавляется.
+- Адрес сервера и учётные данные outbound записываются только в конфигурацию движка текущей сессии. В журнале сессии остаются только имя и схема. Диалог подтверждения повторяет предупреждение о нешифрованных VLESS / Trojan для каждого своего outbound.
+- Раздел `routing` показывается в запросе разрешения, как и любой другой override; приложение, для которого пользователь выбрал **Всегда разрешать**, повторно не спрашивается.
+
+#### `overrides.traffic.dnsOutboundDomain`: DNS-серверы для домена outbound
+
+DNS-серверы, которые используются **только** для разрешения адреса, к которому outbound собирается подключиться (собственный домен узла, hop цепочки, свой outbound выше), и никогда — для запросов самих приложений. Это то же значение, что и «DNS domain outbound» в настройках DNS, поэтому оно управляет и поиском, который Magic V2Ray выполняет перед подключением.
+
+```json
+{ "traffic": { "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, 1.1.1.1" } }
+```
+
+Строка до 2000 символов: элементы разделяются запятыми или пробелами; `localdns` означает собственные резолверы устройства. Пустое значение или отсутствие поля сохраняет настройку пользователя; собственное значение пользователя никогда не изменяется.
+
+```java
+JSONObject ov = new JSONObject()
+    .put("traffic", new JSONObject().put("dnsOutboundDomain", "localdns, 1.1.1.1"))
+    .put("routing", new JSONObject()
+        .put("mode", "prepend")
+        .put("outbounds", new JSONArray().put(new JSONObject()
+            .put("name", "work").put("uri", "vless://...#Work")))
+        .put("rules", new JSONArray().put(new JSONObject()
+            .put("domain", "geosite:google").put("outboundTag", "work"))));
+
+Intent i = new Intent("com.huskydg.magicv2ray.action.CONNECT").setPackage("com.huskydg.magicv2ray");
+i.putExtra("overrides", ov.toString());
+startActivity(i);
+```

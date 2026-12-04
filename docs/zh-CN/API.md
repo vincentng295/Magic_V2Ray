@@ -108,14 +108,14 @@ Android 11+：请在调用方应用的 manifest 中添加 `<queries><package and
 
 ```json
 { "app": "Magic V2Ray", "package": "com.huskydg.magicv2ray", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
-  "api": { "level": 3,
+  "api": { "level": 4,
            "actions": ["com.huskydg.magicv2ray.action.CONNECT", "...DISCONNECT", "...GET_INFO"],
            "schemes": ["magicv2ray://connect", "magicv2ray://disconnect"],
            "events": ["com.huskydg.magicv2ray.event.STATE_CHANGED"],
            "extras": ["uri", "name", "exclude", "overrides", "overridesUri", "assets"],
            "overrides": ["traffic", "network", "exclude", "routing", "hosts", "assets"],
            "provider": { "authority": "com.huskydg.magicv2ray.api", "methods": ["getInfo", "getState", "getNodes", "getActiveNode", "getNodeAccess"], "uris": ["..."] },
-           "features": ["connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider", "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid", "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup"] },
+           "features": ["connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider", "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid", "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup", "custom_outbounds", "dns_outbound_domain"] },
   "state": { "connected": true, "known": true, "mode": "root",
              "session": { "active": true, "name": "My server", "caller": "com.example.app", "startedAt": 1731670000000 } } }
 ```
@@ -248,7 +248,7 @@ echo "Magic V2Ray 已断开"
 除节点外，`connect` 还可以携带 `overrides` 参数，在连接期间**临时更改**流量设置、网络设置、排除应用、路由和自定义 hosts。存在 `overrides` 时，`uri` 为可选（此时使用你当前选中的节点）。
 
 - 链接：`magicv2ray://connect?uri=...&overrides=<JSON 的 base64url>`；intent / broadcast：`overrides` extra 为 JSON 字符串。
-- 只接受白名单内、类型和取值范围正确的键，其余一律丢弃（参见 `ExternalSession.sanitizeOverrides`）。不可覆盖：`exposeSocks*`、专业模式、语言 / 主题。路由规则的 `outboundTag` 仅接受 `proxy`、`direct` 或 `block`。
+- 只接受白名单内、类型和取值范围正确的键，其余一律丢弃（参见 `ExternalSession.sanitizeOverrides`）。不可覆盖：`exposeSocks*`、专业模式、语言 / 主题。路由规则的 `outboundTag` 接受 `proxy`、`direct`、`block`，或同一请求中定义的自定义 outbound 名称（API level 4，见下文）；绝不接受用户的节点或节点组。
 
 ```json
 {
@@ -369,3 +369,64 @@ startActivity(i);
 ```
 
 可通过 `getInfo` 读取：`api.connectUris` 列出该形式，`api.features` 包含 `connect_policygroup`。在 `activeNode` 中，策略组会连同其成员一起返回（对没有完整节点访问权限的应用则为匿名化形式）。
+
+---
+
+### 自定义 outbound 与 outbound 域名的 DNS（API level 4）
+**检测方式：** `getInfo` -> `api.level >= 4`，或 `api.features` 中包含 `"custom_outbounds"` / `"dns_outbound_domain"`。
+
+#### `overrides.routing.outbounds`: 供路由规则使用的自定义 outbound 节点
+
+请求可以额外定义一些 outbound，它们**不是**本次连接的节点，只供路由规则使用：规则通过名称把流量发送到该 outbound，与 `proxy`、`direct`、`block` 并列。
+
+```json
+{
+  "routing": {
+    "mode": "prepend",
+    "outbounds": [
+      { "name": "work",   "uri": "vless://...@work.example.com:443?security=reality&...#Work" },
+      { "name": "bridge", "uri": "chain://localhost/?hopList=<urlencode(节点 uri 的 JSON 数组)>" },
+      { "name": "local",  "uri": "freedom://localhost" }
+    ],
+    "rules": [
+      { "domain": "geosite:google", "outboundTag": "work" },
+      { "process": ["com.example.app"], "outboundTag": "bridge" }
+    ]
+  }
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `name` | 1 到 32 个字符，可用 `A-Z a-z 0-9 _ . -`。`proxy`、`direct`、`block`（不区分大小写）为保留名称。重复的名称会被忽略。 |
+| `uri` | 节点 uri（`vless://`、`trojan://`、`ss://` 等）、`freedom://localhost`，或由节点 uri 组成的 `chain://`。不接受 `nodeid://`（也不能作为跳），也不接受 `policygroup://`。 |
+
+- **与用户的节点相互独立。** outbound 位于单独的命名空间：名称永远不会命中用户已保存的节点或策略组（即使同名），自定义 outbound 也无法引用用户的节点。它们不会被保存，不会出现在用户的节点列表中，会话结束后即消失。
+- 每个请求最多 64 个 outbound。`outboundTag` 既不是内置名称、也不是同一请求中所定义名称的规则，会像以前一样被丢弃。没有任何已启用规则使用的 outbound，不会写入引擎配置。
+- outbound 的服务器地址和凭据只写入本次会话的引擎配置。会话日志只保留名称和协议（scheme）。确认对话框会对每个自定义 outbound 重复显示明文 VLESS / Trojan 警告。
+- `routing` 部分与其他 override 一样出现在权限提示中；用户选择了**始终允许**的应用不会再被询问。
+
+#### `overrides.traffic.dnsOutboundDomain`: outbound 域名的 DNS 服务器
+
+**仅**用于解析 outbound 即将连接的地址（节点自身的域名、链中的某一跳、上面的自定义 outbound）的 DNS 服务器，绝不用于应用自己的查询。它与 DNS 设置中的“DNS domain outbound”是同一个值，因此也决定 Magic V2Ray 在连接之前所做的解析。
+
+```json
+{ "traffic": { "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, 1.1.1.1" } }
+```
+
+最长 2000 个字符的字符串：条目以逗号或空格分隔；`localdns` 表示设备自带的解析器。留空或省略则保留用户的设置；用户自己的值绝不会被修改。
+
+```java
+JSONObject ov = new JSONObject()
+    .put("traffic", new JSONObject().put("dnsOutboundDomain", "localdns, 1.1.1.1"))
+    .put("routing", new JSONObject()
+        .put("mode", "prepend")
+        .put("outbounds", new JSONArray().put(new JSONObject()
+            .put("name", "work").put("uri", "vless://...#Work")))
+        .put("rules", new JSONArray().put(new JSONObject()
+            .put("domain", "geosite:google").put("outboundTag", "work"))));
+
+Intent i = new Intent("com.huskydg.magicv2ray.action.CONNECT").setPackage("com.huskydg.magicv2ray");
+i.putExtra("overrides", ov.toString());
+startActivity(i);
+```

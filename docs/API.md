@@ -115,7 +115,7 @@ Android 11+: add `<queries><package android:name="com.huskydg.magicv2ray"/></que
            "extras": ["uri", "name", "exclude", "overrides", "overridesUri", "assets"],
            "overrides": ["traffic", "network", "exclude", "routing", "hosts", "assets"],
            "provider": { "authority": "com.huskydg.magicv2ray.api", "methods": ["getInfo", "getState", "getNodes", "getActiveNode", "getNodeAccess"], "uris": ["..."] },
-           "features": ["connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider", "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid", "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup"] },
+           "features": ["connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider", "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid", "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup", "custom_outbounds", "dns_outbound_domain"] },
   "state": { "connected": true, "known": true, "mode": "root",
              "session": { "active": true, "name": "My server", "caller": "com.example.app", "startedAt": 1731670000000 } } }
 ```
@@ -232,7 +232,7 @@ Notes: `am start` from the background needs the "Display over other apps" permis
 Besides a node, `connect` can carry an `overrides` parameter that **temporarily changes** Traffic settings, Network settings, Excluded apps, Routing and Custom hosts while connected. `uri` is optional when `overrides` is present (the node you selected is then used).
 
 - Link: `magicv2ray://connect?uri=...&overrides=<base64url of the JSON>`; intent / broadcast: the `overrides` extra is a JSON string.
-- Only whitelisted keys of the right type and range are accepted, everything else is dropped (see `ExternalSession.sanitizeOverrides`). Not overridable: `exposeSocks*`, professional mode, language / theme. Routing rules only accept `outboundTag` `proxy`, `direct` or `block`.
+- Only whitelisted keys of the right type and range are accepted, everything else is dropped (see `ExternalSession.sanitizeOverrides`). Not overridable: `exposeSocks*`, professional mode, language / theme. Routing rules accept `outboundTag` `proxy`, `direct`, `block` or the name of a custom outbound defined in the same request (API level 4, see below); never a node or group of the user.
 
 ```json
 {
@@ -353,3 +353,64 @@ startActivity(i);
 ```
 
 Read back with `getInfo`: `api.connectUris` lists the form, `api.features` contains `connect_policygroup`. In `activeNode` a group is reported with its members (anonymised for apps without full node access).
+
+---
+
+### Custom outbounds and DNS for outbound domains (API level 4)
+**Test for it:** `getInfo` -> `api.level >= 4`, or `"custom_outbounds"` / `"dns_outbound_domain"` in `api.features`.
+
+#### `overrides.routing.outbounds`: your own outbound nodes for routing rules
+
+A request can define extra outbounds that are **not** the node of the connection. They exist only for routing rules: a rule sends traffic to one by its name, next to `proxy`, `direct` and `block`.
+
+```json
+{
+  "routing": {
+    "mode": "prepend",
+    "outbounds": [
+      { "name": "work",   "uri": "vless://...@work.example.com:443?security=reality&...#Work" },
+      { "name": "bridge", "uri": "chain://localhost/?hopList=<urlencode(JSON array of node uris)>" },
+      { "name": "local",  "uri": "freedom://localhost" }
+    ],
+    "rules": [
+      { "domain": "geosite:google", "outboundTag": "work" },
+      { "process": ["com.example.app"], "outboundTag": "bridge" }
+    ]
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | 1 to 32 characters of `A-Z a-z 0-9 _ . -`. `proxy`, `direct` and `block` (any case) are reserved. A repeated name is ignored. |
+| `uri` | A node uri (`vless://`, `trojan://`, `ss://`, ...), `freedom://localhost` or a `chain://` of node uris. Not `nodeid://` (also not as a hop), not `policygroup://`. |
+
+- **Independent of the user's nodes.** The outbounds live in a namespace of their own: a name can never hit a node or policy group the user saved, even one with the same name, and a custom outbound cannot refer to the user's nodes. They are never saved, never listed in the user's nodes and are gone when the session ends.
+- Up to 64 outbounds per request. A rule whose `outboundTag` is neither built in nor one of the names defined in the same request is dropped, as before. An outbound that no enabled rule uses is not added to the engine config.
+- The outbound's server address and credentials are written only to the session's engine config. The session log keeps the name and the scheme only. The confirmation dialog repeats the plaintext VLESS / Trojan warning for every custom outbound.
+- The `routing` section appears in the permission prompt like any other override; an app the user chose **Always allow** is not asked again.
+
+#### `overrides.traffic.dnsOutboundDomain`: DNS servers for the domain of an outbound
+
+The DNS servers used **only** to resolve the address an outbound is about to dial (the node's own domain, a chain hop, a custom outbound above), never an app's own queries. It is the same value as "DNS domain outbound" in the DNS settings, so it also drives the lookup Magic V2Ray does before it connects.
+
+```json
+{ "traffic": { "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, 1.1.1.1" } }
+```
+
+A string of up to 2000 characters: entries separated by commas or spaces; `localdns` means the device's own resolvers. Empty or omitted keeps the user's setting; the user's own value is never changed.
+
+```java
+JSONObject ov = new JSONObject()
+    .put("traffic", new JSONObject().put("dnsOutboundDomain", "localdns, 1.1.1.1"))
+    .put("routing", new JSONObject()
+        .put("mode", "prepend")
+        .put("outbounds", new JSONArray().put(new JSONObject()
+            .put("name", "work").put("uri", "vless://...#Work")))
+        .put("rules", new JSONArray().put(new JSONObject()
+            .put("domain", "geosite:google").put("outboundTag", "work"))));
+
+Intent i = new Intent("com.huskydg.magicv2ray.action.CONNECT").setPackage("com.huskydg.magicv2ray");
+i.putExtra("overrides", ov.toString());
+startActivity(i);
+```
