@@ -1015,10 +1015,9 @@ function _dnsServerRouteTarget(addr) {
 // "DNS domain outbound" (DNS modal, settings.dnsOutboundDomain, default "localdns"): dns.servers entries that
 // carry purpose: ["outbound"], so Xray uses them ONLY to resolve the address an outbound is about to dial
 // (the proxy server's own domain, dialerProxy targets, sockopt.domainStrategy) and never for apps' queries.
-//   - "localdns"          -> udp+local://localdns: dialed by the OS outside the tunnel; the name itself comes from
-//                            dns.hosts (the device's resolvers, or 0.0.0.0 and :: when none was found)
-//   - bare IP / host      -> udp+local://<it>, same: never routed, never looped into the tunnel
-//   - scheme://... as typed (https+local://, quic+local://, ... stay local; others get a direct routing rule)
+// Entries are used as typed ("localdns" stays "localdns": its addresses come from dns.hosts, the device's
+// resolvers or 0.0.0.0 and :: when none was found). Each server gets tag "outbound-dns-N", which is the
+// inboundTag of its own upstream queries, so _buildOutboundDnsRoutingRules() can send them all "direct".
 // "fakedns" is dropped: a FakeIP cannot be dialed, and the core rejects it together with purpose outbound.
 // An empty list means the default, localdns.
 function _buildOutboundDnsServers(settings) {
@@ -1027,22 +1026,29 @@ function _buildOutboundDnsServers(settings) {
     const seen = new Set();
     const servers = [];
     list.forEach(entry => {
-        const lower = entry.toLowerCase();
-        if (lower === "fakedns") return;
-        let address = entry;
-        if (lower === "localdns") address = "udp+local://localdns";
-        else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(entry) && lower !== "localhost") address = "udp+local://" + entry;
-        if (seen.has(address)) return;
-        seen.add(address);
+        if (entry.toLowerCase() === "fakedns" || seen.has(entry)) return;
+        seen.add(entry);
+        const id = "outbound-dns-" + (servers.length + 1);
         servers.push({
-            id: "outbound-dns-" + (servers.length + 1),
-            address: address,
+            id: id,
+            tag: id,
+            address: entry,
             purpose: ["outbound"],
             timeoutMs: 3000,
             skipFallback: true
         });
     });
     return servers;
+}
+
+// "outbound-dns-N" -> "direct": the outbound-resolve servers must work before the tunnel is usable and must never
+// loop back into it. Not tied to hijack or Local DNS mode: the servers exist in every mode.
+function _buildOutboundDnsRoutingRules(settings) {
+    return _buildOutboundDnsServers(settings).map(s => ({
+        "type": "field",
+        "inboundTag": [s.tag],
+        "outboundTag": "direct"
+    }));
 }
 
 // Builds one "field" routing rule per configured DNS upstream so that the
@@ -1063,9 +1069,6 @@ function _buildDnsUpstreamRoutingRules(settings) {
             ...(target.ip ? { "ip": [target.ip] } : { "domain": [target.domain] })
         });
     };
-
-    // Outbound-resolve servers always go direct (the "+local" ones never reach routing at all).
-    _buildOutboundDnsServers(settings).forEach(s => pushRule(s.address, "direct"));
 
     if (!settings || !settings.localDns) return rules;
 
@@ -2124,6 +2127,8 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 // into socks-test-in).
                 // (Hijack ON: already emitted at the top of the list.)
                 ...(hijackDns ? [] : [clientDnsRule]),
+                // Outbound-resolve servers (DNS modal "DNS domain outbound"): "outbound-dns-N" -> direct.
+                ..._buildOutboundDnsRoutingRules(settings),
                 // Per-upstream rules (2b): route each configured domestic/
                 // foreign DNS server's OWN outbound queries individually
                 // (domestic -> direct, foreign -> dnsViaProxy) instead of
