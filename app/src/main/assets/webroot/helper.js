@@ -655,10 +655,11 @@ function _resolveProcessUids(tokens) {
     return Array.from(new Set(out));
 }
 
-function _buildCustomRoutingRules(routingRules, nodeTagByRemark, balancerTagById) {
+function _buildCustomRoutingRules(routingRules, nodeTagByRemark, balancerTagById, extTagByName) {
     if (!Array.isArray(routingRules)) return [];
     nodeTagByRemark = nodeTagByRemark || {};
     balancerTagById = balancerTagById || {};
+    extTagByName = extTagByName || {};
 
     const splitCsv = v => (typeof v === 'string' ? v : '')
         .split(',')
@@ -671,7 +672,12 @@ function _buildCustomRoutingRules(routingRules, nodeTagByRemark, balancerTagById
             const wanted = r.outboundTag || "proxy";
             let outTag;
             let balancerTag = null;
-            if (ROUTING_BUILTIN_TAGS.includes(wanted)) {
+            if (r.ext === true) {
+                // A custom outbound of an external session (API level 4): its own namespace, never a user node / group.
+                const name = wanted.indexOf(EXT_OUTBOUND_PREFIX) === 0 ? wanted.slice(EXT_OUTBOUND_PREFIX.length) : '';
+                if (!Object.prototype.hasOwnProperty.call(extTagByName, name)) return null;
+                outTag = extTagByName[name];
+            } else if (ROUTING_BUILTIN_TAGS.includes(wanted)) {
                 outTag = wanted;
             } else if (wanted.indexOf(POLICY_GROUP_PREFIX) === 0) {
                 // Policy group -> routing.balancers. A group that is empty or
@@ -760,6 +766,55 @@ function _buildRuleNodeOutbounds(settings) {
             result.tagByRemark[remark] = tag;
         } catch (e) {
             // Unparseable node: leave it unresolved (its rules get dropped).
+        }
+    });
+
+    return result;
+}
+
+// ===== Custom outbounds of an external session (API level 4) =====
+//
+// `settings.extOutbounds` is a { name: rawUri } map that only an external session sets (overrides.routing.outbounds,
+// see external.js). The nodes are the request's own: they have nothing to do with the user's saved nodes, which they can
+// neither reference nor clash with. A rule targets one with `ext: true` and outboundTag "ext:<name>". Only outbounds that
+// an enabled rule uses are built (an unused one costs nothing in the config). Tags: `ext:<name>` (exit hop) and
+// `ext:<name>-hop<k>` (earlier hops of a chain). Returns { outbounds, tagByName }.
+const EXT_OUTBOUND_PREFIX = "ext:";
+
+function _buildExtRuleOutbounds(settings) {
+    const result = { outbounds: [], tagByName: {} };
+    const uris = settings && settings.extOutbounds;
+    if (!uris || typeof uris !== 'object' || !Array.isArray(settings.routingRules)) return result;
+
+    const inner = Object.assign({}, settings, { routingRules: [], routeNodeUris: null, policyGroupsResolved: null, extOutbounds: null, activeGroupId: null });
+
+    settings.routingRules.forEach(r => {
+        if (!r || r.enabled === false || r.ext !== true) return;
+        const wanted = String(r.outboundTag || '');
+        if (wanted.indexOf(EXT_OUTBOUND_PREFIX) !== 0) return;
+        const name = wanted.slice(EXT_OUTBOUND_PREFIX.length);
+        if (Object.prototype.hasOwnProperty.call(result.tagByName, name)) return;
+        if (!Object.prototype.hasOwnProperty.call(uris, name)) return;
+
+        const tag = EXT_OUTBOUND_PREFIX + name;
+        const rawUri = String(uris[name] || '').trim();
+        if (!rawUri) return;
+
+        try {
+            let outs;
+            if (/^chain:\/\//i.test(rawUri)) {
+                outs = _chainTaggedOutbounds(rawUri, tag, k => tag + "-hop" + (k + 1), inner);
+                if (!outs) return;
+            } else {
+                const cfg = JSON.parse(convert_uri_to_xray_json(rawUri, inner));
+                if (cfg.error || !Array.isArray(cfg.outbounds) || !cfg.outbounds[0]) return;
+                cfg.outbounds[0].tag = tag;
+                outs = [cfg.outbounds[0]];
+            }
+            result.outbounds.push(...outs);
+            result.tagByName[name] = tag;
+        } catch (e) {
+            // Unparseable outbound: unresolved, so the rules that use it are dropped.
         }
     });
 
@@ -2015,6 +2070,8 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
 
     // Extra outbounds for rules that target a saved node by remark.
     const ruleNodes = _buildRuleNodeOutbounds(settings);
+    // Custom outbounds an external session defined for its own rules (independent of the user's nodes).
+    const extOuts = _buildExtRuleOutbounds(settings);
     // Policy groups (routing.balancers) used by rules.
     const policyGroups = _buildPolicyGroupOutbounds(settings);
 
@@ -2096,6 +2153,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
             },
             ...(hijackDns ? [{ "protocol": "dns", "tag": "dns-out" }] : []),
             ...ruleNodes.outbounds,
+            ...extOuts.outbounds,
             ...policyGroups.outbounds
         ],
         routing: {
@@ -2109,7 +2167,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 // User-defined routing rules (Routing Settings tab). Evaluated in the
                 // order the user arranged them, above the private-network bypass so a
                 // custom rule can override it if the user explicitly wants to.
-                ..._buildCustomRoutingRules(settings.routingRules, ruleNodes.tagByRemark, policyGroups.balancerTagById),
+                ..._buildCustomRoutingRules(settings.routingRules, ruleNodes.tagByRemark, policyGroups.balancerTagById, extOuts.tagByName),
                 {
                     "type": "field",
                     "ip": [

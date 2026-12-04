@@ -227,6 +227,26 @@ final class ExternalNodes {
         return false;
     }
 
+    /**
+     * Whether {@code uri} may define a custom outbound of a request (API level 4, {@code overrides.routing.outbounds}):
+     * a node uri, {@code freedom://localhost}, or a {@code chain://} of node uris. Never a reference to the user's own
+     * nodes ({@code nodeid://}, also as a hop) and never a group: a custom outbound is independent of the user's nodes.
+     */
+    static boolean validCustomOutboundUri(String uri) {
+        if (uri == null) return false;
+        uri = uri.trim();
+        if (isNodeId(uri) || isPolicyGroup(uri) || uri.regionMatches(true, 0, "pgroup://", 0, 9)) return false;
+        if (isFreedom(uri)) return uri.length() <= MAX_URI && uri.matches("^[Ff][Rr][Ee][Ee][Dd][Oo][Mm]://\\S+$");
+        if (isChain(uri)) {
+            if (uri.length() > MAX_CHAIN_URI) return false;
+            List<String> hops = chainHops(uri);
+            if (hops == null) return false;
+            for (String h : hops) if (isNodeId(h)) return false;
+            return true;
+        }
+        return uri.length() <= MAX_URI && uri.matches("^[A-Za-z][A-Za-z0-9+.-]*://\\S+$");
+    }
+
     /** Whether a connect request's uri is one this build understands (called before the request is parked). */
     static boolean validConnectUri(String uri) {
         if (uri == null) return false;

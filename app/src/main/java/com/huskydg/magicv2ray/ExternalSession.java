@@ -295,6 +295,9 @@ final class ExternalSession {
             "fragment", "b", "fragment_packets", "s:32", "fragment_length", "s:32", "fragment_interval", "s:32",
             "mtu", "i:1280:9000", "localDns", "b", "fakeDnsLocal", "b",
             "foreignDns", "s:4000", "directDns", "s:500", "directDnsDomains", "s:8000",
+            // API level 4: DNS servers (comma / space separated, "localdns" = the device's resolvers) that only resolve the
+            // domain of an outbound's address (the node's server, a dialerProxy target), never the apps' own queries.
+            "dnsOutboundDomain", "s:2000",
             "dnsDisableCache", "b", "dnsServeStale", "b", "dnsServeExpiredTTL", "i:0:86400",
             "dnsDisableFallback", "b", "dnsDisableFallbackIfMatch", "b", "dnsParallelQuery", "b", "dnsUseSystemHosts", "b"
         };
@@ -320,6 +323,14 @@ final class ExternalSession {
     private static final Pattern IP_RE = Pattern.compile("^[0-9A-Fa-f:.]{2,45}$");
     private static final Pattern CIDR_LIST_RE = Pattern.compile("^[0-9A-Fa-f:./\\s]*$");
     private static final java.util.Set<String> BUILTIN_TAGS = new java.util.HashSet<>(java.util.Arrays.asList("proxy", "direct", "block"));
+    /**
+     * API level 4: custom outbounds. A request defines extra nodes of its own ({@code routing.outbounds}) that rules can
+     * target by name. They live in a namespace of their own ({@code ext:<name>} in the config), apart from the user's
+     * nodes and groups, so a name can never hit one of those, and they can not refer to them (no {@code nodeid://}).
+     */
+    static final int MAX_CUSTOM_OUTBOUNDS = 64;
+    static final String CUSTOM_OUTBOUND_NAME_PATTERN = "^[A-Za-z0-9_.-]{1,32}$";
+    private static final Pattern CUSTOM_NAME_RE = Pattern.compile(CUSTOM_OUTBOUND_NAME_PATTERN);
     // API level 3: no limit on the number of routing rules, hosts, or addresses per host. What stays is a ceiling on bytes:
     // MAX_OVERRIDES for inline text, ExternalAssets.MAX_OVERRIDES_FILE_BYTES for a file. Text fields of a rule (domain / ip
     // lists) are only bounded by that, too. The list of excluded apps keeps its cap: it is a list of installed packages.
@@ -479,10 +490,12 @@ final class ExternalSession {
      *   "network": { "networkMode": 1, "allowTether": false, "bypassIfaces": ["tailscale0"], ... },
      *   "exclude": { "apps": ["pkg", ...], "mode": "replace" | "add", "enabled": true },
      *   "routing": { "domainStrategy": "IPIfNonMatch", "mode": "replace" | "prepend",
+     *                "outbounds": [ { "name": "work", "uri": "vless://..." | "freedom://localhost" | "chain://localhost/?hopList=..." } ],
      *                "rules": [ { "domain": "geosite:google", "ip": "", "port": "", "protocol": "", "network": "",
      *                             "sourceIP": "192.168.43.0/24", "sourcePort": "1000-2000",
      *                             "process": ["com.example.app", "__unknown_apps__"],
-     *                             "outboundTag": "proxy" | "direct" | "block", "remarks": "", "enabled": true } ] },
+     *                             "outboundTag": "proxy" | "direct" | "block" | "<name of a routing.outbounds entry>",
+     *                             "remarks": "", "enabled": true } ] },
      *   "hosts":   { "mode": "replace" | "merge", "entries": { "example.com": "1.2.3.4", "b.com": ["::1", "10.0.0.1"] } } }
      * </pre>
      */
@@ -546,22 +559,45 @@ final class ExternalSession {
                 JSONObject rt = new JSONObject();
                 String ds = inRt.optString("domainStrategy", "");
                 if (ds.equals("AsIs") || ds.equals("IPIfNonMatch") || ds.equals("IPOnDemand")) rt.put("domainStrategy", ds);
+                // API level 4: custom outbounds, defined by the request and independent of the user's nodes.
+                java.util.Set<String> customNames = new java.util.HashSet<>();
+                JSONArray io = inRt.optJSONArray("outbounds");
+                if (io != null) {
+                    JSONArray outs = new JSONArray();
+                    for (int i = 0; i < io.length() && outs.length() < MAX_CUSTOM_OUTBOUNDS; i++) {
+                        JSONObject ob = io.optJSONObject(i);
+                        if (ob == null) continue;
+                        Object nv = ob.opt("name"), uv = ob.opt("uri");
+                        if (!(nv instanceof String) || !(uv instanceof String)) continue;
+                        String nm = (String) nv, u = ((String) uv).trim();
+                        if (!CUSTOM_NAME_RE.matcher(nm).matches() || BUILTIN_TAGS.contains(nm.toLowerCase(java.util.Locale.ROOT))) continue;
+                        if (customNames.contains(nm) || !ExternalNodes.validCustomOutboundUri(u)) continue;
+                        customNames.add(nm);
+                        outs.put(new JSONObject().put("name", nm).put("uri", u));
+                    }
+                    if (outs.length() > 0) rt.put("outbounds", outs);
+                }
                 JSONArray ir = inRt.optJSONArray("rules");
                 if (ir != null) {
                     JSONArray rules = new JSONArray();
                     for (int i = 0; i < ir.length(); i++) {
                         JSONObject r = ir.optJSONObject(i);
                         if (r == null) continue;
-                        String tag = ruleStr(r, "outboundTag", 16);
-                        if (!BUILTIN_TAGS.contains(tag)) continue;   // nodes / policy groups are the user's, not an app's
+                        String tag = ruleStr(r, "outboundTag", 64);
+                        // Built-in tags and the request's own custom outbounds only: the user's nodes / policy groups are not
+                        // an app's to use. A custom outbound becomes "ext:<name>" plus ext=true, so a user node of the same
+                        // name is never meant.
+                        boolean custom = !BUILTIN_TAGS.contains(tag) && customNames.contains(tag);
+                        if (!custom && !BUILTIN_TAGS.contains(tag)) continue;
                         JSONObject o = new JSONObject();
                         o.put("remarks", ruleStr(r, "remarks", 80)).put("locked", false)
                                 .put("domain", ruleList(r, "domain")).put("ip", ruleList(r, "ip"))
                                 .put("port", rulePort(r, "port")).put("protocol", ruleStr(r, "protocol", 100))
                                 .put("sourceIP", ruleList(r, "sourceIP")).put("sourcePort", rulePort(r, "sourcePort"))
                                 .put("network", ruleStr(r, "network", 20)).put("process", ruleProcess(r))
-                                .put("outboundTag", tag)
+                                .put("outboundTag", custom ? "ext:" + tag : tag)
                                 .put("enabled", !r.has("enabled") || r.optBoolean("enabled", true));
+                        if (custom) o.put("ext", true);
                         rules.put(o);
                     }
                     rt.put("rules", rules);
