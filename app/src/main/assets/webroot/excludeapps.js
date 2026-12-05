@@ -20,6 +20,8 @@
 const EXCLUDE_PAGE_SIZE = 40;
 const EXCLUDE_AUTO_APPLY_DELAY_MS = 1000;
 const EXCLUDE_PKG_RE = /^[A-Za-z0-9_.]+$/;
+// A list line: "<pkg>" = the app of the owner (user 0), "<pkg>@<user>" = its instance in another Android user.
+const EXCLUDE_ENTRY_RE = /^[A-Za-z0-9_.]+(@[0-9]+)?$/;
 
 const _exclude = {
     inited: false,
@@ -223,7 +225,7 @@ function _parseExcludeList(text) {
     return String(text || '')
         .split(/\r?\n/)
         .map(l => l.replace(/#.*/, '').trim())
-        .filter(n => EXCLUDE_PKG_RE.test(n));
+        .filter(n => EXCLUDE_ENTRY_RE.test(n));
 }
 
 // Counter, pending bar and dimming - everything that depends on draft state.
@@ -232,7 +234,7 @@ function _syncExcludeChrome() {
 
     const installed = new Set(_exclude.apps.map(a => a.packageName));
     const count = _exclude.apps.length
-        ? Array.from(_exclude.set).filter(p => installed.has(p)).length
+        ? Array.from(_exclude.set).filter(p => installed.has(p.split('@')[0])).length
         : _exclude.set.size;
     document.getElementById('exclude-count').textContent = t('exclude_count', { count });
 
@@ -253,7 +255,7 @@ function renderExcludeList() {
     _exclude.filtered = _exclude.apps.filter(a => {
         if (_exclude.filter === 'user' && a.isSystem) return false;
         if (_exclude.filter === 'system' && !a.isSystem) return false;
-        if (_exclude.filter === 'excluded' && !_exclude.set.has(a.packageName)) return false;
+        if (_exclude.filter === 'excluded' && !_instances(a).some(i => _exclude.set.has(i.key))) return false;
         if (!_inExcludeUser(a)) return false;
         return !q || a.appLabel.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q);
     });
@@ -313,28 +315,67 @@ function _buildExcludeRow(app) {
 
     label.append(icon, text);
 
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = _exclude.set.has(app.packageName);
-    cb.setAttribute('aria-label', app.appLabel);
-    cb.addEventListener('change', () => {
-        if (cb.checked) _exclude.set.add(app.packageName);
-        else _exclude.set.delete(app.packageName);
-        // On the "Excluded" filter the row stays until the next re-render, so
-        // an accidental untick can be undone in place.
-        _onExcludeDraftChanged();
+    const insts = _visibleInstances(app);
+    const group = document.createElement('span');
+    group.className = 'exclude-cbs';
+    insts.forEach(inst => {
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.dataset.key = inst.key;
+        cb.checked = _exclude.set.has(inst.key);
+        cb.setAttribute('aria-label', app.appLabel + (inst.user === '0' ? '' : ' (' + inst.user + ')'));
+        cb.addEventListener('change', () => {
+            if (cb.checked) _exclude.set.add(inst.key);
+            else _exclude.set.delete(inst.key);
+            // On the "Excluded" filter the row stays until the next re-render, so
+            // an accidental untick can be undone in place.
+            _onExcludeDraftChanged();
+        });
+        if (_instances(app).length > 1) {
+            // more than one instance: say which user each box is for
+            const wrap = document.createElement('label');
+            wrap.className = 'exclude-inst';
+            const tag = document.createElement('small');
+            tag.textContent = inst.user === '0' ? t('exclude_users_owner') : (inst.name ? inst.name + ' ' : '') + '(' + inst.user + ')';
+            wrap.append(cb, tag);
+            group.appendChild(wrap);
+        } else {
+            group.appendChild(cb);
+        }
     });
 
-    // Tapping the label toggles the checkbox via the wrapping row.
-    label.addEventListener('click', (e) => { e.preventDefault(); cb.click(); });
+    // Tapping the label toggles the checkbox - only when there is exactly one box to toggle.
+    label.addEventListener('click', (e) => {
+        e.preventDefault();
+        const only = group.querySelectorAll('input[type="checkbox"]');
+        if (only.length === 1) only[0].click();
+    });
 
-    row.append(label, cb);
+    row.append(label, group);
     return row;
 }
 
 // ---------------------------------------------------------------------------
 // Filters / bulk actions
 // ---------------------------------------------------------------------------
+
+// ---- instances: one app can be installed for several Android users, each one is excluded on its own ----------
+function _exKey(pkg, user) { return String(user) === '0' ? pkg : pkg + '@' + user; }
+
+// Every instance of the app: the owner's (unless it only exists in a clone) and one per other user.
+function _instances(app) {
+    const out = [];
+    if (app.owner !== false) out.push({ user: '0', name: '', key: app.packageName });
+    (app.users || []).forEach(u => out.push({ user: String(u.id), name: u.name || '', key: _exKey(app.packageName, u.id) }));
+    return out;
+}
+
+// The instances the current "user" filter shows (all of them when it is on All users).
+function _visibleInstances(app) {
+    const f = _exclude.userFilter;
+    const all = _instances(app);
+    return f === 'all' ? all : all.filter(i => i.user === f);
+}
 
 // ---- per-Android-user filter ----------------------------------------------------------------------------------
 // Apps come from the owner (user 0) unless `owner === false` (installed only in a clone, see _withOtherUsers);
@@ -402,12 +443,13 @@ function onExcludeSearchInput() {
 
 // Acts on the apps currently matching the filter + search, not the whole device.
 function excludeSelectVisible(select) {
-    _exclude.filtered.forEach(a => {
-        if (select) _exclude.set.add(a.packageName);
-        else _exclude.set.delete(a.packageName);
-    });
-    document.querySelectorAll('#exclude-list-container .exclude-row').forEach(row => {
-        row.querySelector('input[type="checkbox"]').checked = _exclude.set.has(row.dataset.pkg);
+    // every instance the user filter shows: on All users that is the app in every Android user
+    _exclude.filtered.forEach(a => _visibleInstances(a).forEach(i => {
+        if (select) _exclude.set.add(i.key);
+        else _exclude.set.delete(i.key);
+    }));
+    document.querySelectorAll('#exclude-list-container .exclude-row input[type="checkbox"]').forEach(cb => {
+        cb.checked = _exclude.set.has(cb.dataset.key);
     });
     _onExcludeDraftChanged();
 }
@@ -459,7 +501,7 @@ function applyExcludeChanges() {
 
     // Keep packages that are not installed right now (e.g. app uninstalled
     // temporarily) so the selection comes back with them.
-    const lines = Array.from(_exclude.set).filter(p => EXCLUDE_PKG_RE.test(p)).sort();
+    const lines = Array.from(_exclude.set).filter(p => EXCLUDE_ENTRY_RE.test(p)).sort();
     advSettings.excludeApps = _exclude.enabled;
 
     execShell(`mkdir -p ${shQuote(DATADIR)} && chmod 700 ${shQuote(DATADIR)}`, () => {

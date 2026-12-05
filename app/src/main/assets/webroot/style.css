@@ -3749,3 +3749,8 @@ html.has-bg .category-group .config-item.selected:last-child::before,
 html.has-bg .category-group .config-item:last-child:hover::before {
     background: linear-gradient(to right, var(--md-primary) 3px, transparent 3px);
 }
+
+/* one checkbox per Android user the app is installed for (Exclude apps) */
+.exclude-cbs { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.exclude-inst { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 72px; text-align: center; }
+.exclude-inst small { font-size: 10px; line-height: 1.1; opacity: .75; overflow-wrap: anywhere; }

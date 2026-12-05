@@ -385,6 +385,7 @@ final class NonRootEnv {
             while ((n = in.read(b)) > 0) bo.write(b, 0, n);
             for (String line : bo.toString("UTF-8").split("\n")) {
                 String p = line.trim();
+                // "<pkg>@<user>" names an instance in another Android user: this VPN only covers the user it runs in
                 if (p.matches("^[A-Za-z0-9_.]+$") && !out.contains(p)) out.add(p);
             }
         } catch (IOException ignored) {

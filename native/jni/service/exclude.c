@@ -34,6 +34,25 @@ static bool valid_pkg(const char *s)
     return true;
 }
 
+/* One line of the exclude list: "<pkg>" = the app of the owner (user 0), "<pkg>@<user>" = its instance in another
+ * Android user (Dual apps 999, work profile 10, Secure Folder 150 ...). Each instance is listed on its own, so an
+ * app can be excluded in one user and not in another. */
+static bool parse_entry(const char *e, char *pkg, size_t cap, int *user)
+{
+    const char *at = strchr(e, '@');
+    size_t n = at ? (size_t)(at - e) : strlen(e);
+    if (!n || n >= cap) return false;
+    memcpy(pkg, e, n); pkg[n] = 0;
+    if (!valid_pkg(pkg)) return false;
+    *user = 0;
+    if (at) {
+        char *end; long id = strtol(at + 1, &end, 10);
+        if (at[1] < '0' || at[1] > '9' || *end || id <= 0 || id > 99999) return false;
+        *user = (int)id;
+    }
+    return true;
+}
+
 /* The Magic V2Ray app itself is always bypassed while Exclude apps is on, whether
  * or not the user listed it: its own traffic (UI, update checks, helper calls)
  * must never be looped through the tunnel it controls. */
@@ -89,10 +108,13 @@ static bool session_has_apps(void)
 }
 static bool exclude_on(void) { return settings_is_true("excludeApps") || session_has_apps(); }
 
-static bool list_has(const char *pkg)
+static bool list_has(const char *pkg, int user)
 {
     int n; char **v = read_list(&n, settings_is_true("excludeApps")); bool r = false;
-    for (int i = 0; i < n; i++) if (!strcmp(v[i], pkg)) { r = true; break; }
+    for (int i = 0; i < n; i++) {
+        char p[300]; int u;
+        if (parse_entry(v[i], p, sizeof p, &u) && u == user && !strcmp(p, pkg)) { r = true; break; }
+    }
     free_list(v, n);
     return r;
 }
@@ -100,8 +122,8 @@ static bool list_has(const char *pkg)
 /* ---- Android users -------------------------------------------------------------------------------------------
  * An app can be installed more than once: for the owner (user 0, /data/data) and for every other user - work
  * profile (10+), Samsung Secure Folder (150), Xiaomi / Redmi "Dual apps" (999), ... Each instance is another uid
- * (user * 100000 + appId) and needs its own rule. An entry of the exclude list stands for the package in every
- * user. Map file name: "<pkg>" for user 0 (as before), "<pkg>@<user>" for the others. */
+ * (user * 100000 + appId) and needs its own rule. An entry of the exclude list names one instance (see
+ * parse_entry). Map file name: "<pkg>" for user 0 (as before), "<pkg>@<user>" for the others. */
 #define USER_DIR "/data/user"
 #define MAX_USERS 32
 
@@ -215,15 +237,12 @@ static int inst_remove(const char *pkg, int user, xtx *x)
 static void reconcile(xtx *x)
 {
     int n; char **v = read_list(&n, settings_is_true("excludeApps"));
-    int users[MAX_USERS], nu = list_users(users);
     for (int i = 0; i < n; i++) {
-        if (!valid_pkg(v[i])) continue;
-        for (int k = 0; k < nu; k++) {
-            char p[300]; struct stat st;
-            inst_dir(p, sizeof p, v[i], users[k]);
-            if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) inst_add(v[i], users[k], 1, x);
-            else inst_remove(v[i], users[k], x);
-        }
+        char pkg[300], p[340]; int user; struct stat st;
+        if (!parse_entry(v[i], pkg, sizeof pkg, &user)) continue;
+        inst_dir(p, sizeof p, pkg, user);
+        if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) inst_add(pkg, user, 1, x);
+        else inst_remove(pkg, user, x);
     }
     free_list(v, n);
 }
@@ -325,7 +344,7 @@ static void monitor_main(int stop_fd)
             pthread_mutex_lock(&g_ex);
             if (ev->mask & IN_CREATE) {
                 /* the exclusion rules only exist while Exclude apps is on (read_list always adds SELF_PKG) */
-                if (exclude_on() && list_has(ev->name) && inst_add(ev->name, user, 15, NULL) < 0)
+                if (exclude_on() && list_has(ev->name, user) && inst_add(ev->name, user, 15, NULL) < 0)
                     log_msg("apps monitor: could not read uid of %s (user %d)", ev->name, user);
             } else if (ev->mask & IN_DELETE) inst_remove(ev->name, user, NULL);
             pthread_mutex_unlock(&g_ex);
