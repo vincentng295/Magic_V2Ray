@@ -88,7 +88,8 @@ function _withOtherUsers(apps, callback) {
                 _mergeOtherUsers(apps, (byPkg, list) => {
                     (j.apps || []).forEach(x => {
                         if (!x || !EXCLUDE_PKG_RE.test(x.p)) return;
-                        const u = { id: String(x.u), name: names.get(x.u) || '' };
+                        const u = { id: String(x.u), name: names.get(x.u) || '', uid: Number.isInteger(x.uid) ? x.uid : undefined };
+                        if (u.uid !== undefined && typeof rememberUserUid === 'function') rememberUserUid(x.p + '@' + x.u, u.uid);
                         let app = byPkg.get(x.p);
                         if (!app) {
                             app = { packageName: x.p, appLabel: x.l || x.p, isSystem: x.s === true, owner: false, users: [] };

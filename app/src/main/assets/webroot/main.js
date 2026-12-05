@@ -5789,7 +5789,8 @@ function saveRoutingRule() {
 // "process": ["10001", ..., "-1"] when config.json is generated.
 
 const RULE_PROCESS_UNKNOWN = '__unknown_apps__';
-const RULE_PROCESS_TOKEN_RE = /^[A-Za-z0-9_.]+$/;
+// "<pkg>" = the app of the owner, "<pkg>@<user>" = its instance in another Android user (resolved to user*100000+appId).
+const RULE_PROCESS_TOKEN_RE = /^[A-Za-z0-9_.]+(@[0-9]+)?$/;
 
 // Splits on commas / whitespace, maps -1 and __unknown_app__ to the canonical
 // token, drops duplicates. `invalid` lists entries that are not package names.
@@ -5847,7 +5848,8 @@ function closeProcessPicker() {
 // drops the apps that were unticked, appends the newly ticked ones.
 function confirmProcessPicker() {
     const input = document.getElementById('rule-process');
-    const installed = new Set(_procPick.apps.map(a => a.packageName));
+    const installed = new Set();
+    _procPick.apps.forEach(a => _instances(a).forEach(i => installed.add(i.key)));
     const out = [];
     _normalizeProcessInput(input.value).tokens.forEach(x => {
         if (x === RULE_PROCESS_UNKNOWN || !installed.has(x) || _procPick.set.has(x)) out.push(x);
@@ -5875,12 +5877,18 @@ function onProcessPickerSearch() {
 
 function renderProcessPicker() {
     const q = _procPick.query.toLowerCase();
-    _procPick.filtered = _procPick.apps.filter(a => {
-        if (_procPick.filter === 'user' && a.isSystem) return false;
-        if (_procPick.filter === 'system' && !a.isSystem) return false;
-        if (_procPick.filter === 'picked' && !_procPick.set.has(a.packageName)) return false;
-        return !q || a.appLabel.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q);
+    // one row per instance: the owner's app and each other Android user's copy are listed separately
+    const rows = [];
+    _procPick.apps.forEach(a => {
+        if (_procPick.filter === 'user' && a.isSystem) return;
+        if (_procPick.filter === 'system' && !a.isSystem) return;
+        if (q && !(a.appLabel.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q))) return;
+        _instances(a).forEach(inst => {
+            if (_procPick.filter === 'picked' && !_procPick.set.has(inst.key)) return;
+            rows.push({ app: a, inst });
+        });
     });
+    _procPick.filtered = rows;
     _procPick.loadedCount = 0;
     _procPick.endReached = false;
     const box = document.getElementById('process-picker-list');
@@ -5896,7 +5904,7 @@ function loadProcessPickerPage() {
     const page = _procPick.filtered.slice(_procPick.loadedCount, _procPick.loadedCount + EXCLUDE_PAGE_SIZE);
     if (!page.length) { _procPick.endReached = true; return; }
     const box = document.getElementById('process-picker-list');
-    page.forEach(app => box.appendChild(_buildProcessPickerRow(app)));
+    page.forEach(r => box.appendChild(_buildProcessPickerRow(r.app, r.inst)));
     _procPick.loadedCount += page.length;
     if (_procPick.loadedCount >= _procPick.filtered.length) _procPick.endReached = true;
 }
@@ -5906,10 +5914,11 @@ function onProcessPickerScroll() {
     if (c.scrollTop + c.clientHeight >= c.scrollHeight - 160) loadProcessPickerPage();
 }
 
-function _buildProcessPickerRow(app) {
+function _buildProcessPickerRow(app, inst) {
     const row = document.createElement('div');
     row.className = 'setting-item-row toggle-row exclude-row';
 
+    const suffix = typeof _instSuffix === 'function' ? _instSuffix(inst) : '';
     const label = document.createElement('label');
     label.className = 'exclude-label';
     const icon = document.createElement('img');
@@ -5922,19 +5931,19 @@ function _buildProcessPickerRow(app) {
     text.className = 'exclude-text';
     const name = document.createElement('span');
     name.className = 'exclude-name';
-    name.textContent = app.appLabel;
+    name.textContent = app.appLabel + suffix;
     const pkg = document.createElement('small');
-    pkg.textContent = app.packageName;
+    pkg.textContent = app.packageName + suffix;
     text.append(name, pkg);
     label.append(icon, text);
 
     const cb = document.createElement('input');
     cb.type = 'checkbox';
-    cb.checked = _procPick.set.has(app.packageName);
-    cb.setAttribute('aria-label', app.appLabel);
+    cb.checked = _procPick.set.has(inst.key);
+    cb.setAttribute('aria-label', app.appLabel + suffix);
     cb.addEventListener('change', () => {
-        if (cb.checked) _procPick.set.add(app.packageName);
-        else _procPick.set.delete(app.packageName);
+        if (cb.checked) _procPick.set.add(inst.key);
+        else _procPick.set.delete(inst.key);
     });
     label.addEventListener('click', (e) => { e.preventDefault(); cb.click(); });
 

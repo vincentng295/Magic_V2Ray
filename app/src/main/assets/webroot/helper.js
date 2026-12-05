@@ -628,28 +628,68 @@ const ROUTING_BUILTIN_TAGS = ["proxy", "direct", "block"];
 // the ksu bridge (getPackagesInfo returns {packageName, uid, ...}).
 const ROUTING_PROCESS_UNKNOWN = "__unknown_apps__";
 
+// "<pkg>@<user>" = the instance of an app in another Android user (work profile 10, Secure Folder 150, Dual apps
+// 999 ...). Its uid is user * 100000 + appId, and the appId is the same in every user, so it is derived from the
+// owner's uid (getPackagesInfo -> e.g. 10234 -> 1010234 for user 10). An app that exists only in the clone has no
+// owner uid: its real uid, read by UsersMain, comes from the cache the Exclude / process pickers fill.
+const USER_UID_CACHE_KEY = 'mv_user_uid_cache';
+const ANDROID_PER_USER_RANGE = 100000;
+
+function _userUidCacheLoad() {
+    try {
+        if (window.__mvUserUids) return window.__mvUserUids;
+        let o = {};
+        try { o = JSON.parse(localStorage.getItem(USER_UID_CACHE_KEY) || '{}') || {}; } catch (e) { o = {}; }
+        window.__mvUserUids = o;
+        return o;
+    } catch (e) { return {}; }
+}
+
+// token "pkg@user" -> uid (number), remembered across sessions.
+function rememberUserUid(token, uid) {
+    if (!/^[A-Za-z0-9_.]+@[0-9]+$/.test(token) || !Number.isInteger(uid) || uid < 0) return;
+    const c = _userUidCacheLoad();
+    if (c[token] === uid) return;
+    c[token] = uid;
+    try { localStorage.setItem(USER_UID_CACHE_KEY, JSON.stringify(c)); } catch (e) { /* in-memory only */ }
+}
+
 function _resolveProcessUids(tokens) {
     const out = [];
-    const pkgs = [];
+    const plain = [];         // "<pkg>": the owner's app
+    const inst = [];          // "<pkg>@<user>": [{ tk, pkg, user }]
     let unknown = false;
     tokens.forEach(tk => {
-        if (tk === ROUTING_PROCESS_UNKNOWN || tk === "__unknown_app__" || tk === "-1") unknown = true;
-        else if (/^\d+$/.test(tk)) out.push(tk);
-        else pkgs.push(tk);
+        if (tk === ROUTING_PROCESS_UNKNOWN || tk === "__unknown_app__" || tk === "-1") { unknown = true; return; }
+        if (/^\d+$/.test(tk)) { out.push(tk); return; }
+        const m = /^([A-Za-z0-9_.]+)@([0-9]+)$/.exec(tk);
+        if (m) inst.push({ tk, pkg: m[1], user: parseInt(m[2], 10) });
+        else plain.push(tk);
     });
-    if (pkgs.length) {
+    const wanted = Array.from(new Set(plain.concat(inst.map(i => i.pkg))));
+    if (wanted.length) {
         const uidByPkg = {};
         try {
             const api = (typeof window !== 'undefined') ? window.ksu : null;
             if (api && typeof api.getPackagesInfo === 'function') {
-                let infos = api.getPackagesInfo(JSON.stringify(pkgs));
+                let infos = api.getPackagesInfo(JSON.stringify(wanted));
                 if (typeof infos === 'string') infos = JSON.parse(infos);
                 if (Array.isArray(infos)) infos.forEach(x => {
                     if (x && x.packageName && Number.isInteger(x.uid)) uidByPkg[x.packageName] = x.uid;
                 });
             }
         } catch (e) { /* unresolved packages are skipped below */ }
-        pkgs.forEach(p => { if (Object.prototype.hasOwnProperty.call(uidByPkg, p)) out.push(String(uidByPkg[p])); });
+        const has = p => Object.prototype.hasOwnProperty.call(uidByPkg, p);
+        plain.forEach(p => { if (has(p)) out.push(String(uidByPkg[p])); });
+        const cache = _userUidCacheLoad();
+        inst.forEach(i => {
+            if (has(i.pkg)) {
+                // same appId in every user: uid = user * 100000 + appId ("@0" = the owner's own uid)
+                out.push(String(i.user * ANDROID_PER_USER_RANGE + (uidByPkg[i.pkg] % ANDROID_PER_USER_RANGE)));
+            } else if (i.user !== 0 && Number.isInteger(cache[i.tk])) {
+                out.push(String(cache[i.tk]));                    // clone-only app: uid read by UsersMain
+            }
+        });
     }
     if (unknown) out.push("-1");          // always last
     return Array.from(new Set(out));
