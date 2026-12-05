@@ -8,8 +8,7 @@
  *     CLASSPATH=<base.apk> app_process /system/bin --nice-name=mv2r_dnsrefresh \
  *         com.huskydg.magicv2ray.DnsRefreshMain <config> <xhuskydg_helper>
  *
- * It rewrites the config and prints "changed" / "unchanged" / "skipped: ...". Only on "changed" is xray soft
- * restarted (restart_xray: firewall and ip rules stay, only the tun is recreated). */
+ * It rewrites the config and prints "changed" / "unchanged" / "skipped: ...". xray is soft restarted every time (restart_xray: firewall and ip rules stay, only the tun is recreated). */
 #include "common.h"
 #include "service.h"
 #include <stdio.h>
@@ -135,14 +134,16 @@ int dns_refresh_run(void)
 
     pthread_mutex_lock(&g_lock);
     int rc = 0;
-    if (ok && !strcmp(res, "changed") && proc_running("xray")) {
-        log_msg("dns refresh: network-dependent DNS pins changed, reloading xray");
+    if (!ok) log_msg("dns refresh: helper failed or timed out, restarting xray with the old config");
+    else if (strcmp(res, "changed") && strcmp(res, "unchanged")) log_msg("dns refresh: %s", res[0] ? res : "no output");
+    /* Always restart on a network change, whether or not the pins differ: the old connections and the sockets
+     * bound to the old network are dead either way. */
+    if (proc_running("xray")) {
+        log_msg("dns refresh: %s, restarting xray", ok && !strcmp(res, "changed") ? "pins updated" : "pins unchanged");
         rc = restart_xray();                    /* closes the direct window itself */
         if (rc < 0) { root_direct_window(false); rc = -1; }
     } else {
         root_direct_window(false);
-        if (!ok) { log_msg("dns refresh: helper failed or timed out"); rc = -1; }
-        else if (strcmp(res, "unchanged")) log_msg("dns refresh: %s", res[0] ? res : "no output");
     }
     pthread_mutex_unlock(&g_lock);
     return rc;
