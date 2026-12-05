@@ -29,6 +29,12 @@ public final class DnsRefreshMain {
         }
         int rc = 0;
         try {
+            // ActivityThread.systemMain() creates Handlers: the main thread of a bare app_process has no Looper yet
+            try {
+                android.os.Looper.prepareMainLooper();
+            } catch (IllegalStateException alreadyPrepared) {
+                // fine
+            }
             Class<?> at = Class.forName("android.app.ActivityThread");
             Object systemMain = at.getMethod("systemMain").invoke(null);
             Context ctx = (Context) at.getMethod("getSystemContext").invoke(systemMain);
