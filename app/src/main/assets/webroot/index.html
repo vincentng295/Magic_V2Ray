@@ -501,6 +501,8 @@
                         <button class="log-filter-chip" data-filter="all" onclick="setExcludeFilter('all')" data-i18n="exclude_filter_all">All</button>
                         <button class="log-filter-chip" data-filter="excluded" onclick="setExcludeFilter('excluded')" data-i18n="exclude_filter_excluded">Excluded</button>
                     </div>
+                    <!-- Android users other than the owner (Dual apps, work profile, Secure Folder): filled by excludeapps.js -->
+                    <div id="exclude-user-bar" class="log-filter-bar" style="display:none"></div>
                     <div class="exclude-toolbar">
                         <span id="exclude-count" class="exclude-count"></span>
                         <span class="exclude-toolbar-actions">

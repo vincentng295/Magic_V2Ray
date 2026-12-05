@@ -31,6 +31,8 @@ const _exclude = {
     loadedCount: 0,
     endReached: false,
     filter: 'user',        // user | system | all | excluded
+    userFilter: 'all',     // all | <android user id>: only apps installed for that user
+    users: [],             // [{ id, name }] other Android users that have apps (Dual apps, work profile, ...)
     query: '',
     searchTimer: null,
     applyTimer: null,
@@ -87,7 +89,7 @@ function _withOtherUsers(apps, callback) {
                         const u = { id: String(x.u), name: names.get(x.u) || '' };
                         let app = byPkg.get(x.p);
                         if (!app) {
-                            app = { packageName: x.p, appLabel: x.l || x.p, isSystem: x.s === true, users: [] };
+                            app = { packageName: x.p, appLabel: x.l || x.p, isSystem: x.s === true, owner: false, users: [] };
                             byPkg.set(x.p, app);
                             list.push(app);
                         }
@@ -120,7 +122,7 @@ function _withOtherUsersPm(apps, callback) {
                 if (!cur || !EXCLUDE_PKG_RE.test(line)) return;
                 let app = byPkg.get(line);
                 if (!app) {
-                    app = { packageName: line, appLabel: line, isSystem: false, users: [] };
+                    app = { packageName: line, appLabel: line, isSystem: false, owner: false, users: [] };
                     byPkg.set(line, app);
                     apps.push(app);
                 }
@@ -209,6 +211,8 @@ function onExcludeTabOpened() {
                 _exclude.apps = apps.sort((a, b) =>
                     a.appLabel.localeCompare(b.appLabel, undefined, { sensitivity: 'base' }));
                 _setExcludeLoading(false);
+                _collectExcludeUsers();
+                _renderExcludeUserBar();
                 renderExcludeList();
             });
         });
@@ -250,6 +254,7 @@ function renderExcludeList() {
         if (_exclude.filter === 'user' && a.isSystem) return false;
         if (_exclude.filter === 'system' && !a.isSystem) return false;
         if (_exclude.filter === 'excluded' && !_exclude.set.has(a.packageName)) return false;
+        if (!_inExcludeUser(a)) return false;
         return !q || a.appLabel.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q);
     });
 
@@ -330,6 +335,52 @@ function _buildExcludeRow(app) {
 // ---------------------------------------------------------------------------
 // Filters / bulk actions
 // ---------------------------------------------------------------------------
+
+// ---- per-Android-user filter ----------------------------------------------------------------------------------
+// Apps come from the owner (user 0) unless `owner === false` (installed only in a clone, see _withOtherUsers);
+// `users` lists the other users that have the app too.
+function _inExcludeUser(app) {
+    const f = _exclude.userFilter;
+    if (f === 'all') return true;
+    if (f === '0') return app.owner !== false;
+    return Array.isArray(app.users) && app.users.some(u => String(u.id) === f);
+}
+
+function _collectExcludeUsers() {
+    const byId = new Map();
+    _exclude.apps.forEach(a => (a.users || []).forEach(u => {
+        const id = String(u.id);
+        if (!byId.has(id) || (!byId.get(id).name && u.name)) byId.set(id, { id, name: u.name || '' });
+    }));
+    _exclude.users = Array.from(byId.values()).sort((a, b) => Number(a.id) - Number(b.id));
+    if (_exclude.userFilter !== 'all' && _exclude.userFilter !== '0' && !byId.has(_exclude.userFilter)) _exclude.userFilter = 'all';
+}
+
+function _renderExcludeUserBar() {
+    const bar = document.getElementById('exclude-user-bar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    if (!_exclude.users.length) { bar.style.display = 'none'; return; }
+    const add = (id, text) => {
+        const b = document.createElement('button');
+        b.className = 'log-filter-chip' + (_exclude.userFilter === id ? ' active' : '');
+        b.dataset.user = id;
+        b.textContent = text;
+        b.addEventListener('click', () => setExcludeUserFilter(id));
+        bar.appendChild(b);
+    };
+    add('all', t('exclude_users_all'));
+    add('0', t('exclude_users_owner'));
+    _exclude.users.forEach(u => add(u.id, (u.name ? u.name + ' ' : '') + '(' + u.id + ')'));
+    bar.style.display = '';
+}
+
+function setExcludeUserFilter(id) {
+    _exclude.userFilter = String(id);
+    document.querySelectorAll('#exclude-user-bar .log-filter-chip').forEach(el =>
+        el.classList.toggle('active', el.dataset.user === _exclude.userFilter));
+    renderExcludeList();
+}
 
 function setExcludeFilter(filter) {
     _exclude.filter = filter;
