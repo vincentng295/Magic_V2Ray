@@ -262,7 +262,7 @@ header h1 {
     font-weight: 600;
     color: var(--md-on-surface);
     text-align: right;
-    word-break: break-all;
+    overflow-wrap: anywhere;
     min-width: 0;
 }
 .pinfo-panel.loading .pinfo-row > b { opacity: .4; }
@@ -1497,7 +1497,7 @@ textarea::placeholder { color: var(--md-outline); }
 .lan-cidr-code {
     font-family: var(--md-font-mono);
     font-weight: 600;
-    word-break: break-all;
+    overflow-wrap: anywhere;
 }
 
 /* Disabled/grayed setting row */
@@ -2108,7 +2108,7 @@ select option:active {
 }
 .log-output.log-wrap .log-line {
     white-space: pre-wrap;
-    word-break: break-all;
+    overflow-wrap: anywhere;
     width: auto;
     min-width: 0;
 }
@@ -2931,7 +2931,7 @@ textarea.pro-config-input {
 
 #confirm-modal-message {
     white-space: pre-line;
-    word-break: break-all;
+    overflow-wrap: anywhere;
 }
 
 #dns-leak-warning { margin-bottom: 16px; }
@@ -3074,7 +3074,7 @@ html.has-bg .category-group:has(> .nodes-list[style*="display: none"]) > .catego
     color: var(--md-on-surface);
     font-family: monospace;
     font-size: 13px;
-    word-break: break-all;
+    overflow-wrap: anywhere;
     cursor: pointer;
 }
 .exposesocks-conn-row:active { opacity: .7; }
@@ -3156,7 +3156,7 @@ html.has-bg .category-group:has(> .nodes-list[style*="display: none"]) > .catego
     font-size: 12px;
     line-height: 1.45;
     white-space: pre-wrap;
-    word-break: break-all;
+    overflow-wrap: anywhere;
     user-select: text;
     background: var(--md-surface-3);
     border-radius: var(--md-shape-sm);
@@ -3218,7 +3218,7 @@ html.has-bg .category-group:has(> .nodes-list[style*="display: none"]) > .catego
     font-family: var(--md-font-mono);
     font-size: 12px;
     color: var(--md-on-surface-variant);
-    word-break: break-all;
+    overflow-wrap: anywhere;
 }
 .ext-server { margin-top: 2px; }
 .ext-dialog .ext-warn { margin: 14px 0 0 !important; text-align: left; }
@@ -3469,12 +3469,12 @@ html.has-bg .category-group:has(> .nodes-list[style*="display: none"]) > .catego
     font-size: 13px;
     font-weight: 600;
     color: var(--md-on-surface);
-    word-break: break-all;
+    overflow-wrap: anywhere;
 }
 .traffic-ip-sub {
     font-size: 11px;
     color: var(--md-on-surface-variant);
-    word-break: break-all;
+    overflow-wrap: anywhere;
 }
 .traffic-ip-val {
     font-family: var(--md-font-mono);
