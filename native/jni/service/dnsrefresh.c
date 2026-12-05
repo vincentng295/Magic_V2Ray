@@ -148,3 +148,16 @@ int dns_refresh_run(void)
     pthread_mutex_unlock(&g_lock);
     return rc;
 }
+
+/* Before xray is started (boot restore, quick settings tile, `proxy_control start`): the config on disk was written
+ * for the network of the last session. Refresh its pins for the network we are on now. Nothing is running, so uid 0
+ * already has the real network and no restart or lock is needed. Best effort. */
+void dns_refresh_prepare(void)
+{
+    char cfg[300], apk[512], helper[300], res[256];
+    u_ov_path(cfg, sizeof cfg, CONFIG_NAME, DATADIR "/" CONFIG_NAME);
+    snprintf(helper, sizeof helper, "%s/bin/xhuskydg_helper", g_moddir);
+    if (!find_apk(apk, sizeof apk)) { log_msg("dns refresh before start: cannot find the app's APK"); return; }
+    if (!run_java(apk, cfg, helper, res, sizeof res)) { log_msg("dns refresh before start: helper failed or timed out"); return; }
+    log_msg("dns refresh before start: %s", res[0] ? res : "no output");
+}

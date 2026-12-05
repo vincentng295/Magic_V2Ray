@@ -129,6 +129,7 @@ static void do_job(const char *c, out_t *o)
         if (proc_running("xray")) { OUT(o, "running"); return; }
         /* a temporary override session (README "Control from other apps") may be the only config there is */
         if (!config_present()) { o->rc = 1; ERR(o, "no config"); return; }
+        dns_refresh_prepare();               /* the config may date from another network (boot, quick settings tile) */
         LOCKED(start_xray());
         if (proc_running("xray")) OUT(o, "started"); else { o->rc = 1; ERR(o, "start failed, see service.log"); }
         return;

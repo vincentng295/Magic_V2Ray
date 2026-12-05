@@ -100,10 +100,10 @@ const GATEWAY_LOCAL_HOST = "gateway.local";
 const LOCAL_DNS_HOST = "localdns";
 // Same list under a name with a dot, for clients that reject single-label host names.
 const LOCAL_DNS_HOST_DOTTED = "dns-gateway.local";
-// What dns.hosts["localdns"] holds when the device reports no resolver at all: unspecified
-// addresses, so the name still resolves (to something that is never dialable) instead of leaking
-// to an upstream DNS.
-const LOCAL_DNS_NO_RESOLVER_HOSTS = ["0.0.0.0", "::"];
+// What dns.hosts["localdns"] holds when the device reports no resolver at all: "#3" is Xray's "fail this name
+// at once" entry (the rcode follows the hash; 3 = NXDOMAIN), so a DNS server that is written as the name localdns
+// fails immediately instead of being dialled at an address that is never reachable, and nothing leaks to an upstream DNS.
+const LOCAL_DNS_NO_RESOLVER_HOSTS = ["#3"];
 const EXPOSE_SOCKS_PORT_MIN = 1024;
 const EXPOSE_SOCKS_PORT_MAX = 65535;
 const STUB_DIR = MV_NONROOT ? ksu.stubdir() : "/mnt/runtime/magicv2ray";

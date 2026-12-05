@@ -42,7 +42,8 @@ import java.util.concurrent.TimeUnit;
 final class DnsRefresh {
 
     static final String KEY = "_mv2r_dyn";
-    private static final String[] NO_RESOLVER = {"0.0.0.0", "::"};
+    /** Xray's "fail this name at once" host entry (rcode 3), same as LOCAL_DNS_NO_RESOLVER_HOSTS in vars.js. */
+    private static final String[] NO_RESOLVER = {"#3"};
     private static final int MAX_SERVERS = 3;
     private static final long TOTAL_TIMEOUT_MS = 8000;
     private static final long ONE_QUERY_TIMEOUT_MS = 4000;
@@ -73,8 +74,13 @@ final class DnsRefresh {
             // localdns, dns-gateway.local -> DNS servers of the current network
             JSONArray ld = meta.optJSONArray("localdns");
             if (ld != null) {
-                JSONArray val = sys.length() > 0 ? sys : new JSONArray(java.util.Arrays.asList(NO_RESOLVER));
-                for (int i = 0; i < ld.length(); i++) hosts.put(ld.getString(i), copy(val));
+                // No usable DNS yet (right after boot, between networks): keep the previous pin, it is replaced as
+                // soon as a network is up. Only a config that has none at all gets the "no resolver" placeholder.
+                for (int i = 0; i < ld.length(); i++) {
+                    String name = ld.getString(i);
+                    if (sys.length() > 0) hosts.put(name, copy(sys));
+                    else if (!hosts.has(name)) hosts.put(name, new JSONArray(java.util.Arrays.asList(NO_RESOLVER)));
+                }
             }
             // gateway.local -> own addresses (kept as is when the device reports none, like the WebUI)
             JSONArray gw = meta.optJSONArray("gateway");

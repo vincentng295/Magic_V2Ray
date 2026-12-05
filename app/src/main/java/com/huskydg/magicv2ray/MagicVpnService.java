@@ -155,6 +155,7 @@ public class MagicVpnService extends VpnService {
                 openTun(st, routed);
                 resetLog();
                 if (routed) {
+                    refreshConfigBeforeStart("start");
                     startXray();
                 } else {
                     standby = true;
@@ -399,6 +400,20 @@ public class MagicVpnService extends VpnService {
         }
     }
 
+    /**
+     * The config on disk was written for whatever network the last session ran on. Every start path (WebUI, quick
+     * settings tile, boot, coming back on the selected network) ends up here, so pin the DNS servers and addresses
+     * of the network we are on now before xray reads it. Best effort: a failure keeps the config as it is.
+     */
+    private void refreshConfigBeforeStart(String why) {
+        try {
+            String r = DnsRefresh.refresh(this, NonRootEnv.config(this), NonRootEnv.bin(this, "xhuskydg_helper"));
+            dnsLog("config before " + why + ": " + r);
+        } catch (Throwable t) {
+            dnsLog("config before " + why + " failed: " + t);
+        }
+    }
+
     /** One line into the log file the Log tab shows, so a network change can be followed without adb. */
     private void dnsLog(String msg) {
         try (java.io.FileOutputStream o = new java.io.FileOutputStream(NonRootEnv.logFile(this), true)) {
@@ -504,6 +519,7 @@ public class MagicVpnService extends VpnService {
                 if (want) {
                     // back on the selected network: routes first, then xray gets the new fd
                     openTun(NonRootEnv.settings(this), true);
+                    refreshConfigBeforeStart("back on the selected network");
                     startXray();
                     standby = false;
                 } else {
