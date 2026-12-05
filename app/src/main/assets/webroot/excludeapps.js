@@ -58,6 +58,86 @@ function _ksuCall(name, ...args) {
     }
 }
 
+// Apps of the other Android users: Xiaomi / Redmi "Dual apps" (user 999), Samsung Secure Folder (150), work
+// profiles (10+). The package API above only sees the owner (user 0). The native side excludes a listed package in
+// every user, so these only need to be listed: an app that exists only in a clone is added to the list, and the
+// others get a note naming the users that have it. Needs a root shell (empty otherwise).
+const _LIST_OTHER_USERS_CMD = String.raw`pm list users 2>/dev/null | sed -n 's/.*UserInfo{\([0-9]*\):\([^:]*\):.*/\1 \2/p' | while read u name; do [ "$u" = 0 ] && continue; echo "#$u $name"; pm list packages --user "$u" 2>/dev/null | cut -d: -f2; done`;
+
+// Preferred source: UsersMain (Java, run as root through app_process): real user names, labels and system flags,
+// read with the UserManager / PackageManager APIs. `pm list` (above) is the fallback when it prints nothing.
+const _USERS_JAVA_CMD = `CLASSPATH=${MODDIR}/app.apk app_process /system/bin com.huskydg.magicv2ray.UsersMain 2>/dev/null`;
+
+function _mergeOtherUsers(apps, add) {
+    const byPkg = new Map(apps.map(a => [a.packageName, a]));
+    add(byPkg, apps);
+}
+
+function _withOtherUsers(apps, callback) {
+    execShell(_USERS_JAVA_CMD, (out) => {
+        let done = false;
+        try {
+            const line = String(out || '').split('\n').map(l => l.trim()).find(l => l.startsWith('{"users"'));
+            if (line) {
+                const j = JSON.parse(line);
+                const names = new Map((j.users || []).map(u => [u.id, u.name || '']));
+                _mergeOtherUsers(apps, (byPkg, list) => {
+                    (j.apps || []).forEach(x => {
+                        if (!x || !EXCLUDE_PKG_RE.test(x.p)) return;
+                        const u = { id: String(x.u), name: names.get(x.u) || '' };
+                        let app = byPkg.get(x.p);
+                        if (!app) {
+                            app = { packageName: x.p, appLabel: x.l || x.p, isSystem: x.s === true, users: [] };
+                            byPkg.set(x.p, app);
+                            list.push(app);
+                        }
+                        (app.users = app.users || []).push(u);
+                    });
+                });
+                done = true;
+            }
+        } catch (e) {
+            console.warn('[exclude] UsersMain output unusable, using pm', e);
+        }
+        if (done) { callback(apps); return; }
+        _withOtherUsersPm(apps, callback);
+    });
+}
+
+function _withOtherUsersPm(apps, callback) {
+    execShell(_LIST_OTHER_USERS_CMD, (out) => {
+        try {
+            const byPkg = new Map(apps.map(a => [a.packageName, a]));
+            let cur = null;
+            String(out || '').split('\n').forEach(raw => {
+                const line = raw.trim();
+                if (!line) return;
+                if (line[0] === '#') {
+                    const m = line.match(/^#(\d+)\s*(.*)$/);
+                    cur = m ? { id: m[1], name: m[2] } : null;
+                    return;
+                }
+                if (!cur || !EXCLUDE_PKG_RE.test(line)) return;
+                let app = byPkg.get(line);
+                if (!app) {
+                    app = { packageName: line, appLabel: line, isSystem: false, users: [] };
+                    byPkg.set(line, app);
+                    apps.push(app);
+                }
+                (app.users = app.users || []).push(cur);
+            });
+        } catch (e) {
+            console.warn('[exclude] other users failed', e);
+        }
+        callback(apps);
+    });
+}
+
+function _userNote(app) {
+    if (!app.users || !app.users.length) return '';
+    return ' \u00b7 ' + app.users.map(u => (u.name ? u.name + ' ' : '') + '(' + u.id + ')').join(', ');
+}
+
 // Installed apps with labels. Prefers the KernelSU package API; falls back to
 // `pm list packages` (no labels, no system flag from the API) if it is
 // unavailable, so the tab is still usable on older WebUI hosts.
@@ -70,14 +150,14 @@ function _loadInstalledApps(callback) {
         // Chunks are processed on separate ticks so the "loading" indicator keeps painting/animating.
         const step = (i) => {
             if (i >= unique.length) {
-                callback(unique.map(pkg => {
+                _withOtherUsers(unique.map(pkg => {
                     const x = infoByPkg[pkg] || {};
                     return {
                         packageName: pkg,
                         appLabel: x.appLabel || pkg,
                         isSystem: x.isSystem === true
                     };
-                }));
+                }), callback);
                 return;
             }
             const chunk = unique.slice(i, i + 100);
@@ -95,7 +175,7 @@ function _loadInstalledApps(callback) {
         const toList = s => s.split('\n').map(l => l.trim()).filter(n => EXCLUDE_PKG_RE.test(n));
         const user = new Set(toList(userPart));
         const all = Array.from(new Set(toList(allPart)));
-        callback(all.map(pkg => ({ packageName: pkg, appLabel: pkg, isSystem: !user.has(pkg) })));
+        _withOtherUsers(all.map(pkg => ({ packageName: pkg, appLabel: pkg, isSystem: !user.has(pkg) })), callback);
     });
 }
 
@@ -223,7 +303,7 @@ function _buildExcludeRow(app) {
     name.className = 'exclude-name';
     name.textContent = app.appLabel;
     const pkg = document.createElement('small');
-    pkg.textContent = app.packageName;
+    pkg.textContent = app.packageName + _userNote(app);
     text.append(name, pkg);
 
     label.append(icon, text);

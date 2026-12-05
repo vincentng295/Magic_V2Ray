@@ -97,10 +97,44 @@ static bool list_has(const char *pkg)
     return r;
 }
 
-static long app_uid(const char *pkg, int tries)
+/* ---- Android users -------------------------------------------------------------------------------------------
+ * An app can be installed more than once: for the owner (user 0, /data/data) and for every other user - work
+ * profile (10+), Samsung Secure Folder (150), Xiaomi / Redmi "Dual apps" (999), ... Each instance is another uid
+ * (user * 100000 + appId) and needs its own rule. An entry of the exclude list stands for the package in every
+ * user. Map file name: "<pkg>" for user 0 (as before), "<pkg>@<user>" for the others. */
+#define USER_DIR "/data/user"
+#define MAX_USERS 32
+
+static int list_users(int *ids)
+{
+    int n = 0;
+    ids[n++] = 0;
+    DIR *d = opendir(USER_DIR); struct dirent *e;
+    if (!d) return n;
+    while ((e = readdir(d)) && n < MAX_USERS) {
+        char *end; long id = strtol(e->d_name, &end, 10);
+        if (e->d_name[0] < '0' || e->d_name[0] > '9' || *end || id <= 0 || id > 99999) continue;
+        ids[n++] = (int)id;
+    }
+    closedir(d);
+    return n;
+}
+
+static void inst_dir(char *out, size_t cap, const char *pkg, int user)
+{
+    if (user == 0) snprintf(out, cap, APP_DATA_DIR "/%s", pkg);
+    else snprintf(out, cap, USER_DIR "/%d/%s", user, pkg);
+}
+static void inst_key(char *out, size_t cap, const char *pkg, int user)
+{
+    if (user == 0) snprintf(out, cap, "%s", pkg);
+    else snprintf(out, cap, "%s@%d", pkg, user);
+}
+
+static long inst_uid(const char *pkg, int user, int tries)
 {
     char p[300]; struct stat st;
-    snprintf(p, sizeof p, APP_DATA_DIR "/%s", pkg);
+    inst_dir(p, sizeof p, pkg, user);
     for (int n = 0;;) {
         /* installd creates the dir first and chowns it a moment later */
         if (stat(p, &st) == 0 && st.st_uid >= 1000) return st.st_uid;
@@ -109,26 +143,26 @@ static long app_uid(const char *pkg, int tries)
     }
 }
 
-long self_app_uid(int tries) { return app_uid(SELF_PKG, tries); }
+long self_app_uid(int tries) { return inst_uid(SELF_PKG, 0, tries); }
 
-static long record_get(const char *pkg)
+static long record_get(const char *key)
 {
-    char p[300], b[32];
-    snprintf(p, sizeof p, EXCLUDE_MAP_DIR "/%s", pkg);
+    char p[340], b[32];
+    snprintf(p, sizeof p, EXCLUDE_MAP_DIR "/%s", key);
     if (u_read(p, b, sizeof b) <= 0) return -1;
     return atol(b);
 }
-static void record_set(const char *pkg, long uid)
+static void record_set(const char *key, long uid)
 {
-    char p[300]; snprintf(p, sizeof p, EXCLUDE_MAP_DIR "/%s", pkg);
+    char p[340]; snprintf(p, sizeof p, EXCLUDE_MAP_DIR "/%s", key);
     if (uid < 0) unlink(p); else u_writef(p, "%ld\n", uid);
 }
-static bool held_by_other(const char *pkg, long uid)
+static bool held_by_other(const char *key, long uid)
 {
     DIR *d = opendir(EXCLUDE_MAP_DIR); struct dirent *e; bool r = false;
     if (!d) return false;
     while ((e = readdir(d)))
-        if (e->d_name[0] != '.' && strcmp(e->d_name, pkg) && record_get(e->d_name) == uid) { r = true; break; }
+        if (e->d_name[0] != '.' && strcmp(e->d_name, key) && record_get(e->d_name) == uid) { r = true; break; }
     closedir(d);
     return r;
 }
@@ -148,42 +182,48 @@ static void uid_rule(long uid, bool add, xtx *x)
     }
 }
 
-static int app_add(const char *pkg, int tries, xtx *x)
+/* one instance of pkg (in `user`) */
+static int inst_add(const char *pkg, int user, int tries, xtx *x)
 {
-    long uid = app_uid(pkg, tries);
+    long uid = inst_uid(pkg, user, tries);
     if (!valid_pkg(pkg) || uid < 0) return -1;
-    long old = record_get(pkg);
+    char key[340]; inst_key(key, sizeof key, pkg, user);
+    long old = record_get(key);
     if (old == uid) return 0;
     if (old >= 0) {                    /* came back under a different uid unnoticed */
-        record_set(pkg, -1);
-        if (!held_by_other(pkg, old)) uid_rule(old, false, x);
+        record_set(key, -1);
+        if (!held_by_other(key, old)) uid_rule(old, false, x);
     }
-    record_set(pkg, uid);
-    if (!held_by_other(pkg, uid)) uid_rule(uid, true, x);   /* shared uid already has its rule */
-    log_msg("exclude apps: %s (uid %ld) excluded", pkg, uid);
+    record_set(key, uid);
+    if (!held_by_other(key, uid)) uid_rule(uid, true, x);   /* shared uid already has its rule */
+    log_msg("exclude apps: %s (user %d, uid %ld) excluded", pkg, user, uid);
     return 0;
 }
 
-static int app_remove(const char *pkg, xtx *x)
+static int inst_remove(const char *pkg, int user, xtx *x)
 {
     if (!valid_pkg(pkg)) return -1;
-    long uid = record_get(pkg);
+    char key[340]; inst_key(key, sizeof key, pkg, user);
+    long uid = record_get(key);
     if (uid < 0) return 0;
-    record_set(pkg, -1);
-    if (!held_by_other(pkg, uid)) uid_rule(uid, false, x);
-    log_msg("exclude apps: %s (uid %ld) no longer excluded", pkg, uid);
+    record_set(key, -1);
+    if (!held_by_other(key, uid)) uid_rule(uid, false, x);
+    log_msg("exclude apps: %s (user %d, uid %ld) no longer excluded", pkg, user, uid);
     return 0;
 }
 
 static void reconcile(xtx *x)
 {
     int n; char **v = read_list(&n, settings_is_true("excludeApps"));
+    int users[MAX_USERS], nu = list_users(users);
     for (int i = 0; i < n; i++) {
-        char p[300]; struct stat st;
         if (!valid_pkg(v[i])) continue;
-        snprintf(p, sizeof p, APP_DATA_DIR "/%s", v[i]);
-        if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) app_add(v[i], 1, x);
-        else app_remove(v[i], x);
+        for (int k = 0; k < nu; k++) {
+            char p[300]; struct stat st;
+            inst_dir(p, sizeof p, v[i], users[k]);
+            if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) inst_add(v[i], users[k], 1, x);
+            else inst_remove(v[i], users[k], x);
+        }
     }
     free_list(v, n);
 }
@@ -222,18 +262,40 @@ void sync_exclude_apps(void)
     pthread_mutex_unlock(&g_ex);
 }
 
+/* inotify watch descriptor -> Android user. wd 0 slot unused; the "/data/user" directory itself maps to -1. */
+typedef struct { int wd, user; } uwatch;
+
+static int watch_user(int in, uwatch *w, int *nw, int user)
+{
+    char dir[64];
+    if (user == 0) snprintf(dir, sizeof dir, "%s", APP_DATA_DIR);
+    else snprintf(dir, sizeof dir, USER_DIR "/%d", user);
+    for (int i = 0; i < *nw; i++) if (w[i].user == user) return 0;
+    if (*nw >= MAX_USERS + 1) return -1;
+    int wd = inotify_add_watch(in, dir, IN_CREATE | IN_DELETE);
+    if (wd < 0) return -1;
+    w[*nw].wd = wd; w[*nw].user = user; (*nw)++;
+    return 0;
+}
+
 static void monitor_main(int stop_fd)
 {
     int in = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+    uwatch w[MAX_USERS + 2]; int nw = 0;
     if (in < 0 || inotify_add_watch(in, APP_DATA_DIR, IN_CREATE | IN_DELETE) < 0) {
         log_msg("apps monitor: cannot watch %s (%s)", APP_DATA_DIR, strerror(errno));
         if (in >= 0) close(in);
         return;
     }
+    nw = 0;
+    watch_user(in, w, &nw, 0);
+    int users[MAX_USERS], nu = list_users(users);
+    for (int i = 1; i < nu; i++) watch_user(in, w, &nw, users[i]);
+    int udir_wd = inotify_add_watch(in, USER_DIR, IN_CREATE | IN_DELETE);   /* a user (dual apps, work profile) appears */
     if (worker_wait(stop_fd, 300)) { close(in); return; }
     if (exclude_on()) { pthread_mutex_lock(&g_ex); reconcile(NULL); pthread_mutex_unlock(&g_ex); }  /* anything missed meanwhile */
     proxy_allow_self(false);           /* the app's own uid may have changed (reinstall) while we were not watching */
-    log_msg("apps monitor: watching %s", APP_DATA_DIR);
+    log_msg("apps monitor: watching %s and %d other user(s)", APP_DATA_DIR, nw - 1);
     for (;;) {
         struct pollfd p[2] = { { in, POLLIN, 0 }, { stop_fd, POLLIN, 0 } };
         if (poll(p, 2, -1) < 0 && errno != EINTR) break;
@@ -243,15 +305,29 @@ static void monitor_main(int stop_fd)
         for (char *q = buf; n > 0 && q < buf + n;) {
             struct inotify_event *ev = (struct inotify_event *)q;
             q += sizeof *ev + ev->len;
-            if (!ev->len || !valid_pkg(ev->name)) continue;
+            if (!ev->len) continue;
+            if (ev->wd == udir_wd) {                 /* /data/user/<id> created or removed */
+                char *end; long id = strtol(ev->name, &end, 10);
+                if (*end || id <= 0 || id > 99999) continue;
+                if (ev->mask & IN_CREATE) {
+                    u_msleep(500);                   /* its contents are created right after the directory */
+                    watch_user(in, w, &nw, (int)id);
+                    log_msg("apps monitor: user %ld appeared", id);
+                    if (exclude_on()) { pthread_mutex_lock(&g_ex); reconcile(NULL); pthread_mutex_unlock(&g_ex); }
+                }
+                continue;
+            }
+            int user = -1;
+            for (int i = 0; i < nw; i++) if (w[i].wd == ev->wd) { user = w[i].user; break; }
+            if (user < 0 || !valid_pkg(ev->name)) continue;
             /* always: the app's own uid decides who may reach the proxy, exclusion or not */
-            if (!strcmp(ev->name, SELF_PKG)) proxy_allow_self((ev->mask & IN_DELETE) != 0);
+            if (user == 0 && !strcmp(ev->name, SELF_PKG)) proxy_allow_self((ev->mask & IN_DELETE) != 0);
             pthread_mutex_lock(&g_ex);
             if (ev->mask & IN_CREATE) {
                 /* the exclusion rules only exist while Exclude apps is on (read_list always adds SELF_PKG) */
-                if (exclude_on() && list_has(ev->name) && app_add(ev->name, 15, NULL) < 0)
-                    log_msg("apps monitor: could not read uid of %s", ev->name);
-            } else if (ev->mask & IN_DELETE) app_remove(ev->name, NULL);
+                if (exclude_on() && list_has(ev->name) && inst_add(ev->name, user, 15, NULL) < 0)
+                    log_msg("apps monitor: could not read uid of %s (user %d)", ev->name, user);
+            } else if (ev->mask & IN_DELETE) inst_remove(ev->name, user, NULL);
             pthread_mutex_unlock(&g_ex);
         }
     }
