@@ -446,7 +446,7 @@ static void sb_printf(struct sbuf *s, const char *fmt, ...)
     va_end(ap);
 }
 
-struct show_ctx { unsigned idx; struct sbuf *s; int have_link; };
+struct show_ctx { unsigned idx; struct sbuf *s; int have_link; bool stable; };
 
 static void mac_str(char *o, size_t n, const uint8_t *m, int len)
 {
@@ -517,9 +517,12 @@ static int show_addr_cb(struct nlmsghdr *h, void *arg)
         if (fl & 0x200) sb_printf(s, " noprefixroute");
         if (fl & 0x01) sb_printf(s, " temporary");
         if (fl & 0x08) sb_printf(s, " tentative");
-        if (fl & 0x20) sb_printf(s, " deprecated");
+        if ((fl & 0x20) && !C->stable) sb_printf(s, " deprecated");
     }
     sb_printf(s, " \n");
+    /* valid_lft / preferred_lft are live countdown timers (DHCP lease, SLAAC lifetime): they change every second on
+     * Wi-Fi, so they must stay out of a change-detection fingerprint (stable mode). */
+    if (C->stable) return 0;
     struct ifa_cacheinfo *ci = tb[IFA_CACHEINFO] ? RTA_DATA(tb[IFA_CACHEINFO]) : NULL;
     char vl[32] = "forever", pl[32] = "forever";
     if (ci && ci->ifa_valid != 0xFFFFFFFFu) snprintf(vl, sizeof vl, "%usec", ci->ifa_valid);
@@ -528,14 +531,14 @@ static int show_addr_cb(struct nlmsghdr *h, void *arg)
     return 0;
 }
 
-char *nl_addr_show(const char *dev)
+static char *addr_show(const char *dev, bool stable)
 {
     unsigned idx = dev ? if_nametoindex(dev) : 0;
     if (!idx) return NULL;
     struct sbuf s = { malloc(1024), 0, 1024 };
     if (!s.p) return NULL;
     s.p[0] = 0;
-    struct show_ctx C = { idx, &s, 0 };
+    struct show_ctx C = { idx, &s, 0, stable };
     struct { struct nlmsghdr n; struct ifinfomsg i; } lq;
     memset(&lq, 0, sizeof lq);
     lq.n.nlmsg_len = NLMSG_LENGTH(sizeof lq.i); lq.n.nlmsg_type = RTM_GETLINK;
@@ -547,6 +550,11 @@ char *nl_addr_show(const char *dev)
     nl_dump(&aq.n, show_addr_cb, &C);
     return s.p;
 }
+
+char *nl_addr_show(const char *dev) { return addr_show(dev, false); }
+
+/* Same layout minus time-varying fields (valid_lft/preferred_lft, "deprecated"): safe to hash for change detection. */
+char *nl_addr_show_stable(const char *dev) { return addr_show(dev, true); }
 
 struct ex_q { uint32_t pref, mark; bool has_mark, found; int table, found_table; };
 

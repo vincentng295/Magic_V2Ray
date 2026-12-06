@@ -282,7 +282,7 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
     } else ula_apply(cur_act);
 }
 
-/* Fingerprint of the network we are on: interface name + its addresses. A new Wi-Fi on the same interface keeps the
+/* Fingerprint of the network we are on: interface name + its addresses (lifetime timers excluded). A new Wi-Fi on the same interface keeps the
  * name but changes the address, which is what tells us the DNS servers / local addresses pinned in the config are
  * stale. Seeded by the first call (monitor start), so only a later change asks for a refresh. */
 static unsigned long g_net_sig;
@@ -292,7 +292,7 @@ static unsigned long net_sig(const char *act)
 {
     unsigned long h = 5381;
     for (const char *p = act; *p; p++) h = h * 33 + (unsigned char)*p;
-    char *t = act[0] ? nl_addr_show(act) : NULL;
+    char *t = act[0] ? nl_addr_show_stable(act) : NULL;   /* no valid_lft/preferred_lft: they tick every second */
     if (t) { for (const char *p = t; *p; p++) h = h * 33 + (unsigned char)*p; free(t); }
     return h;
 }
