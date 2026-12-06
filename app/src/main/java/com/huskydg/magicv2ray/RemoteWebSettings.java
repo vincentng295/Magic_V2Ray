@@ -88,7 +88,7 @@ final class RemoteWebSettings {
             String bind = m.get("bind") instanceof String ? ((String) m.get("bind")).trim() : cfg.bind;
             int port = m.get("port") instanceof Number ? ((Number) m.get("port")).intValue() : cfg.port;
 
-            if (!RemoteConfig.validBind(bind)) return err("listen address: IPv4 such as 0.0.0.0");
+            if (!RemoteConfig.validBind(bind)) return err("listen address: IPv4 / IPv6 addresses separated by commas, e.g. 0.0.0.0,::");
             if (port < 1 || port > 65535) return err("port: 1-65535");
             if (!root(c) && port < 1024) return err("port: below 1024 needs root mode, use 1024-65535");
             String e = RemoteConfig.checkUser(user);

@@ -17,7 +17,7 @@ import javax.crypto.spec.PBEKeySpec;
 
 /**
  * Settings of the remote WebUI ("Expose WebUI"), kept in {@code <datadir>/webui_remote.json}:
- * <pre>{"enabled":true,"bind":"0.0.0.0","port":8080,"user":"admin","salt":"..","hash":"..","iter":150000}</pre>
+ * <pre>{"enabled":true,"bind":"0.0.0.0,::","port":8080,"user":"admin","salt":"..","hash":"..","iter":150000}</pre>
  * The password is never stored, only a PBKDF2-HMAC-SHA256 hash. A configuration without a user name and
  * a password hash is never {@link #isUsable usable}: the server refuses to start, so the WebUI cannot be
  * exposed without credentials. No Android dependency (runs in the root daemon as well).
@@ -29,11 +29,14 @@ final class RemoteConfig {
     static final int MAX_PASSWORD = 128;
     static final int DEFAULT_PORT = 8080;
     private static final Pattern USER_RE = Pattern.compile("^[A-Za-z0-9._-]{3,32}$");
-    private static final Pattern BIND_RE = Pattern.compile("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$");
+    private static final Pattern BIND4_RE = Pattern.compile("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$");
+    /** An IPv6 literal such as "::" or "fe80::1" (checked again by {@link #isIpv6Literal}). */
+    private static final Pattern BIND6_RE = Pattern.compile("^[0-9A-Fa-f:]{2,39}$");
+    static final String DEFAULT_BIND = "0.0.0.0,::";
     private static final SecureRandom RNG = new SecureRandom();
 
     boolean enabled;
-    String bind = "0.0.0.0";
+    String bind = DEFAULT_BIND;
     int port = DEFAULT_PORT;
     String user = "";
     String salt = "";
@@ -49,10 +52,42 @@ final class RemoteConfig {
         return enabled && hasCredentials() && validBind(bind) && port >= 1 && port <= 65535;
     }
 
+    /** A comma separated list of listen addresses: IPv4 ("0.0.0.0") and / or IPv6 ("::") literals, at most 4. */
     static boolean validBind(String b) {
-        if (b == null || !BIND_RE.matcher(b).matches()) return false;
-        for (String o : b.split("\\.")) if (Integer.parseInt(o) > 255) return false;
+        String[] l = bindList(b);
+        if (l.length == 0 || l.length > 4) return false;
+        for (String a : l) if (!validAddress(a)) return false;
         return true;
+    }
+
+    /** The trimmed, non-empty entries of {@code b}. */
+    static String[] bindList(String b) {
+        if (b == null) return new String[0];
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String a : b.split(",")) {
+            a = a.trim();
+            if (!a.isEmpty()) out.add(a);
+        }
+        return out.toArray(new String[0]);
+    }
+
+    static boolean validAddress(String a) {
+        if (a == null) return false;
+        if (BIND4_RE.matcher(a).matches()) {
+            for (String o : a.split("\\.")) if (Integer.parseInt(o) > 255) return false;
+            return true;
+        }
+        return isIpv6Literal(a);
+    }
+
+    static boolean isIpv6Literal(String a) {
+        if (a == null || a.indexOf(':') < 0 || !BIND6_RE.matcher(a).matches()) return false;
+        try {
+            // only hex digits and colons get here, so this never does a DNS lookup
+            return java.net.InetAddress.getByName(a) instanceof java.net.Inet6Address;
+        } catch (java.net.UnknownHostException e) {
+            return false;
+        }
     }
 
     static String checkUser(String u) {

@@ -93,7 +93,7 @@ final class RemoteWebServer {
     private final RemoteApi api;
     private final ApkAssets assets;
     private final Log log;
-    private ServerSocket server;
+    private final java.util.List<ServerSocket> servers = new java.util.ArrayList<>();
     private ThreadPoolExecutor pool;
     private volatile boolean closed;
     private final Map<String, Integer> perIp = new HashMap<>();
@@ -107,39 +107,62 @@ final class RemoteWebServer {
         this.api = new RemoteApi(engine, auth, cfg, cfgFile);
     }
 
-    /** Binds and starts accepting. Throws when the configuration is not usable (no credentials!) or the port is taken. */
+    /**
+     * Binds and starts accepting on every address of {@code cfg.bind} (e.g. "0.0.0.0,::"). Throws when the
+     * configuration is not usable (no credentials!) or no address could be bound.
+     *
+     * IPv6 is bound first: a "::" socket is normally dual-stack and then already takes IPv4, so the IPv4 bind that
+     * follows can fail with "address in use" - that is fine when something is listening already. Where "::" is
+     * IPv6-only (or IPv6 is off) the other bind covers IPv4. Only when nothing at all could be bound is it an error.
+     */
     void start() throws IOException {
         if (!cfg.isUsable()) throw new IOException("remote WebUI is off or has no user name / password");
-        server = new ServerSocket();
-        server.setReuseAddress(true);
-        server.bind(new InetSocketAddress(InetAddress.getByName(cfg.bind), cfg.port), 50);
+        String[] list = RemoteConfig.bindList(cfg.bind);
+        java.util.Arrays.sort(list, (a, b) -> Boolean.compare(!RemoteConfig.isIpv6Literal(a), !RemoteConfig.isIpv6Literal(b)));
+        IOException first = null;
+        StringBuilder bound = new StringBuilder();
+        for (String a : list) {
+            ServerSocket ss = null;
+            try {
+                ss = new ServerSocket();
+                ss.setReuseAddress(true);
+                ss.bind(new InetSocketAddress(InetAddress.getByName(a), cfg.port), 50);
+                servers.add(ss);
+                if (bound.length() > 0) bound.append(", ");
+                bound.append(a.indexOf(':') >= 0 ? "[" + a + "]" : a).append(':').append(cfg.port);
+            } catch (IOException e) {
+                closeQuietly(ss);
+                if (first == null) first = e;
+                log.log("not listening on " + a + ":" + cfg.port + " (" + e.getMessage() + ")" + (servers.isEmpty() ? "" : " - already covered by the socket bound before"));
+            }
+        }
+        if (servers.isEmpty()) throw first != null ? first : new IOException("no listen address");
         pool = new ThreadPoolExecutor(4, MAX_CONN, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), r -> {
             Thread t = new Thread(r, "mv-web");
             t.setDaemon(true);
             return t;
         });
-        Thread t = new Thread(this::acceptLoop, "mv-web-accept");
-        t.setDaemon(true);
-        t.start();
-        log.log("remote WebUI listening on " + cfg.bind + ":" + cfg.port);
+        for (final ServerSocket ss : servers) {
+            Thread t = new Thread(() -> acceptLoop(ss), "mv-web-accept");
+            t.setDaemon(true);
+            t.start();
+        }
+        log.log("remote WebUI listening on " + bound);
     }
 
     int port() {
-        return server != null ? server.getLocalPort() : -1;
+        return servers.isEmpty() ? -1 : servers.get(0).getLocalPort();
     }
 
     void stop() {
         closed = true;
-        try {
-            if (server != null) server.close();
-        } catch (IOException ignored) {
-        }
+        for (ServerSocket ss : servers) closeQuietly(ss);
         if (pool != null) pool.shutdownNow();
         auth.clear();
         if (assets != null) assets.close();
     }
 
-    private void acceptLoop() {
+    private void acceptLoop(final ServerSocket server) {
         while (!closed) {
             final Socket s;
             try {
@@ -186,6 +209,13 @@ final class RemoteWebServer {
     private static void closeQuietly(Socket s) {
         try {
             s.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static void closeQuietly(ServerSocket s) {
+        try {
+            if (s != null) s.close();
         } catch (IOException ignored) {
         }
     }

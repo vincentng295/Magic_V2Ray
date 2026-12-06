@@ -253,7 +253,9 @@ static void forward_rules(ipt_tx *t, bool add)
  *   HOTSPOT_PREROUTING tcp dport <port> RETURN        (requests are delivered locally, not routed into the tun) */
 static ipt_tx *begin(int fam, const char *table);
 static void commit(ipt_tx *t, const char *what);
-static int g_web_port;                       /* port the rules in the chains are for, 0 = none */
+static int g_web_port;                       /* port the IPv4 rules in the chains are for, 0 = none */
+static int g_web_port6;                      /* same for the IPv6 chains (only built when IPv6 is enabled) */
+static bool g_v6_rules;                      /* the IPv6 mangle chains exist */
 
 static void web_rules(ipt_tx *t, int port, bool add)
 {
@@ -272,13 +274,23 @@ static void web_rules(ipt_tx *t, int port, bool add)
 void webui_rules_sync(void)
 {
     int port = webui_port();
-    if (port == g_web_port) return;
-    ipt_tx *t = begin(AF_INET, "mangle");
-    if (!t) return;
-    if (g_web_port) web_rules(t, g_web_port, false);
-    if (port) web_rules(t, port, true);
-    commit(t, "webui bypass");
-    g_web_port = port;
+    ipt_tx *t;
+    if (port != g_web_port) {
+        t = begin(AF_INET, "mangle");
+        if (!t) return;
+        if (g_web_port) web_rules(t, g_web_port, false);
+        if (port) web_rules(t, port, true);
+        commit(t, "webui bypass");
+        g_web_port = port;
+    }
+    if (g_v6_rules && port != g_web_port6) {          /* the WebUI listens on :: too: same two rules in ip6tables */
+        if ((t = begin(AF_INET6, "mangle"))) {
+            if (g_web_port6) web_rules(t, g_web_port6, false);
+            if (port) web_rules(t, port, true);
+            commit(t, "webui bypass v6");
+            g_web_port6 = port;
+        }
+    }
 }
 
 /* ---------------------------------------------------------- XRAY_MARK build */
@@ -436,6 +448,9 @@ int apply_routing_rules(void)
             for (int i = 0; i < c.n6; i++) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .dst = c.skip6[i], .target = MVT_RETURN)));
             if (c.tether) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
             NOP(ipt_insert(t, "PREROUTING", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_PREROUTING")));
+            g_v6_rules = true;
+            g_web_port6 = webui_port();
+            if (g_web_port6) web_rules(t, g_web_port6, true);   /* the WebUI also listens on :: */
             NOP(ipt_new_chain(t, "HOTSPOT_FORWARD"));
             NOP(ipt_append(t, "HOTSPOT_FORWARD", &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = 1330)));
             NOP(ipt_insert(t, "FORWARD", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_FORWARD")));
@@ -491,7 +506,7 @@ static void root_direct_rules(int fam, bool on)
      * out of the upstream interface: its replies to hotspot clients would leave through mobile data / Wi-Fi instead of
      * the hotspot and the panel hangs. So the WebUI reply bypass (sport <port> RETURN) must stay in front of the window
      * rules, and is re-asserted when the window closes (idempotent: web_rules() only inserts what is missing). */
-    int wport = (fam == AF_INET) ? g_web_port : 0;
+    int wport = (fam == AF_INET) ? g_web_port : g_web_port6;
     if (on) {
         if (ipt_check(t, "XRAY_MARK", &mk) != 0) {
             NOP(ipt_insert(t, "XRAY_MARK", 1, &rt));
@@ -527,7 +542,7 @@ void hold_traffic(void)
         NOP(ipt_new_chain(t, "XRAY_HOLD")); NOP(ipt_flush_chain(t, "XRAY_HOLD"));
         NOP(ipt_append(t, "XRAY_HOLD", &SPEC(.out_if = "lo", .target = MVT_RETURN)));
         /* the remote WebUI answers the very request that triggered this restart: let its replies out */
-        if (!i && webui_port()) NOP(ipt_append(t, "XRAY_HOLD", &SPEC(.proto = IPPROTO_TCP, .sport_lo = webui_port(), .target = MVT_RETURN)));
+        if (webui_port()) NOP(ipt_append(t, "XRAY_HOLD", &SPEC(.proto = IPPROTO_TCP, .sport_lo = webui_port(), .target = MVT_RETURN)));
         NOP(ipt_append(t, "XRAY_HOLD", &SPEC(.mark_match = true, .mark_val = FWMARK, .target = MVT_RETURN)));
         NOP(ipt_append(t, "XRAY_HOLD", &SPEC(.target = MVT_REJECT)));
         ipt_spec j = SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_HOLD");
@@ -602,6 +617,8 @@ void clear_routing_rules(void)
         drop_chain(t, "OUTPUT", "XRAY_MARK");
         drop_chain(t, "PREROUTING", "HOTSPOT_PREROUTING");
         drop_chain(t, "FORWARD", "HOTSPOT_FORWARD");
+        g_web_port6 = 0;
+        g_v6_rules = false;
         commit(t, "v6 mangle clear");
     }
     rule_del(AF_INET6, 1010, true); rule_del(AF_INET6, 5025, true); rule_del(AF_INET6, 5030, true);

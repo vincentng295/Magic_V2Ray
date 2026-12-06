@@ -8,7 +8,7 @@
     'use strict';
     var k = window.ksu, $ = function (id) { return document.getElementById(id); };
     if (!k || typeof k.remoteWebGet !== 'function') return;
-    var state = { hasPassword: false, user: '', bind: '0.0.0.0', port: 8080, enabled: false };
+    var state = { hasPassword: false, user: '', bind: '0.0.0.0,::', port: 8080, enabled: false };
     var pendingEnable = false;
 
     function tr(key, fb) { try { var v = window.t && window.t(key); return v && v !== key ? v : fb; } catch (e) { return fb; } }
@@ -18,7 +18,7 @@
         if (arg === null) k[fn](id); else k[fn](arg, id);
     }
     function paint(r) {
-        state = { hasPassword: !!r.hasPassword, user: r.user || '', bind: r.bind || '0.0.0.0', port: r.port || r.defaultPort || 8080, enabled: !!r.enabled };
+        state = { hasPassword: !!r.hasPassword, user: r.user || '', bind: r.bind || '0.0.0.0,::', port: r.port || r.defaultPort || 8080, enabled: !!r.enabled };
         $('rw-enabled').checked = state.enabled;
         $('rw-summary').textContent = state.bind + ':' + state.port + (state.user ? ' - ' + state.user : '');
         $('rw-status').textContent = state.enabled

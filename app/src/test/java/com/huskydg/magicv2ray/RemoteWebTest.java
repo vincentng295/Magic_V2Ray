@@ -83,6 +83,31 @@ public class RemoteWebTest {
         check("weak password rejected", new RemoteConfig().setCredentials("admin", "short") != null);
         check("bad user rejected", new RemoteConfig().setCredentials("a;b", "longenough1") != null);
 
+        // listen addresses: IPv4 and IPv6 literals, comma separated
+        check("bind: default is v4 + v6", RemoteConfig.validBind(RemoteConfig.DEFAULT_BIND) && new RemoteConfig().bind.equals("0.0.0.0,::"));
+        check("bind: single v4 still valid", RemoteConfig.validBind("127.0.0.1"));
+        check("bind: v6 literals", RemoteConfig.validBind("::") && RemoteConfig.validBind("::1") && RemoteConfig.validBind("0.0.0.0, fe80::1"));
+        check("bind: junk refused", !RemoteConfig.validBind("") && !RemoteConfig.validBind("localhost") && !RemoteConfig.validBind("256.1.1.1")
+                && !RemoteConfig.validBind("0.0.0.0;id") && !RemoteConfig.validBind(":::::") && !RemoteConfig.validBind("a,b"));
+        {
+            RemoteConfig dual = new RemoteConfig();
+            dual.enabled = true; dual.bind = "0.0.0.0,::"; dual.port = 18933;
+            dual.setCredentials("admin", "S3cret-pass!");
+            RemoteWebServer ds = new RemoteWebServer(dual, new Stub(dd, md), cfgFile, new RemoteWebServer.ApkAssets(apk), System.out::println);
+            ds.start();
+            String keep = base;
+            base = "http://127.0.0.1:18933";
+            check("dual bind: reachable over IPv4", req("GET", "/login.html", null, null, null, null).statusCode() == 200);
+            boolean v6 = false;
+            try (java.net.Socket probe = new java.net.Socket()) { probe.bind(new java.net.InetSocketAddress(java.net.InetAddress.getByName("::1"), 0)); v6 = true; } catch (Exception e) { /* no IPv6 loopback here */ }
+            if (v6) {
+                base = "http://[::1]:18933";
+                check("dual bind: reachable over IPv6", req("GET", "/login.html", null, null, null, null).statusCode() == 200);
+            } else System.out.println("SKIP dual bind over IPv6 (no ::1 on this host)");
+            base = keep;
+            ds.stop();
+        }
+
         RemoteConfig cfg = new RemoteConfig();
         cfg.enabled = true; cfg.bind = "127.0.0.1"; cfg.port = 18932;
         check("set credentials", cfg.setCredentials("admin", "S3cret-pass!") == null);
