@@ -73,6 +73,22 @@ static bool webui_wanted(void)
            && non_empty_string(buf, "salt");
 }
 
+/* TCP port of the switched-on WebUI, 0 when it is off (also used by routing.c for the firewall bypass). */
+int webui_port(void)
+{
+    if (!webui_wanted()) return 0;
+    char buf[16385];
+    int fd = open(WEBUI_CONFIG, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return 0;
+    buf[n] = 0;
+    const char *v = json_value(buf, "port");
+    int p = v ? atoi(v) : 0;
+    return p >= 1 && p <= 65535 ? p : 0;
+}
+
 static pid_t spawn_webui(void)
 {
     char apk[512];
@@ -121,6 +137,7 @@ static void kill_child(void)
 static void webui_loop(int stop_fd)
 {
     int64_t next_spawn = 0, backoff = 5000, started = 0;
+    int synced_port = -1;                    /* port the firewall bypass was last asked for */
     for (;;) {
         if (worker_wait(stop_fd, WEBUI_POLL_MS)) break;
         int64_t now = u_mono_ms();
@@ -135,6 +152,11 @@ static void webui_loop(int stop_fd)
             }
         }
         bool want = webui_wanted();
+        int port = want ? webui_port() : 0;
+        if (port != synced_port) {               /* switched on / off or port changed: move the firewall bypass (no-op without xray) */
+            synced_port = port;
+            control_submit("webui_rules");
+        }
         if (!want && g_child > 0) { log_msg("webui: switched off, stopping"); kill_child(); }
         if (want && g_child <= 0 && now >= next_spawn) {
             g_child = spawn_webui();

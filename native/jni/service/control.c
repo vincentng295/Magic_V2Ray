@@ -153,6 +153,7 @@ static void do_job(const char *c, out_t *o)
         if (r < 0) { o->rc = 1; ERR(o, "restart failed, see service.log"); } else OUT(o, "restarted");
         return;
     }
+    if (!strcmp(c, "webui_rules")) { LOCKED(if (proc_running("xray")) webui_rules_sync()); return; }
     if (!strcmp(c, "dns_refresh")) { dns_refresh_run(); return; }
     if (!strcmp(c, "start_monitor")) { iface_monitor_start(); return; }
     if (!strcmp(c, "stop_monitor")) { iface_monitor_stop(); return; }

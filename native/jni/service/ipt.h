@@ -20,6 +20,7 @@ typedef struct ipt_spec {
     const char *src, *dst;               /* "addr[/len]" */
     bool src_inv, dst_inv;
     int dport_lo, dport_hi;              /* -1 = no port match (tcp/udp only) */
+    int sport_lo, sport_hi;              /* -1 = no source port match (tcp/udp only) */
     int tcp_flags_mask, tcp_flags_cmp;   /* -1 = none ("--tcp-flags MASK CMP") */
     bool mark_match, mark_inv; uint32_t mark_val, mark_mask;   /* -m mark */
     bool owner, owner_inv; uint32_t uid_lo, uid_hi;            /* -m owner --uid-owner lo[-hi] */
@@ -33,7 +34,7 @@ typedef struct ipt_spec {
     const char *dnat_to;                 /* MVT_DNAT, IPv4 address */
 } ipt_spec;
 
-#define IPT_SPEC(...) ((ipt_spec){ .dport_lo = -1, .dport_hi = -1, .tcp_flags_mask = -1, \
+#define IPT_SPEC(...) ((ipt_spec){ .dport_lo = -1, .dport_hi = -1, .sport_lo = -1, .sport_hi = -1, .tcp_flags_mask = -1, \
                                    .tcp_flags_cmp = -1, __VA_ARGS__ })
 
 typedef struct ipt_tx ipt_tx;

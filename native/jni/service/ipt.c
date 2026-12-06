@@ -619,19 +619,22 @@ static int build_rule(ipt_tx *t, const ipt_spec *s, xrule *out)
     if (!bgrow(&b, f->hdr)) return -ENOMEM;
     if ((rc = fill_ip(f, b.p, s)) < 0) goto fail;
 
-    if (s->dport_lo >= 0 || s->tcp_flags_mask >= 0) {
+    if (s->dport_lo >= 0 || s->sport_lo >= 0 || s->tcp_flags_mask >= 0) {
         if (s->proto == IPPROTO_TCP) {
             struct xt_tcp d; memset(&d, 0, sizeof d);
-            d.spts[0] = 0; d.spts[1] = 0xffff;
+            d.spts[0] = s->sport_lo >= 0 ? s->sport_lo : 0;
+            d.spts[1] = s->sport_lo >= 0 ? (s->sport_hi >= 0 ? s->sport_hi : s->sport_lo) : 0xffff;
             d.dpts[0] = s->dport_lo >= 0 ? s->dport_lo : 0;
             d.dpts[1] = s->dport_lo >= 0 ? (s->dport_hi >= 0 ? s->dport_hi : s->dport_lo) : 0xffff;
             if (s->tcp_flags_mask >= 0) { d.flg_mask = s->tcp_flags_mask; d.flg_cmp = s->tcp_flags_cmp; }
             else d.flg_mask = 0, d.flg_cmp = 0;
             if ((rc = add_match(&b, "tcp", 0, &d, sizeof d)) < 0) goto fail;
-        } else if (s->proto == IPPROTO_UDP && s->dport_lo >= 0 && s->tcp_flags_mask < 0) {
+        } else if (s->proto == IPPROTO_UDP && (s->dport_lo >= 0 || s->sport_lo >= 0) && s->tcp_flags_mask < 0) {
             struct xt_udp d; memset(&d, 0, sizeof d);
-            d.spts[0] = 0; d.spts[1] = 0xffff;
-            d.dpts[0] = s->dport_lo; d.dpts[1] = s->dport_hi >= 0 ? s->dport_hi : s->dport_lo;
+            d.spts[0] = s->sport_lo >= 0 ? s->sport_lo : 0;
+            d.spts[1] = s->sport_lo >= 0 ? (s->sport_hi >= 0 ? s->sport_hi : s->sport_lo) : 0xffff;
+            d.dpts[0] = s->dport_lo >= 0 ? s->dport_lo : 0;
+            d.dpts[1] = s->dport_lo >= 0 ? (s->dport_hi >= 0 ? s->dport_hi : s->dport_lo) : 0xffff;
             if ((rc = add_match(&b, "udp", 0, &d, sizeof d)) < 0) goto fail;
         } else { rc = -EINVAL; goto fail; }
     }

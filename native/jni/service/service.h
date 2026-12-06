@@ -41,6 +41,8 @@ long self_app_uid(int tries);          /* uid of the Magic V2Ray app, -1 if unkn
 
 /* routing.c */
 int  apply_routing_rules(void);
+void webui_rules_sync(void);          /* routing.c: move the WebUI bypass rules to the port in webui_remote.json */
+int  webui_port(void);                /* webui.c: TCP port of the switched-on remote WebUI, 0 = off */
 void clear_routing_rules(void);
 int  configure_tun_iface(void);
 void install_tun_blackhole(void);

@@ -244,6 +244,43 @@ static void forward_rules(ipt_tx *t, bool add)
     else { NOP(ipt_delete(t, "FORWARD", &in)); NOP(ipt_delete(t, "FORWARD", &out)); }
 }
 
+/* ------------------------------------------------- remote WebUI (webui.c) bypass
+ * The remote WebUI daemon runs as uid 0 and listens on a TCP port. Without these rules its replies are marked into
+ * the tun by XRAY_MARK (uid 0 is proxied like any app) and the requests of LAN clients are marked by
+ * HOTSPOT_PREROUTING, so the panel hangs as soon as the engine runs. Two rules per port, kept apart from the
+ * rest of the chains so a changed port can be swapped without rebuilding everything:
+ *   XRAY_MARK          tcp sport <port> RETURN        (replies leave directly)
+ *   HOTSPOT_PREROUTING tcp dport <port> RETURN        (requests are delivered locally, not routed into the tun) */
+static ipt_tx *begin(int fam, const char *table);
+static void commit(ipt_tx *t, const char *what);
+static int g_web_port;                       /* port the rules in the chains are for, 0 = none */
+
+static void web_rules(ipt_tx *t, int port, bool add)
+{
+    ipt_spec rep = SPEC(.proto = IPPROTO_TCP, .sport_lo = port, .target = MVT_RETURN);
+    ipt_spec req = SPEC(.proto = IPPROTO_TCP, .dport_lo = port, .target = MVT_RETURN);
+    if (add) {
+        if (ipt_check(t, "XRAY_MARK", &rep) != 0) NOP(ipt_insert(t, "XRAY_MARK", 1, &rep));
+        if (ipt_check(t, "HOTSPOT_PREROUTING", &req) != 0) NOP(ipt_insert(t, "HOTSPOT_PREROUTING", 1, &req));
+    } else {
+        while (ipt_delete(t, "XRAY_MARK", &rep) == 0) {}
+        while (ipt_delete(t, "HOTSPOT_PREROUTING", &req) == 0) {}
+    }
+}
+
+/* Called under g_lock while the rules exist: moves the bypass to the port the WebUI listens on now. */
+void webui_rules_sync(void)
+{
+    int port = webui_port();
+    if (port == g_web_port) return;
+    ipt_tx *t = begin(AF_INET, "mangle");
+    if (!t) return;
+    if (g_web_port) web_rules(t, g_web_port, false);
+    if (port) web_rules(t, port, true);
+    commit(t, "webui bypass");
+    g_web_port = port;
+}
+
 /* ---------------------------------------------------------- XRAY_MARK build */
 
 static void mark_uid(ipt_tx *t, const char *oif)
@@ -354,6 +391,8 @@ int apply_routing_rules(void)
                 NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .proto = hp[i], .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
         }
         NOP(ipt_insert(t, "PREROUTING", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_PREROUTING")));
+        g_web_port = webui_port();
+        if (g_web_port) web_rules(t, g_web_port, true);        /* remote WebUI stays reachable while the engine runs */
         /* clamp TCP MSS to avoid fragmentation over the tun */
         NOP(ipt_insert(t, "FORWARD", 1, &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = 1350)));
         commit(t, "v4 mangle");
@@ -476,6 +515,8 @@ void hold_traffic(void)
         if (!t) continue;
         NOP(ipt_new_chain(t, "XRAY_HOLD")); NOP(ipt_flush_chain(t, "XRAY_HOLD"));
         NOP(ipt_append(t, "XRAY_HOLD", &SPEC(.out_if = "lo", .target = MVT_RETURN)));
+        /* the remote WebUI answers the very request that triggered this restart: let its replies out */
+        if (!i && webui_port()) NOP(ipt_append(t, "XRAY_HOLD", &SPEC(.proto = IPPROTO_TCP, .sport_lo = webui_port(), .target = MVT_RETURN)));
         NOP(ipt_append(t, "XRAY_HOLD", &SPEC(.mark_match = true, .mark_val = FWMARK, .target = MVT_RETURN)));
         NOP(ipt_append(t, "XRAY_HOLD", &SPEC(.target = MVT_REJECT)));
         ipt_spec j = SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_HOLD");
@@ -519,6 +560,7 @@ void clear_routing_rules(void)
     if ((t = ipt_tx_begin(AF_INET, "mangle"))) {
         drop_chain(t, "OUTPUT", "XRAY_MARK");
         drop_chain(t, "PREROUTING", "HOTSPOT_PREROUTING");
+        g_web_port = 0;
         NOP(ipt_delete(t, "FORWARD", &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = 1350)));
         commit(t, "v4 mangle clear");
     }
