@@ -1,3 +1,7 @@
+# Magic V2Ray v6.0.1 Release Notes
+
+Hot fixes for Infinite Xray restart loop on network changes in root mode: Exclude changing address lifetime timers and deprecated status from network fingerprints to prevent spurious refreshes.
+
 # Magic V2Ray v6.0 Release Notes
 
 ## Security
