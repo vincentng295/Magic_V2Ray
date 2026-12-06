@@ -801,6 +801,27 @@ final class KsuBridge {
         MAIN.post(() -> web.evaluateJavascript(js, null));
     }
 
+    // ------------------------------------------------------------ remote WebUI ("Expose WebUI")
+
+    /** Settings of the remote WebUI as JSON (never the password hash); see {@link RemoteWebSettings#get}. Blocking (root shell). */
+    @JavascriptInterface
+    public void remoteWebGet(final String callback) {
+        if (callback == null || !CB_RE.matcher(callback).matches()) return;
+        POOL.execute(() -> deliverJson(callback, RemoteWebSettings.get(ctx.getApplicationContext())));
+    }
+
+    /** Applies {enabled, bind, port, user, password}; answers {"ok":true} or {"ok":false,"error":".."}. */
+    @JavascriptInterface
+    public void remoteWebApply(final String json, final String callback) {
+        if (callback == null || !CB_RE.matcher(callback).matches()) return;
+        POOL.execute(() -> deliverJson(callback, RemoteWebSettings.apply(ctx.getApplicationContext(), json)));
+    }
+
+    private void deliverJson(String callback, String json) {
+        final String js = "window['" + callback + "']&&window['" + callback + "'](" + JSONObject.quote(json) + ")";
+        MAIN.post(() -> web.evaluateJavascript(js, null));
+    }
+
     // ------------------------------------------------------------ app appearance
 
     /** The WebUI's appearance settings as JSON ("" until first saved). */

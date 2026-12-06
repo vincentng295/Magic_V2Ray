@@ -137,6 +137,16 @@
                 android:value="external_api_background" />
         </service>
 
+        <!-- Non-root mode: serves the remote WebUI (App settings -> Expose WebUI) on the configured port. -->
+        <service
+            android:name=".RemoteWebService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="remote_webui" />
+        </service>
+
         <!-- Daily background update check (App settings -> Auto update check). -->
         <!-- adb pairing from a notification (code typed in the notification, see AdbPairingService). -->
         <service

@@ -49,7 +49,7 @@ static bool copy_apk(const char *src, const char *dst)
 
 /* <moddir>/app.apk (put there by the installer); when it is missing (module from an older build) copy the
  * installed APK once, found with `pm path`. The daemon never runs the app's /data/app path directly. */
-static bool find_apk(char *out, size_t cap)
+bool find_apk(char *out, size_t cap)
 {
     snprintf(g_apk_copy, sizeof g_apk_copy, "%s/app.apk", g_moddir);
     if (apk_ok(g_apk_copy)) { snprintf(out, cap, "%s", g_apk_copy); return true; }

@@ -748,6 +748,35 @@
                     </div>
                 </div>
 
+                <!-- Only shown inside the APK (window.ksu.remoteWebApply); see remotewebui.js -->
+                <div class="settings-group-box" id="remote-web-box" style="display:none;">
+                    <h4 data-i18n="grp_remote_web">Expose WebUI</h4>
+                    <div class="setting-item-row toggle-row">
+                        <label for="rw-enabled"><span data-i18n="lbl_remote_enable">Expose WebUI over the network</span><small data-i18n="desc_remote_enable">Serves this control board over HTTP so a browser on another device can open it. A user name and a password are required. Traffic is not encrypted: use it on a trusted network or behind a VPN / tunnel.</small><small id="rw-status"></small></label>
+                        <input type="checkbox" id="rw-enabled">
+                    </div>
+                    <div class="setting-item-row">
+                        <label for="rw-bind"><span data-i18n="lbl_remote_bind">Listen address</span></label>
+                        <input type="text" id="rw-bind" value="0.0.0.0" maxlength="15" inputmode="decimal" autocomplete="off">
+                    </div>
+                    <div class="setting-item-row">
+                        <label for="rw-port"><span data-i18n="lbl_remote_port">Port</span></label>
+                        <input type="number" id="rw-port" value="8080" min="1" max="65535">
+                    </div>
+                    <div class="setting-item-row">
+                        <label for="rw-user"><span data-i18n="lbl_remote_user">User name</span></label>
+                        <input type="text" id="rw-user" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false">
+                    </div>
+                    <div class="setting-item-row">
+                        <label for="rw-pass"><span data-i18n="lbl_remote_pass">Password</span><small data-i18n="desc_remote_pass">At least 8 characters. Leave empty to keep the current password.</small></label>
+                        <input type="password" id="rw-pass" maxlength="128" autocomplete="new-password">
+                    </div>
+                    <div class="setting-item-row">
+                        <label for="rw-save"><small id="rw-msg"></small></label>
+                        <button type="button" class="btn btn-secondary" id="rw-save" data-i18n="btn_remote_save">Save</button>
+                    </div>
+                </div>
+
                 <!-- Only shown inside the APK in VpnService mode (window.ksu.getAlwaysOnState); see appsettings.js -->
                 <div class="settings-group-box" id="vpn-always-box" style="display:none;">
                     <h4 data-i18n="grp_always_on">Always-on VPN</h4>
@@ -1086,6 +1115,7 @@
     <script src="excludeapps.js"></script>
     <script src="external.js"></script>
     <script src="appsettings.js"></script>
+    <script src="remotewebui.js"></script>
     <script src="updatecheck.js"></script>
     <script src="exportlogs.js"></script>
     <script src="settingsio.js"></script>

@@ -86,6 +86,11 @@ void xlog_save(const char *path);           /* xlog_dump(path, 0), errors ignore
 void sub_update_start(void);
 void sub_update_stop(void);
 
+/* dnsrefresh.c / webui.c - the app's APK copy for app_process helpers, and the remote WebUI supervisor (root mode) */
+bool find_apk(char *out, size_t cap);   /* <moddir>/app.apk, copied from `pm path` when missing */
+void webui_start(void);
+void webui_stop(void);
+
 /* control.c */
 int  control_run_prepare(void);        /* create + open the FIFO */
 int  control_run(void);                /* blocks: FIFO command loop */

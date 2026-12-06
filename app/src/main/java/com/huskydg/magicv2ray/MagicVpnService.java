@@ -94,6 +94,7 @@ public class MagicVpnService extends VpnService {
         super.onCreate();
         appContext = getApplicationContext();
         VpnController.svc = this;
+        RemoteWebService.ensure(this);          // Always-on VPN starts the app process without the screen
     }
 
     @Override

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Magic V2Ray - Login</title>
+    <link rel="stylesheet" href="remote-login.css">
+</head>
+<body>
+    <main class="card">
+        <h1>Magic V2Ray</h1>
+        <p class="sub" id="sub">Sign in to the control board</p>
+        <label for="user" id="l-user">User name</label>
+        <input id="user" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="32" autofocus>
+        <label for="pass" id="l-pass">Password</label>
+        <input id="pass" type="password" autocomplete="current-password" maxlength="128">
+        <button id="go" type="button">Sign in</button>
+        <p id="msg" class="msg" role="alert"></p>
+    </main>
+    <script src="remote-login.js"></script>
+</body>
+</html>

@@ -238,6 +238,7 @@ public class MainActivity extends Activity {
         ExternalSession.sweepStale(this);       // leftover of a session that did not survive a reboot / crash
         UpdateChecker.maybeAutoCheck(this);     // background, at most every 12 h; no-op when switched off
         ApkInstaller.cleanupAsync(this);        // drops a downloaded update that is already installed
+        RemoteWebService.ensure(this);          // non-root: opens the remote WebUI port when it is switched on
         current = this;
         // not on recreate() / process-death restore: the same intent must not ask again
         if (savedInstanceState == null) handleExternal(getIntent());

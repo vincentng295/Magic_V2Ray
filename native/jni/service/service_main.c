@@ -120,6 +120,7 @@ static void *boot_thread(void *arg)
 
     kill_sub_loop();                         /* a shell updater of an older version must not run beside ours */
     sub_update_start();
+    webui_start();                           /* remote WebUI, only while webui_remote.json switches it on */
     ensure_exclude_app_chain();
     traffic_ctl_apply();                     /* blocked / limited devices stay that way across restarts */
     traffic_autostart();                     /* per-device counting comes back if it was on */
@@ -184,6 +185,7 @@ void service_shutdown(void)
     bool was_enabled = u_exists(ENABLED_FLAG);       /* stop_xray() clears it; keep the user's intent */
 
     sub_update_stop();
+    webui_stop();
     iface_monitor_stop();
     latency_monitor_stop();
     apps_monitor_stop();
