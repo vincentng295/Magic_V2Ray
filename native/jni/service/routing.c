@@ -487,14 +487,25 @@ static void root_direct_rules(int fam, bool on)
     if (!t) return;
     ipt_spec mk = SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .target = MVT_MARK, .set_mark = FWMARK);
     ipt_spec rt = SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .target = MVT_RETURN);
+    /* The remote WebUI daemon is uid 0 too. The window below marks EVERY uid 0 packet with FWMARK, which routes it
+     * out of the upstream interface: its replies to hotspot clients would leave through mobile data / Wi-Fi instead of
+     * the hotspot and the panel hangs. So the WebUI reply bypass (sport <port> RETURN) must stay in front of the window
+     * rules, and is re-asserted when the window closes (idempotent: web_rules() only inserts what is missing). */
+    int wport = (fam == AF_INET) ? g_web_port : 0;
     if (on) {
         if (ipt_check(t, "XRAY_MARK", &mk) != 0) {
             NOP(ipt_insert(t, "XRAY_MARK", 1, &rt));
             NOP(ipt_insert(t, "XRAY_MARK", 1, &mk));
         }
+        if (wport) {
+            ipt_spec rep = SPEC(.proto = IPPROTO_TCP, .sport_lo = wport, .target = MVT_RETURN);
+            while (ipt_delete(t, "XRAY_MARK", &rep) == 0) {}
+            NOP(ipt_insert(t, "XRAY_MARK", 1, &rep));          /* ahead of the uid 0 mark / RETURN */
+        }
     } else {
         while (ipt_delete(t, "XRAY_MARK", &mk) == 0) {}
         while (ipt_delete(t, "XRAY_MARK", &rt) == 0) {}
+        if (wport) web_rules(t, wport, true);                  /* soft restart finished: make sure the bypass is there */
     }
     commit(t, on ? "root direct on" : "root direct off");
 }

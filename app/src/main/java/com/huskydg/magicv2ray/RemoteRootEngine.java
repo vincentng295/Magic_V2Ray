@@ -68,17 +68,25 @@ final class RemoteRootEngine implements RemoteEngine {
             pb.redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
             p = pb.start();
             final Process proc = p;
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
             final ByteArrayOutputStream err = new ByteArrayOutputStream();
-            Thread t = new Thread(() -> drain(proc.getErrorStream(), err), "mv-web-err");
-            t.setDaemon(true);
-            t.start();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            drain(p.getInputStream(), out);
+            // Both pipes are drained on their own threads, so the timeout below really applies: reading stdout in
+            // this thread blocked until EOF, and a helper that left a child holding the pipe open made the worker
+            // (and with it the panel's request) wait forever.
+            Thread to = new Thread(() -> drain(proc.getInputStream(), out), "mv-web-out");
+            Thread te = new Thread(() -> drain(proc.getErrorStream(), err), "mv-web-err");
+            to.setDaemon(true);
+            te.setDaemon(true);
+            to.start();
+            te.start();
             if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
                 p.destroyForcibly();
+                to.join(500);
+                te.join(500);
                 return new Result(124, out.toString("UTF-8"), "timed out");
             }
-            t.join(500);
+            to.join(1000);
+            te.join(500);
             return new Result(p.exitValue(), out.toString("UTF-8"), err.toString("UTF-8"));
         } catch (IOException | InterruptedException e) {
             if (p != null) p.destroyForcibly();

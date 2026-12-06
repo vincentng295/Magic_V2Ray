@@ -25,8 +25,14 @@
             return r;
         };
         if (async) {
+            // No request may hang for ever: a reply lost while the core restarts used to leave the loading overlay up
+            // until the page was reloaded. Core control verbs get longer, everything else fails fast.
+            x.timeout = /^\/api\/proxy\/(start|stop|restart|reload)$/.test(path) ? 90000 : 20000;
+            var fail = function (why) { if (cb) cb({ ok: false, error: why, _status: 0 }); };
             x.onload = function () { var r = done(); if (r && cb) cb(r); };
-            x.onerror = function () { if (cb) cb({ ok: false, error: 'network error', _status: 0 }); };
+            x.onerror = function () { fail('network error'); };
+            x.ontimeout = function () { fail('timeout'); };
+            x.onabort = function () { fail('aborted'); };
             x.send(body == null ? null : JSON.stringify(body));
             return null;
         }
@@ -95,7 +101,21 @@
                 if (!VERBS.test(verb) || args.length) return finish(cb, NOPE, '', 'not allowed');
                 var go = function (r) { finish(cb, typeof r.code === 'number' ? r.code : 1, r.out, r.err || r.error); };
                 if (verb === 'status') return xhr('GET', '/api/proxy/status', null, true, go);
-                xhr('POST', '/api/proxy/' + verb, {}, true, go);
+                // The panel can lose its own connection while the core is being restarted (the reply is in flight when
+                // the network path changes). A dropped / timed-out request is then NOT a failure: wait until the panel
+                // answers again and report what the core is doing.
+                var restarting = /^(start|stop|restart|reload)$/.test(verb);
+                xhr('POST', '/api/proxy/' + verb, {}, true, function (r) {
+                    if (!restarting || r._status !== 0) return go(r);
+                    var tries = 0;
+                    (function poll() {
+                        xhr('GET', '/api/proxy/status', null, true, function (s) {
+                            if (s._status !== 0) return finish(cb, 0, (s.out || s.state || 'unknown') + '\n', '');
+                            if (++tries >= 30) return go(r);                    // ~1 min without an answer: give up
+                            setTimeout(poll, 2000);
+                        });
+                    })();
+                });
             }],
         // cat <file> 2>/dev/null || echo <fallback>
         [new RegExp("^cat\\s+(" + WORD + ")\\s+2>/dev/null\\s*\\|\\|\\s*echo\\s*(" + WORD + "?)\\s*$"),
