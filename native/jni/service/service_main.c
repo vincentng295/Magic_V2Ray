@@ -120,7 +120,6 @@ static void *boot_thread(void *arg)
 
     kill_sub_loop();                         /* a shell updater of an older version must not run beside ours */
     sub_update_start();
-    webui_start();                           /* remote WebUI, only while webui_remote.json switches it on */
     ensure_exclude_app_chain();
     traffic_ctl_apply();                     /* blocked / limited devices stay that way across restarts */
     traffic_autostart();                     /* per-device counting comes back if it was on */
@@ -350,6 +349,9 @@ int run_service(int argc, char **argv)
     pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     /* the boot thread submits into the FIFO, so create it first */
     if (control_run_prepare() != 0) return 1;
+    /* remote WebUI: independent of xray and of the boot sequence (it does not wait for rt_tables or boot_completed;
+     * a failed spawn simply backs off), and only runs while webui_remote.json switches it on */
+    webui_start();
     pthread_create(&bt, &at, boot_thread, NULL);
     return control_run() == 0 ? 0 : 1;
 }

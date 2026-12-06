@@ -756,24 +756,8 @@
                         <input type="checkbox" id="rw-enabled">
                     </div>
                     <div class="setting-item-row">
-                        <label for="rw-bind"><span data-i18n="lbl_remote_bind">Listen address</span></label>
-                        <input type="text" id="rw-bind" value="0.0.0.0" maxlength="15" inputmode="decimal" autocomplete="off">
-                    </div>
-                    <div class="setting-item-row">
-                        <label for="rw-port"><span data-i18n="lbl_remote_port">Port</span></label>
-                        <input type="number" id="rw-port" value="8080" min="1" max="65535">
-                    </div>
-                    <div class="setting-item-row">
-                        <label for="rw-user"><span data-i18n="lbl_remote_user">User name</span></label>
-                        <input type="text" id="rw-user" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false">
-                    </div>
-                    <div class="setting-item-row">
-                        <label for="rw-pass"><span data-i18n="lbl_remote_pass">Password</span><small data-i18n="desc_remote_pass">At least 8 characters. Leave empty to keep the current password.</small></label>
-                        <input type="password" id="rw-pass" maxlength="128" autocomplete="new-password">
-                    </div>
-                    <div class="setting-item-row">
-                        <label for="rw-save"><small id="rw-msg"></small></label>
-                        <button type="button" class="btn btn-secondary" id="rw-save" data-i18n="btn_remote_save">Save</button>
+                        <label for="rw-config"><span data-i18n="lbl_remote_config">Address, port and login</span><small id="rw-summary"></small></label>
+                        <button type="button" class="btn btn-secondary" id="rw-config" data-i18n="btn_remote_config">Configure</button>
                     </div>
                 </div>
 
@@ -2003,6 +1987,35 @@ extras  uri, name, exclude</pre>
                     <label data-i18n="lbl_sub_useragent">User-Agent</label>
                     <input type="text" id="edit-sub-useragent" placeholder="v2rayNG/2.2.3">
                 </div>
+            </div>
+        </div>
+    </div>
+    <!-- Expose WebUI: address, port, user name and password (App settings) -->
+    <div id="remote-web-modal" class="modal-overlay" style="display: none;">
+        <div class="modal-window">
+            <header class="modal-header">
+                <button type="button" class="modal-icon-btn" id="rw-cancel">←</button>
+                <h2 data-i18n="grp_remote_web">Expose WebUI</h2>
+                <button type="button" class="modal-icon-btn check-btn" id="rw-ok">✓</button>
+            </header>
+            <div class="modal-body">
+                <div class="setting-item-row">
+                    <label for="rw-user"><span data-i18n="lbl_remote_user">User name</span></label>
+                    <input type="text" id="rw-user" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false">
+                </div>
+                <div class="setting-item-row">
+                    <label for="rw-pass"><span data-i18n="lbl_remote_pass">Password</span><small data-i18n="desc_remote_pass">At least 8 characters. Leave empty to keep the current password.</small></label>
+                    <input type="password" id="rw-pass" maxlength="128" autocomplete="new-password">
+                </div>
+                <div class="setting-item-row">
+                    <label for="rw-bind"><span data-i18n="lbl_remote_bind">Listen address</span></label>
+                    <input type="text" id="rw-bind" value="0.0.0.0" maxlength="15" inputmode="decimal" autocomplete="off">
+                </div>
+                <div class="setting-item-row">
+                    <label for="rw-port"><span data-i18n="lbl_remote_port">Port</span></label>
+                    <input type="number" id="rw-port" value="8080" min="1" max="65535">
+                </div>
+                <p id="rw-msg" role="alert" style="color: var(--md-error, #ba1a1a); margin: 8px 16px;"></p>
             </div>
         </div>
     </div>

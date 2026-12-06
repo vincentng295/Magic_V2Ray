@@ -93,7 +93,8 @@ final class RemoteWebSettings {
             if (!root(c) && port < 1024) return err("port: below 1024 needs root mode, use 1024-65535");
             String e = RemoteConfig.checkUser(user);
             if (e != null) return err(e);
-            if (!pass.isEmpty() || !user.equals(cfg.user) || !cfg.hasCredentials()) {
+            if (!cfg.hasCredentials() && pass.isEmpty()) return err("a user name and a password are required");
+            if (!pass.isEmpty() || !user.equals(cfg.user)) {
                 e = cfg.setCredentials(user, pass);                  // a new user name always comes with a new password
                 if (e != null) return err(e);
             }
