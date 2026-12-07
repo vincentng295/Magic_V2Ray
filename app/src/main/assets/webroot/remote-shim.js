@@ -27,7 +27,7 @@
         if (async) {
             // No request may hang for ever: a reply lost while the core restarts used to leave the loading overlay up
             // until the page was reloaded. Core control verbs get longer, everything else fails fast.
-            x.timeout = /^\/api\/proxy\/(start|stop|restart|reload)$/.test(path) ? 90000 : 20000;
+            x.timeout = /^\/api\/(proxy\/(start|stop|restart|reload)|http)$/.test(path) ? 90000 : 20000;
             var fail = function (why) { if (cb) cb({ ok: false, error: why, _status: 0 }); };
             x.onload = function () { var r = done(); if (r && cb) cb(r); };
             x.onerror = function () { fail('network error'); };
@@ -147,6 +147,13 @@
         [new RegExp("^rm\\s+-rf\\s+" + WORD + "\\s+" + WORD + "\\s*$"), function (m, cb) { finish(cb, 0, '', ''); }],
         [new RegExp("^mkdir -p " + WORD + " && chmod 700 " + WORD + "$"), function (m, cb) { finish(cb, 0, '', ''); }],
         [new RegExp("^grep -m1 '\\^version=' " + WORD + " \\| cut -d= -f2-$"), function (m, cb) { finish(cb, 0, info.version, ''); }],
+        // `timeout N '<moddir>/bin/xhuskydg_helper' tcping 'host[,host]' PORT MS 2>/dev/null` (node TCPing, pre-check of Check HTTP)
+        [new RegExp("^timeout\\s+[0-9]+\\s+(" + WORD + ")\\s+tcping\\s+(" + WORD + ")\\s+([0-9]{1,5})\\s+([0-9]{1,5})(?:\\s+2>/dev/null)?\\s*$"), function (m, cb) {
+            if (unq(m[1]) !== MOD + '/bin/xhuskydg_helper') return finish(cb, NOPE, '', 'not allowed');
+            xhr('POST', '/api/tcping', { host: unq(m[2]), port: +m[3], timeoutMs: +m[4] }, true, function (r) {
+                finish(cb, r.ok ? 0 : 1, r._status === 0 || r.ms === undefined ? '-1' : String(r.ms), r.error);
+            });
+        }],
         [/^ip -o addr show( 2>\/dev\/null)?$/, function (m, cb) {
             xhr('GET', '/api/net/addr', null, true, function (r) { finish(cb, r.ok ? 0 : 1, r.text, r.error); });
         }],
@@ -164,10 +171,26 @@
         finish(cb, NOPE, '', 'not available over the remote WebUI');
     }
 
+    // ksu.httpRequest(optionsJson, callbackName): the same call the app's HttpBridge answers, made by the device through
+    // POST /api/http. The callback gets (code, body, metaJson) like the APK one. httpDownload (geo assets, which end in
+    // a root shell) is not offered remotely.
+    function httpRequest(optionsJson, cbId) {
+        var cb = window[cbId];
+        if (typeof cb !== 'function') return;
+        var err = function (m) { cb(1, '', JSON.stringify({ ok: false, error: m })); };
+        var o;
+        try { o = JSON.parse(optionsJson || '{}'); } catch (e) { return err('bad options'); }
+        xhr('POST', '/api/http', o, true, function (r) {
+            if (r.meta === undefined) return err(r.error || 'request failed');
+            cb(r.code | 0, String(r.body == null ? '' : r.body), String(r.meta || '{}'));
+        });
+    }
+
     var store = null;
     try { store = window.localStorage; } catch (e) { /* blocked */ }
     window.ksu = {
         exec: exec,
+        httpRequest: httpRequest,
         mode: function () { return info.mode; },
         moddir: function () { return MOD; },
         datadir: function () { return DATA; },

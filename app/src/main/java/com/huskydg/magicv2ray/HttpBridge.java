@@ -58,6 +58,10 @@ import javax.net.ssl.X509TrustManager;
  *   failOnError      default true: an HTTP status >= 400 is a failure (curl -f)
  *   allowInsecureTls default false: skip certificate and host name checks (curl -k), per request
  *   encoding         "text" (default, UTF-8) | "base64" for a binary body
+ *   blockLocal       default false: refuse loopback / link-local / unspecified / multicast targets, for the URL and
+ *                    every redirect (set by the remote WebUI, whose requests are made on behalf of a browser).
+ *                    Direct requests have the host name resolved and every address checked; through a SOCKS proxy
+ *                    only literal addresses and "localhost" can be checked, the proxy resolves the rest
  * </pre>
  *
  * Result meta (JSON): {ok, status, finalUrl, userinfo, ttfbMs, totalMs, size, error}. userinfo is the
@@ -126,7 +130,9 @@ final class HttpBridge {
             }
             if (schemes.isEmpty()) return fail(meta, t0, "no scheme allowed");
 
-            URL url = checkedUrl(null, o.optString("url", ""), schemes);
+            final boolean blockLocal = o.optBoolean("blockLocal", false);
+            Proxy proxy = socksProxy(o.optString("socks", ""));
+            URL url = checkedUrl(null, o.optString("url", ""), schemes, blockLocal, proxy != Proxy.NO_PROXY);
 
             int timeout = (int) clamp(o.optLong("timeoutMs", DEF_TIMEOUT_MS), 1000, MAX_TIMEOUT_MS);
             int connectTimeout = (int) Math.min(clamp(o.optLong("connectTimeoutMs", 15_000), 1000, MAX_TIMEOUT_MS), timeout);
@@ -136,7 +142,6 @@ final class HttpBridge {
             boolean b64 = "base64".equals(o.optString("encoding", "text"));
             long cap = dest != null ? clamp(o.optLong("maxBytes", MAX_DL_BYTES), 1, MAX_DL_BYTES)
                     : clamp(o.optLong("maxBytes", DEF_MAX_BYTES), 1, MAX_MEM_BYTES);
-            Proxy proxy = socksProxy(o.optString("socks", ""));
             byte[] payload = "POST".equals(method) ? o.optString("body", "").getBytes(StandardCharsets.UTF_8) : null;
             JSONObject headers = o.optJSONObject("headers");
             final long deadline = t0 + timeout * 1_000_000L;
@@ -182,7 +187,7 @@ final class HttpBridge {
                     String loc = c.getHeaderField("Location");
                     if (redirect && loc != null && !"POST".equals(method) && maxRedirects > 0) {
                         if (hop >= maxRedirects) return fail(meta, t0, "too many redirects");
-                        url = checkedUrl(url, loc.trim(), schemes);
+                        url = checkedUrl(url, loc.trim(), schemes, blockLocal, proxy != Proxy.NO_PROXY);
                         continue;
                     }
 
@@ -256,7 +261,7 @@ final class HttpBridge {
     }
 
     /** Resolves {@code spec} against {@code base} and accepts it only with an allowed scheme and a host. */
-    private static URL checkedUrl(URL base, String spec, Set<String> schemes) throws IOException {
+    private static URL checkedUrl(URL base, String spec, Set<String> schemes, boolean blockLocal, boolean viaProxy) throws IOException {
         URL u;
         try {
             u = base == null ? new URL(spec) : new URL(base, spec);
@@ -267,7 +272,28 @@ final class HttpBridge {
         if (!schemes.contains(p)) throw new IOException("scheme not allowed: " + p);
         if (u.getHost() == null || u.getHost().isEmpty()) throw new IOException("invalid URL");
         if (u.getUserInfo() != null) throw new IOException("credentials in the URL are not allowed");
+        if (blockLocal) checkNotLocal(u.getHost(), viaProxy);
         return u;
+    }
+
+    /** See the {@code blockLocal} option. */
+    private static void checkNotLocal(String host, boolean viaProxy) throws IOException {
+        String h = host.toLowerCase(Locale.ROOT);
+        if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+        if (h.equals("localhost") || h.endsWith(".localhost")) throw new IOException("local address not allowed");
+        boolean literal = h.indexOf(':') >= 0 || h.matches("[0-9.]+");
+        if (viaProxy && !literal) return;                  // the proxy resolves it: nothing to check here
+        java.net.InetAddress[] all;
+        try {
+            all = java.net.InetAddress.getAllByName(h);
+        } catch (java.net.UnknownHostException e) {
+            return;                                        // the request itself reports this
+        }
+        for (java.net.InetAddress a : all) {
+            if (a.isLoopbackAddress() || a.isAnyLocalAddress() || a.isLinkLocalAddress() || a.isMulticastAddress()) {
+                throw new IOException("local address not allowed");
+            }
+        }
     }
 
     /** Only a loopback IPv4 SOCKS5 inbound (the app's own Xray) may be used as a proxy. */

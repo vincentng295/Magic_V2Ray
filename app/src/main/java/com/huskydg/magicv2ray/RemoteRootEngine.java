@@ -34,6 +34,16 @@ final class RemoteRootEngine implements RemoteEngine {
     @Override public String socksLoopback() { return "127.17.1.3:808"; }
 
     @Override
+    public Result tcping(String hosts, int port, int timeoutMs) {
+        // The helper marks its socket with the FWMARK of xray's own outbound sockets, so the probe leaves through the
+        // real interface and does not measure the tunnel. Arguments are already validated; there is no shell.
+        Result r = exec(timeoutMs + 4_000L, new File(moddir, "bin/xhuskydg_helper").getPath(), "tcping", hosts,
+                String.valueOf(port), String.valueOf(timeoutMs));
+        String[] lines = r.out.trim().split("\n");
+        return new Result(r.code, lines.length == 0 ? "-1" : lines[lines.length - 1].trim(), r.err);
+    }
+
+    @Override
     public Result proxy(String verb) {
         return exec(60_000, new File(moddir, "bin/xhuskydg_helper").getPath(), "proxy_control", verb);
     }

@@ -34,7 +34,11 @@ public class RemoteWebTest {
         public String addrInfo() { return "1: lo inet 127.0.0.1/8"; }
         public String socksLoopback() { return "127.17.1.3:808"; }
         public void onConfigChanged() { calls.add("cfgchanged"); }
+        volatile String lastHttp;
+        // HttpBridge needs the Android framework; the test only looks at the options the API hands over.
+        public Result http(String o) { lastHttp = o; return new Result(0, "body-ok", "{\"ok\":true,\"status\":200}"); }
     }
+    static Stub stub;
 
     static HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     static String base;
@@ -116,7 +120,7 @@ public class RemoteWebTest {
         check("reload keeps hash", RemoteConfig.load(cfgFile).verify("admin", "S3cret-pass!"));
         check("wrong password fails", !cfg.verify("admin", "nope-nope-nope"));
 
-        RemoteWebServer srv = new RemoteWebServer(cfg, new Stub(dd, md), cfgFile, new RemoteWebServer.ApkAssets(apk), System.out::println);
+        RemoteWebServer srv = new RemoteWebServer(cfg, (stub = new Stub(dd, md)), cfgFile, new RemoteWebServer.ApkAssets(apk), System.out::println);
         srv.start();
         base = "http://127.0.0.1:18932";
 
@@ -184,6 +188,38 @@ public class RemoteWebTest {
         check("traffic bad mac", req("POST", "/api/traffic", "{\"verb\":\"traffic_block\",\"args\":[\"aa:bb;rm -rf /\"]}", ck, csrf, null).statusCode() == 400);
         check("traffic bad verb", req("POST", "/api/traffic", "{\"verb\":\"traffic_block; id\",\"args\":[]}", ck, csrf, null).statusCode() == 400);
         check("traffic no calls so far", calls.isEmpty());
+        // ---- network tests
+        try (java.net.ServerSocket open = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+            r = req("POST", "/api/tcping", "{\"host\":\"127.0.0.1\",\"port\":" + open.getLocalPort() + ",\"timeoutMs\":2000}", ck, csrf, null);
+            check("tcping open port", r.statusCode() == 200 && r.body().contains("\"ok\":true") && !r.body().contains("\"ms\":-1"));
+            r = req("POST", "/api/tcping", "{\"host\":\"203.0.113.1,127.0.0.1\",\"port\":" + open.getLocalPort() + ",\"timeoutMs\":2000}", ck, csrf, null);
+            check("tcping host list falls through", r.statusCode() == 200 && r.body().contains("\"ok\":true"));
+        }
+        int closedPort;
+        try (java.net.ServerSocket spare = new java.net.ServerSocket(0)) { closedPort = spare.getLocalPort(); }
+        r = req("POST", "/api/tcping", "{\"host\":\"127.0.0.1\",\"port\":" + closedPort + ",\"timeoutMs\":1000}", ck, csrf, null);
+        check("tcping closed port", r.statusCode() == 200 && r.body().contains("\"ms\":-1") && r.body().contains("\"ok\":false"));
+        for (String h : new String[]{"-oProxyCommand=id", "a;id", "a b", "$(id)", "", "a,,b", "host\\nx"}) {
+            check("tcping bad host: " + h, req("POST", "/api/tcping", "{\"host\":\"" + h + "\",\"port\":443}", ck, csrf, null).statusCode() == 400);
+        }
+        check("tcping port 0", req("POST", "/api/tcping", "{\"host\":\"a.b\",\"port\":0}", ck, csrf, null).statusCode() == 400);
+        check("tcping port 70000", req("POST", "/api/tcping", "{\"host\":\"a.b\",\"port\":70000}", ck, csrf, null).statusCode() == 400);
+        check("tcping needs csrf", req("POST", "/api/tcping", "{\"host\":\"a.b\",\"port\":443}", ck, null, null).statusCode() == 403);
+        check("http needs a session", req("POST", "/api/http", "{\"url\":\"https://a.b\"}", null, null, null).statusCode() == 401);
+        r = req("POST", "/api/http", "{\"url\":\"https://example.com/sub\",\"socks\":\"127.17.1.3:808\",\"headers\":{\"User-Agent\":\"clash\",\"Host\":\"evil.example\",\"X-Bad\":\"a\\r\\nInjected: 1\",\"Bad Name\":\"x\"},"
+                + "\"maxRedirects\":99,\"timeoutMs\":999999,\"maxBytes\":999999999,\"schemes\":\"file\",\"blockLocal\":false,\"path\":\"/etc/passwd\"}", ck, csrf, null);
+        String ho = stub.lastHttp == null ? "" : stub.lastHttp;
+        check("http ok", r.statusCode() == 200 && r.body().contains("body-ok") && r.body().contains("\"ok\":true"));
+        check("http: forced http(s) only + no local targets", ho.contains("\"schemes\":\"http,https\"") && ho.contains("\"blockLocal\":true"));
+        check("http: unknown options dropped", !ho.contains("passwd") && !ho.contains("file"));
+        check("http: headers filtered", ho.contains("clash") && !ho.contains("evil.example") && !ho.contains("Injected") && !ho.contains("Bad Name"));
+        check("http: limits clamped", ho.contains("\"maxRedirects\":5") && ho.contains("\"timeoutMs\":60000") && ho.contains("\"maxBytes\":16777216"));
+        check("http: own socks kept", ho.contains("\"socks\":\"127.17.1.3:808\""));
+        check("http: foreign socks refused", req("POST", "/api/http", "{\"url\":\"https://a.b\",\"socks\":\"127.0.0.1:9050\"}", ck, csrf, null).statusCode() == 400);
+        check("http: remote socks refused", req("POST", "/api/http", "{\"url\":\"https://a.b\",\"socks\":\"10.0.0.1:1080\"}", ck, csrf, null).statusCode() == 400);
+        check("http: bad method", req("POST", "/api/http", "{\"url\":\"https://a.b\",\"method\":\"DELETE\"}", ck, csrf, null).statusCode() == 400);
+        check("http: empty url", req("POST", "/api/http", "{\"url\":\"\"}", ck, csrf, null).statusCode() == 400);
+        check("http: huge POST body", req("POST", "/api/http", "{\"url\":\"https://a.b\",\"method\":\"POST\",\"body\":\"" + "x".repeat(300_000) + "\"}", ck, csrf, null).statusCode() == 400);
         check("traffic good", req("POST", "/api/traffic", "{\"verb\":\"traffic_limit\",\"args\":[\"aa:bb:cc:dd:ee:ff\",\"1000\"]}", ck, csrf, null).statusCode() == 200 && calls.contains("traffic:traffic_limit aa:bb:cc:dd:ee:ff 1000"));
 
         // account change

@@ -28,6 +28,8 @@ import java.util.regex.Pattern;
  *   GET  /api/info                                                 -> mode, version, socks ...
  *   GET  /api/proxy/status                                         -> {"state":"running|stopped|crashed"}
  *   POST /api/proxy/{verb}     verb in {@link #PROXY_VERBS}        -> {"code","out","err"}
+ *   POST /api/tcping           {"host":"a[,b]","port","timeoutMs"} -> {"ok","ms"}   (ms -1 = no connection)
+ *   POST /api/http             {"url", ...}, see {@link #http}      -> {"ok","code","body","meta"}
  *   GET|PUT|DELETE /api/files/{key}   key in {@link #FILES}        PUT {"content":".."}
  *   GET  /api/log?src=service|xray&lines=N
  *   GET  /api/traffic                                              -> raw snapshot of the Traffic Monitor
@@ -141,6 +143,8 @@ final class RemoteApi {
             if ("/api/net/addr".equals(path) && "GET".equals(r.method)) {
                 return Resp.json(200, MiniJson.obj("ok", true, "text", engine.addrInfo()));
             }
+            if ("/api/tcping".equals(path) && "POST".equals(r.method)) return tcping(r);
+            if ("/api/http".equals(path) && "POST".equals(r.method)) return http(r);
             if ("/api/account".equals(path) && "POST".equals(r.method)) return account(r);
             return Resp.error(404, "unknown endpoint");
         } catch (MiniJson.ParseException e) {
@@ -320,6 +324,114 @@ final class RemoteApi {
             count++;
         }
         return Resp.json(200, MiniJson.obj("ok", true, "text", text.substring(i < 0 ? 0 : i + 1)));
+    }
+
+    // ------------------------------------------------------- network tests
+
+    /** A host name or an IP literal; never starts with '-' (it ends up in an argument vector). */
+    private static final Pattern HOST_RE = Pattern.compile("^(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?|[0-9A-Fa-f:.]{2,45})$");
+    private static final Pattern HEADER_NAME_RE = Pattern.compile("^[A-Za-z0-9-]{1,64}$");
+    private static final Set<String> FORBIDDEN_HEADERS = new HashSet<>(Arrays.asList(
+            "host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "expect"));
+    private static final int MAX_HTTP_BODY = 256 << 10;
+    private final java.util.concurrent.Semaphore httpSlots = new java.util.concurrent.Semaphore(6);
+    private final java.util.concurrent.Semaphore tcpSlots = new java.util.concurrent.Semaphore(12);
+
+    private static long num(Object o, long def, long lo, long hi) {
+        long v = o instanceof Number ? ((Number) o).longValue() : def;
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    private Resp tcping(Req r) throws MiniJson.ParseException {
+        Map<String, Object> b = MiniJson.parseObject(r.body);
+        String host = b.get("host") instanceof String ? ((String) b.get("host")).trim() : "";
+        if (host.isEmpty() || host.length() > 700) return Resp.error(400, "bad host");
+        String[] parts = host.split(",", -1);
+        if (parts.length > 8) return Resp.error(400, "too many hosts");
+        for (String h : parts) if (!HOST_RE.matcher(h).matches()) return Resp.error(400, "bad host");
+        if (!(b.get("port") instanceof Number)) return Resp.error(400, "bad port");
+        long port = ((Number) b.get("port")).longValue();
+        if (port < 1 || port > 65535) return Resp.error(400, "bad port");
+        int timeout = (int) num(b.get("timeoutMs"), 1000, 200, 10_000);
+        if (!acquire(tcpSlots)) return Resp.error(429, "too many network tests at once");
+        try {
+            RemoteEngine.Result x = engine.tcping(host, (int) port, timeout);
+            long ms;
+            try {
+                ms = Long.parseLong(x.out.trim());
+            } catch (NumberFormatException e) {
+                ms = -1;
+            }
+            return Resp.json(200, MiniJson.obj("ok", ms >= 0, "ms", ms));
+        } finally {
+            tcpSlots.release();
+        }
+    }
+
+    /**
+     * One request made by the device's HTTP client for the page: subscription download, IP / geo lookup, rules fetch.
+     * The page's options are not passed on as they are: only the ones below are kept, clamped, and the request is
+     * always limited to http(s) and refused for loopback / link-local targets (blockLocal). {@code socks} may only be
+     * the engine's own SOCKS inbound (or empty = direct).
+     */
+    private Resp http(Req r) throws MiniJson.ParseException {
+        Map<String, Object> b = MiniJson.parseObject(r.body);
+        String url = b.get("url") instanceof String ? (String) b.get("url") : "";
+        if (url.isEmpty() || url.length() > 4096) return Resp.error(400, "bad URL");
+        String method = b.get("method") instanceof String ? ((String) b.get("method")).toUpperCase(java.util.Locale.ROOT) : "GET";
+        if (!method.equals("GET") && !method.equals("HEAD") && !method.equals("POST")) return Resp.error(400, "bad method");
+        String socks = b.get("socks") instanceof String ? ((String) b.get("socks")).trim() : "";
+        if (!socks.isEmpty() && !socks.equals(engine.socksLoopback())) return Resp.error(400, "SOCKS address not allowed");
+        String enc = "base64".equals(b.get("encoding")) ? "base64" : "text";
+
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("url", url);
+        o.put("method", method);
+        o.put("schemes", "http,https");
+        o.put("blockLocal", Boolean.TRUE);
+        o.put("encoding", enc);
+        if (!socks.isEmpty()) o.put("socks", socks);
+        if (method.equals("POST")) {
+            String body = b.get("body") instanceof String ? (String) b.get("body") : "";
+            if (body.length() > MAX_HTTP_BODY) return Resp.error(400, "request body too large");
+            o.put("body", body);
+        }
+        if (b.get("headers") instanceof Map) {
+            Map<String, Object> hs = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) b.get("headers")).entrySet()) {
+                if (hs.size() >= 16) break;
+                String k = String.valueOf(e.getKey());
+                if (!HEADER_NAME_RE.matcher(k).matches() || FORBIDDEN_HEADERS.contains(k.toLowerCase(java.util.Locale.ROOT))) continue;
+                if (!(e.getValue() instanceof String)) continue;
+                String v = (String) e.getValue();
+                if (v.length() > 1024 || v.indexOf('\r') >= 0 || v.indexOf('\n') >= 0) continue;
+                hs.put(k, v);
+            }
+            if (!hs.isEmpty()) o.put("headers", hs);
+        }
+        o.put("maxRedirects", num(b.get("maxRedirects"), 3, 0, 5));
+        o.put("timeoutMs", num(b.get("timeoutMs"), 15_000, 1000, 60_000));
+        o.put("connectTimeoutMs", num(b.get("connectTimeoutMs"), 15_000, 1000, 60_000));
+        o.put("maxBytes", num(b.get("maxBytes"), 4L << 20, 1, 16L << 20));
+        o.put("failOnError", !Boolean.FALSE.equals(b.get("failOnError")));
+        o.put("allowInsecureTls", Boolean.TRUE.equals(b.get("allowInsecureTls")));
+
+        if (!acquire(httpSlots)) return Resp.error(429, "too many requests at once");
+        try {
+            RemoteEngine.Result x = engine.http(MiniJson.write(o));
+            return Resp.json(200, MiniJson.obj("ok", x.code == 0, "code", (long) x.code, "body", x.out, "meta", x.err));
+        } finally {
+            httpSlots.release();
+        }
+    }
+
+    private static boolean acquire(java.util.concurrent.Semaphore s) {
+        try {
+            return s.tryAcquire(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     // ---------------------------------------------------------------- traffic
