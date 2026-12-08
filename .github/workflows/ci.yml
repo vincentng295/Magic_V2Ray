@@ -234,7 +234,7 @@ jobs:
       # both write it here, PRs and other branches only read it.
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/alpha' }}
 
       # build.sh skips the xray and helper builds when the binaries in
@@ -248,7 +248,7 @@ jobs:
             module/bin/*/xray.version
             module/bin/*/xhuskydg_helper
             module/bin/*/xhuskydg_helper.version
-          key: bins-xray-${{ hashFiles('core/xray-core/**') }}-helper-${{ hashFiles('native/**') }}
+          key: bins-xray-${{ hashFiles('core/xray-core/**') }}-helper-${{ hashFiles('native/**') }}-build-${{ hashFiles('build.sh') }}
 
       # Secret MV2R_KEYSTORE_ENV = the whole content of MV2R_KEYSTORE.env
       # (MV_KEYSTORE_BASE64, MV_KEYSTORE_PASSWORD, MV_KEY_ALIAS, MV_KEY_PASSWORD);
@@ -272,6 +272,19 @@ jobs:
           fi
 
       # APKs only (build.sh checks each one doubles as a flashable module zip).
+      - name: NDK revision
+        id: ndk
+        run: echo "rev=$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore busybox cache
+        id: bb-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            module/bin/*/busybox
+            module/bin/*/busybox.version
+          key: busybox-${{ steps.ndk.outputs.rev }}-${{ hashFiles('native/busybox/**', 'native/busybox-jni/**') }}
+
       - name: Run release packager
         env:
           MV_KEYSTORE_PASSWORD: ${{ secrets.MV_KEYSTORE_PASSWORD }}
@@ -280,6 +293,16 @@ jobs:
         run: |
           chmod +x build.sh
           ./build.sh
+
+      # Saved even if a later step (e.g. Gradle) failed; x86 is built last, so all four ABIs are there.
+      - name: Save busybox cache
+        if: always() && steps.bb-cache.outputs.cache-hit != 'true' && hashFiles('module/bin/x86/busybox.version') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            module/bin/*/busybox
+            module/bin/*/busybox.version
+          key: ${{ steps.bb-cache.outputs.cache-primary-key }}
 
       - name: Remove keystore
         if: always()

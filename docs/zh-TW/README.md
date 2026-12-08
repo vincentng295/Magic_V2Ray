@@ -97,8 +97,8 @@ Magic V2Ray 以獨立的 Android 應用程式（`.apk`）形式發行，同時�
 **環境需求：**
 
 * JDK 17+
-* Gradle 8.7+（建議 8.9）
-* Android SDK（`ANDROID_HOME`，目標平台 `android-35`）
+* Gradle 8.11.1+（建議 8.11.1）
+* Android SDK（`ANDROID_HOME`，目標平台 `android-36`）
 * Android NDK（用於原生輔助元件）
 
 Web UI 資源位於 `app/src/main/assets/webroot`。應用程式提供了相容 `window.ksu` 的橋接介面（`exec`、`listPackages`、`getPackagesInfo`）。
