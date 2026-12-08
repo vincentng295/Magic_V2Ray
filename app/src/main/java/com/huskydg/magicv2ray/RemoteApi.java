@@ -465,6 +465,14 @@ final class RemoteApi {
      * (no other listener, no file logs), and the config is re-serialised, so what runs is what was checked.
      */
     static String checkProbeConfig(String b64, int slot, boolean obs) throws MiniJson.ParseException {
+        return checkProbeConfig(b64, slot, obs, false);
+    }
+
+    /**
+     * {@code stripMarks}: non-root. There the probe runs as the app, which may not set SO_MARK (the call would fail and
+     * the node could not be reached); the page removes the marks too, this makes it hold for any client.
+     */
+    static String checkProbeConfig(String b64, int slot, boolean obs, boolean stripMarks) throws MiniJson.ParseException {
         if (b64 == null || b64.isEmpty() || b64.length() > MAX_PROBE_CONFIG * 4L / 3 + 8) throw new IllegalArgumentException("bad config");
         byte[] raw;
         try {
@@ -499,7 +507,19 @@ final class RemoteApi {
             cfg.remove("api");
         }
         cfg.put("log", MiniJson.obj("loglevel", "none"));          // no log files written as root
+        if (stripMarks) stripSockoptMarks(cfg);
         return MiniJson.write(cfg);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void stripSockoptMarks(Object o) {
+        if (o instanceof List) {
+            for (Object x : (List<Object>) o) stripSockoptMarks(x);
+        } else if (o instanceof Map) {
+            Map<String, Object> m = (Map<String, Object>) o;
+            if (m.get("sockopt") instanceof Map) ((Map<String, Object>) m.get("sockopt")).remove("mark");
+            for (Object x : m.values()) stripSockoptMarks(x);
+        }
     }
 
     private Resp probe(Req r, String what) throws MiniJson.ParseException {
@@ -516,7 +536,7 @@ final class RemoteApi {
         if (slot < 0 || slot >= PROBE_SLOTS) return Resp.error(400, "bad slot");
         String cfg;
         try {
-            cfg = checkProbeConfig(b.get("config") instanceof String ? (String) b.get("config") : "", (int) slot, obs);
+            cfg = checkProbeConfig(b.get("config") instanceof String ? (String) b.get("config") : "", (int) slot, obs, !"root".equals(engine.mode()));
         } catch (IllegalArgumentException e) {
             return Resp.error(400, e.getMessage());
         }

@@ -125,11 +125,21 @@ public final class RemoteWebService extends Service {
         private final Context ctx;
         private final Runnable onChanged;
 
+        private final RemoteProbes probes;
+
         AppEngine(Context ctx, Runnable onChanged) {
             this.ctx = ctx;
             this.onChanged = onChanged;
             RemotePackages.setContext(ctx);
+            // node tests: an xray of its own as the app (outside the VPN), as the in-app WebUI's probe script ran it
+            this.probes = new RemoteProbes(NonRootEnv.bin(ctx, "xray"), NonRootEnv.bin(ctx, "xhuskydg_helper"),
+                    new File(ctx.getFilesDir(), "run/nodetest"), () -> NonRootEnv.runtimeAssets(ctx));
         }
+
+        @Override public Result probeStart(int slot, String configJson) { return probes.start(slot, configJson); }
+        @Override public Result probeObs(int slot, String configJson, int waitMs) { return probes.obs(slot, configJson, waitMs); }
+        @Override public void probeStop(String handle) { probes.stop(handle); }
+        @Override public boolean probeSocks(String addr) { return probes.hasSocks(addr); }
 
         @Override public String mode() { return "nonroot"; }
         @Override public File moddir() { return NonRootEnv.moddir(ctx); }

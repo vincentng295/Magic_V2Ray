@@ -275,6 +275,67 @@ public class RemoteWebTest {
         check("http through a running probe's socks", req("POST", "/api/http", "{\"url\":\"https://icanhazip.com\",\"socks\":\"127.17.1.10:21000\"}", ck, csrf, null).statusCode() == 200);
         check("http through another probe address refused", req("POST", "/api/http", "{\"url\":\"https://icanhazip.com\",\"socks\":\"127.17.1.11:21001\"}", ck, csrf, null).statusCode() == 400);
 
+        // ---- node probe processes (RemoteProbes) with a fake xray and a fake helper
+        {
+            File pdir = Files.createTempDirectory("probes").toFile();
+            File fx = new File(pdir, "xray"), fh = new File(pdir, "helper"), cdir = new File(pdir, "run/nodetest"), assetsDir = new File(pdir, "assets");
+            assetsDir.mkdirs();
+            Files.write(fx.toPath(), ("#!/bin/sh\necho \"$XRAY_LOCATION_ASSET\" > \"" + pdir + "/env.txt\"\nexec sh -c 'while :; do sleep 1; done' sh \"$@\"\n").getBytes());
+            Files.write(fh.toPath(), ("#!/bin/sh\necho \"$@\" > \"" + pdir + "/helper.args\"\nprintf 'proxy\\t1\\t42\\n'\n").getBytes());
+            fx.setExecutable(true); fh.setExecutable(true);
+            java.util.function.Supplier<File> as = () -> assetsDir;
+            java.util.function.Function<String, Integer> procs = needle -> {
+                int n = 0;
+                File[] ps = new File("/proc").listFiles();
+                if (ps != null) for (File q : ps) {
+                    if (!q.getName().matches("[0-9]+")) continue;
+                    try { if (new String(Files.readAllBytes(new File(q, "cmdline").toPath()), StandardCharsets.ISO_8859_1).contains(needle)) n++; } catch (Exception e) { /* gone */ }
+                }
+                return n;
+            };
+            if (new File("/proc/self/cmdline").canRead()) {
+                RemoteProbes rp = new RemoteProbes(fx, fh, cdir, as);
+                RemoteEngine.Result st = rp.start(0, "{\"secret\":\"node-credentials\"}");
+                check("probes: start", st.code == 0 && st.out.matches("[0-9a-f]{16}") && st.err.equals("127.17.1.10:21000") && rp.hasSocks("127.17.1.10:21000"));
+                File cf = new File(cdir, "0.json");
+                check("probes: config written", cf.isFile() && new String(Files.readAllBytes(cf.toPath())).contains("node-credentials"));
+                check("probes: config is private (0600, dir 0700)", Files.getPosixFilePermissions(cf.toPath()).equals(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))
+                        && Files.getPosixFilePermissions(cdir.toPath()).equals(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+                Thread.sleep(300);
+                check("probes: xray got the assets dir", new String(Files.readAllBytes(new File(pdir, "env.txt").toPath())).trim().equals(assetsDir.getPath()));
+                check("probes: xray process is running", procs.apply(cdir.getPath() + "/0.json") == 1);
+                RemoteEngine.Result st2 = rp.start(0, "{\"secret\":\"two\"}");
+                check("probes: same slot replaces the old one", st2.code == 0 && rp.active() == 1 && !rp.hasSocks("x") && !st2.out.equals(st.out));
+                Thread.sleep(300);
+                check("probes: the replaced xray is gone", procs.apply(cdir.getPath() + "/0.json") == 1);
+                rp.stop(st2.out);
+                Thread.sleep(300);
+                check("probes: stop kills xray and removes the config", rp.active() == 0 && !cf.exists() && procs.apply(cdir.getPath() + "/0.json") == 0);
+                check("probes: bad slot", rp.start(99, "{}").code == 400 && rp.start(-1, "{}").code == 400);
+                RemoteEngine.Result ob = rp.obs(2, "{}", 12000);
+                check("probes: obs returns the helper's output and cleans up", ob.code == 0 && ob.out.contains("42") && rp.active() == 0 && !new File(cdir, "2.json").exists());
+                check("probes: obsprobe arguments", new String(Files.readAllBytes(new File(pdir, "helper.args").toPath())).trim().equals("obsprobe 127.17.1.12:21002 12000 proxy"));
+                RemoteProbes shortLived = new RemoteProbes(fx, fh, cdir, as, 400);
+                shortLived.start(3, "{}");
+                Thread.sleep(1200);
+                check("probes: killed after the time limit", shortLived.active() == 0 && !new File(cdir, "3.json").exists() && procs.apply(cdir.getPath() + "/3.json") == 0);
+                RemoteProbes orphanMaker = new RemoteProbes(fx, fh, cdir, as);
+                orphanMaker.start(4, "{}");
+                Thread.sleep(300);
+                check("probes: orphan exists", procs.apply(cdir.getPath() + "/4.json") == 1);
+                RemoteProbes after = new RemoteProbes(fx, fh, cdir, as);            // the next run of the process
+                after.start(5, "{}");
+                Thread.sleep(500);
+                check("probes: leftovers of an earlier run are killed", procs.apply(cdir.getPath() + "/4.json") == 0 && !new File(cdir, "4.json").exists() && procs.apply(cdir.getPath() + "/5.json") == 1);
+                after.stopAll(); orphanMaker.stopAll();
+                check("probes: no xray at all without the binary", new RemoteProbes(new File(pdir, "nope"), fh, cdir, as).start(0, "{}").code == 127);
+            } else System.out.println("SKIP probe process tests (no /proc)");
+            String withMark = "{\"inbounds\":[{\"tag\":\"socks-test-in\",\"port\":21000,\"listen\":\"127.17.1.10\",\"protocol\":\"socks\"}],\"outbounds\":[{\"tag\":\"proxy\",\"streamSettings\":{\"sockopt\":{\"mark\":255,\"tcpFastOpen\":true}}}]}";
+            String kept = RemoteApi.checkProbeConfig(b64.apply(withMark), 0, false, false), stripped = RemoteApi.checkProbeConfig(b64.apply(withMark), 0, false, true);
+            check("probe config: root keeps sockopt.mark", kept.contains("\"mark\":255"));
+            check("probe config: non-root drops it (and only it)", !stripped.contains("\"mark\"") && stripped.contains("tcpFastOpen"));
+        }
+
         // ---- geo databases
         File geo = new File(dd, "location_assets");
         byte[] g1 = new byte[40]; g1[0] = 0x0a; Arrays.fill(g1, 1, 40, (byte) 5);
