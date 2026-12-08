@@ -39,6 +39,24 @@ interface RemoteEngine {
     /** {@code ip -o addr show} style dump of the underlying network, or "" when not available. */
     String addrInfo();
 
+    /** Xray's log as a plain file ({@code <files>/stubs/logs/xray.log}), written by the non-root VpnService. */
+    default File xrayLogFile() {
+        return new File(datadir().getAbsoluteFile().getParentFile(), "stubs/logs/xray.log");
+    }
+
+    /** The newest lines of Xray's log when it is not a file (root: the service's ring buffer); null = read the file. */
+    default Result xrayLog(int lines) {
+        return null;
+    }
+
+    default Result xrayLogClear() {
+        try (java.io.FileOutputStream ignored = new java.io.FileOutputStream(xrayLogFile())) {
+            return new Result(0, "", "");
+        } catch (java.io.IOException e) {
+            return new Result(1, "", String.valueOf(e.getMessage()));
+        }
+    }
+
     /** "127.x.y.z:port" of the engine's SOCKS5 test inbound. */
     String socksLoopback();
 

@@ -35,7 +35,8 @@ import java.util.regex.Pattern;
  *   GET  /api/geo, POST /api/geo/{delete,rename,download,install,chunk}   geo databases
  *   GET  /api/apps, GET /api/app/icon/{package}                   installed apps for the pickers
  *   GET|PUT|DELETE /api/files/{key}   key in {@link #FILES}        PUT {"content":".."}
- *   GET  /api/log?src=service|xray&lines=N
+ *   GET  /api/log?src=service|xray&lines=N,  DELETE /api/log?src=xray
+ *   GET  /api/latency                                              -> latest probe of the latency monitor (root)
  *   GET  /api/traffic                                              -> raw snapshot of the Traffic Monitor
  *   POST /api/traffic          {"verb":"traffic_block","args":["aa:bb:cc:dd:ee:ff"]}
  *   GET  /api/net/addr
@@ -150,6 +151,11 @@ final class RemoteApi {
             if (path.startsWith("/api/proxy/")) return proxy(r, path.substring("/api/proxy/".length()));
             if (path.startsWith("/api/files/")) return files(r, path.substring("/api/files/".length()));
             if ("/api/log".equals(path) && "GET".equals(r.method)) return log(r);
+            if ("/api/log".equals(path) && "DELETE".equals(r.method) && "xray".equals(r.query.get("src"))) {
+                RemoteEngine.Result x = engine.xrayLogClear();
+                return Resp.json(200, MiniJson.obj("ok", x.code == 0, "error", x.err));
+            }
+            if ("/api/latency".equals(path) && "GET".equals(r.method)) return latency();
             if ("/api/traffic".equals(path)) return traffic(r);
             if ("/api/net/addr".equals(path) && "GET".equals(r.method)) {
                 return Resp.json(200, MiniJson.obj("ok", true, "text", engine.addrInfo()));
@@ -316,12 +322,16 @@ final class RemoteApi {
         String src = r.query.getOrDefault("src", "service");
         File f;
         if ("service".equals(src)) f = new File(engine.datadir(), "service.log");
-        else if ("xray".equals(src)) f = new File(engine.datadir(), "xray.log");
+        else if ("xray".equals(src)) f = engine.xrayLogFile();
         else return Resp.error(400, "src: service or xray");
         int lines = 200;
         try {
-            lines = Math.max(1, Math.min(2000, Integer.parseInt(r.query.getOrDefault("lines", "200"))));
+            lines = Math.max(1, Math.min(5000, Integer.parseInt(r.query.getOrDefault("lines", "200"))));
         } catch (NumberFormatException ignored) {
+        }
+        if ("xray".equals(src)) {
+            RemoteEngine.Result x = engine.xrayLog(lines);
+            if (x != null) return Resp.json(200, MiniJson.obj("ok", x.code == 0, "text", x.out, "error", x.err));
         }
         if (!f.isFile()) return Resp.json(200, MiniJson.obj("ok", true, "text", ""));
         final int window = 512 * 1024;
@@ -341,6 +351,27 @@ final class RemoteApi {
             count++;
         }
         return Resp.json(200, MiniJson.obj("ok", true, "text", text.substring(i < 0 ? 0 : i + 1)));
+    }
+
+    /** Root mode: keeps the service's latency probe alive (heartbeat) and returns its latest result. */
+    private Resp latency() throws IOException {
+        File run = engine.rundir();
+        if (run == null) return Resp.error(501, "root mode only");   // non-root: the page probes through /api/http
+        File hb = new File(run, "latency.hb"), time = new File(run, "time_res"), addr = new File(run, "addr_info");
+        if (hb.isFile()) {
+            try (FileOutputStream o = new FileOutputStream(hb)) {
+                o.write((System.currentTimeMillis() / 1000 + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        return Resp.json(200, MiniJson.obj("ok", true, "running", time.isFile(), "time", small(time), "addr", small(addr)));
+    }
+
+    private static String small(File f) {
+        try {
+            return f.isFile() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : "";
+        } catch (IOException e) {
+            return "";   // replaced by the service while being read
+        }
     }
 
     // ------------------------------------------------------- network tests

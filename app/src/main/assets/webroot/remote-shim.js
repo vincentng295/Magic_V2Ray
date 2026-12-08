@@ -89,8 +89,38 @@
     function finish(cb, code, out, err) { cb(code, String(out == null ? '' : out), String(err == null ? '' : err)); }
     var NOPE = 126;
 
+    function readLog(lines, cb) {
+        xhr('GET', '/api/log?src=xray&lines=' + lines, null, true, function (r) { finish(cb, r.ok ? 0 : 1, r.text, r.error); });
+    }
+    function clearLog(cb) {
+        xhr('DELETE', '/api/log?src=xray', null, true, function (r) { finish(cb, r.ok ? 0 : 1, '', r.error); });
+    }
+
     // Each handler gets the regex groups and the callback(code, out, err).
     var ROUTES = [
+        // Log tab: root reads the service's ring buffer, non-root tails / truncates the log file
+        [new RegExp("^(" + WORD + ")\\s+proxy_control\\s+log_read\\s+([0-9]{1,4})$"), function (m, cb) {
+            if (unq(m[1]) !== MOD + '/bin/xhuskydg_helper') return finish(cb, NOPE, '', 'not allowed');
+            readLog(m[2], cb);
+        }],
+        [new RegExp("^(" + WORD + ")\\s+proxy_control\\s+log_flush$"), function (m, cb) {
+            if (unq(m[1]) !== MOD + '/bin/xhuskydg_helper') return finish(cb, NOPE, '', 'not allowed');
+            clearLog(cb);
+        }],
+        [new RegExp("^tail -n ([0-9]{1,4}) " + WORD + " 2>/dev/null$"), function (m, cb) { readLog(m[1], cb); }],
+        [new RegExp("^: > (" + WORD + ")$"), function (m, cb) {
+            if (!/\/logs\/xray\.log$/.test(unq(m[1]))) return finish(cb, NOPE, '', 'not allowed');
+            clearLog(cb);
+        }],
+        // Latency tab (root): heartbeat + latest result + interface addresses in one command
+        [new RegExp("^\\[ -f " + WORD + " \\] && date \\+%s > " + WORD + "; cat " + WORD + " 2>/dev/null; echo '___ADDR_INFO_SPLIT___'; "), function (m, cb) {
+            xhr('GET', '/api/latency', null, true, function (r) {
+                finish(cb, r.ok ? 0 : 1, (r.time || '') + '\n___ADDR_INFO_SPLIT___\n' + (r.addr || ''), r.error);
+            });
+        }],
+        [/^\[ -f '[^']*\/run\/time_res' \] && echo 1 \|\| echo 0$/, function (m, cb) {
+            xhr('GET', '/api/latency', null, true, function (r) { finish(cb, 0, r.running ? '1' : '0', ''); });
+        }],
         // <moddir>/bin/xhuskydg_helper proxy_control <verb> [mac [n]] [>/dev/null 2>&1 (; echo $? | && cat <file>)]
         [new RegExp("^(" + WORD + ")\\s+proxy_control\\s+([a-z_]+)((?:\\s+[0-9a-fA-F:]+){0,2})\\s*(>/dev/null 2>&1\\s*(?:;\\s*echo \\$\\?|&&\\s*cat\\s+" + WORD + "))?\\s*$"),
             function (m, cb) {
@@ -339,6 +369,56 @@
         openUrl: function (u) { if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener'); }
     };
     window.MV_REMOTE = { xhr: xhr, fileKey: fileKey, info: info };
+
+    // Clipboard: browsers only offer navigator.clipboard on HTTPS / localhost, and this page is usually plain HTTP.
+    // Copy falls back to execCommand; reading is impossible there, so the user pastes into a box.
+    function clipDialog(value, forPaste) {
+        var vi = /^vi/i.test(navigator.language || '');
+        return new Promise(function (resolve, reject) {
+            var d = document.createElement('dialog'), p = document.createElement('p'), ta = document.createElement('textarea');
+            d.style.cssText = 'width:min(90vw,480px);border-radius:12px;padding:12px';
+            p.textContent = forPaste ? (vi ? 'Dán nội dung vào đây rồi bấm OK' : 'Paste here, then press OK')
+                : (vi ? 'Hãy sao chép thủ công' : 'Copy this manually');
+            ta.value = value;
+            ta.style.cssText = 'width:100%;height:160px;box-sizing:border-box';
+            d.appendChild(p);
+            d.appendChild(ta);
+            function button(label, ok) {
+                var b = document.createElement('button');
+                b.textContent = label;
+                b.style.cssText = 'margin:8px 8px 0 0;padding:6px 16px';
+                b.onclick = function () { d.close(ok ? 'ok' : ''); };
+                d.appendChild(b);
+            }
+            button('OK', true);
+            button(vi ? 'Hủy' : 'Cancel', false);
+            d.addEventListener('close', function () {
+                d.remove();
+                if (d.returnValue === 'ok') resolve(ta.value); else reject(new Error('cancelled'));
+            });
+            document.body.appendChild(d);
+            d.showModal();
+            ta.select();
+        });
+    }
+    function copyText(text) {
+        var ta = document.createElement('textarea');
+        var host = document.querySelector('dialog[open]') || document.body;
+        ta.value = String(text);
+        ta.style.cssText = 'position:fixed;opacity:0';
+        host.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { /* refused */ }
+        ta.remove();
+        return ok ? Promise.resolve() : clipDialog(String(text), false).then(function () { });
+    }
+    if (!navigator.clipboard) {
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: copyText, readText: function () { return clipDialog('', true); } }
+        });
+    }
 
     // a small logout link
     document.addEventListener('DOMContentLoaded', function () {

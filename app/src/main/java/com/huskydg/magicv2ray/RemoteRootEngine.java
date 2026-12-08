@@ -96,6 +96,16 @@ final class RemoteRootEngine implements RemoteEngine {
     }
 
     @Override
+    public Result xrayLog(int lines) {
+        return exec(10_000, new File(moddir, "bin/xhuskydg_helper").getPath(), "proxy_control", "log_read", String.valueOf(lines));
+    }
+
+    @Override
+    public Result xrayLogClear() {
+        return proxy("log_flush");
+    }
+
+    @Override
     public String addrInfo() {
         Result r = exec(5_000, "/system/bin/ip", "-o", "addr", "show");
         return r.code == 0 ? r.out : "";
