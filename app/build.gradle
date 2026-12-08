@@ -13,12 +13,12 @@ def genRes = layout.buildDirectory.dir("generated/module-res").get().asFile
 
 android {
     namespace 'com.huskydg.magicv2ray'
-    compileSdk 36
+    compileSdk 37
 
     defaultConfig {
         applicationId 'com.huskydg.magicv2ray'
         minSdk 26
-        targetSdk 36
+        targetSdk 37
         versionCode modProp('versionCode').toInteger()
         versionName modProp('version').split(' & ')[0]
     }

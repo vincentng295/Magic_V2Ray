@@ -460,7 +460,7 @@ public class MainActivity extends Activity {
         setupView.setVisibility(View.GONE);
         welcomeView.setVisibility(View.GONE);
         // One system dialog at a time: notifications first, battery optimisation after the answer.
-        if (!ProxyNotifier.askPermissionOnce(this)) BatteryOpt.askOnce(this);
+        if (!ProxyNotifier.askPermissionOnce(this) && !askLocalNetworkOnce()) BatteryOpt.askOnce(this);
     }
 
     private void configureWebView(WebView w) {
@@ -820,7 +820,19 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        BatteryOpt.askOnce(this);
+        if (!askLocalNetworkOnce()) BatteryOpt.askOnce(this);
+    }
+
+    /** Android 17, non-root mode only (root processes are not the app's uid). True if a prompt was shown. */
+    private boolean askLocalNetworkOnce() {
+        String permission = "android.permission.ACCESS_LOCAL_NETWORK";
+        if (android.os.Build.VERSION.SDK_INT < 37 || !RunMode.NONROOT.equals(RunMode.get(this))
+                || checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+        android.content.SharedPreferences sp = getSharedPreferences("local_network", MODE_PRIVATE);
+        if (sp.getBoolean("asked", false)) return false;
+        sp.edit().putBoolean("asked", true).apply();
+        requestPermissions(new String[]{permission}, 37);
+        return true;
     }
 
     @Override

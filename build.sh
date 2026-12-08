@@ -12,7 +12,7 @@
 #   ./build.sh --update-helper     -> force rebuild of xhuskydg_helper even if up to date
 #   ./build.sh --update-busybox    -> force rebuild of busybox even if up to date
 #
-# Needs JDK 17, Gradle 8.11.1+, curl + unzip (BoringSSL download), Go (version from core/xray-core/go.mod) and an
+# Needs JDK 17, Gradle 9.4.1+, curl + unzip (BoringSSL download), Go (version from core/xray-core/go.mod) and an
 # Android SDK (see check_apk_tools below).
 #
 # xray is built from source in core/xray-core (GOOS=android, cgo with the NDK clang). The result is cached per-arch in module/bin/<arch>/xray, stamped in
@@ -358,23 +358,23 @@ check_apk_tools() {
     elif command -v gradle >/dev/null 2>&1; then
         GRADLE_CMD="gradle"
         read -r gmaj gmin < <(gradle --version 2>/dev/null | sed -n 's/^Gradle \([0-9]*\)\.\([0-9]*\).*/\1 \2/p' | head -n 1)
-        if [[ -z "${gmaj:-}" ]] || (( gmaj < 8 || (gmaj == 8 && gmin < 11) )); then
-            problems+=("Gradle ${gmaj:-?}.${gmin:-?} is too old; the Android Gradle Plugin here needs Gradle 8.11.1+ (8.11.1 recommended).
-      Install a newer one, e.g.: curl -s https://get.sdkman.io | bash && sdk install gradle 8.11.1
+        if [[ -z "${gmaj:-}" ]] || (( gmaj < 9 || (gmaj == 9 && gmin < 4) )); then
+            problems+=("Gradle ${gmaj:-?}.${gmin:-?} is too old; the Android Gradle Plugin here needs Gradle 9.4.1+ (9.4.1 recommended).
+      Install a newer one, e.g.: curl -s https://get.sdkman.io | bash && sdk install gradle 9.4.1
       (distro packages such as apt's gradle are usually too old)")
         fi
     else
-        problems+=("Gradle is not installed. Install Gradle 8.11.1 (needs JDK 17):
-      SDKMAN (Linux/macOS):  curl -s https://get.sdkman.io | bash && sdk install gradle 8.11.1
+        problems+=("Gradle is not installed. Install Gradle 9.4.1 (needs JDK 17):
+      SDKMAN (Linux/macOS):  curl -s https://get.sdkman.io | bash && sdk install gradle 9.4.1
       Homebrew:              brew install gradle
       Manual:                https://gradle.org/install/   (apt's gradle package is too old)
-      Then re-run ./build.sh. (Optional: 'gradle wrapper --gradle-version 8.11.1' once, to get ./gradlew.)")
+      Then re-run ./build.sh. (Optional: 'gradle wrapper --gradle-version 9.4.1' once, to get ./gradlew.)")
     fi
 
     if [[ -z "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ]] && ! grep -qs '^sdk.dir=' local.properties; then
         problems+=("Android SDK not found. Set ANDROID_HOME (or sdk.dir in local.properties) to an SDK that has
-      platform android-36 and build-tools:
-      sdkmanager \"platforms;android-36\" \"build-tools;36.0.0\"
+      platform android-37.0 and build-tools:
+      sdkmanager \"platforms;android-37.0\" \"build-tools;36.0.0\"
       (the SDK comes with Android Studio, or as the standalone command-line tools:
        https://developer.android.com/studio#command-tools)")
     fi

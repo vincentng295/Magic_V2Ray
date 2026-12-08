@@ -97,8 +97,8 @@ Magic V2Ray распространяется как самостоятельно
 **Требования:**
 
 * JDK 17+
-* Gradle 8.11.1+ (рекомендуется 8.11.1)
-* Android SDK (`ANDROID_HOME`, целевая платформа `android-36`)
+* Gradle 9.4.1+ (рекомендуется 9.4.1)
+* Android SDK (`ANDROID_HOME`, целевая платформа `android-37.0`)
 * Android NDK (для нативных помощников)
 
 Ресурсы Web UI находятся в `app/src/main/assets/webroot`. Приложение предоставляет `window.ksu`-совместимый мост (`exec`, `listPackages`, `getPackagesInfo`).

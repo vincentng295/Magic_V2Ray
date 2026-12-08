@@ -97,8 +97,8 @@ Mọi thứ dành cho website, nhà bán VPN và ứng dụng khác muốn tích
 **Yêu cầu môi trường:**
 
 * JDK 17+
-* Gradle 8.11.1+ (Khuyến nghị 8.11.1)
-* Android SDK (`ANDROID_HOME`, platform `android-36`)
+* Gradle 9.4.1+ (Khuyến nghị 9.4.1)
+* Android SDK (`ANDROID_HOME`, platform `android-37.0`)
 * Android NDK (dành cho phần native helper)
 
 Mã nguồn Web UI nằm tại `app/src/main/assets/webroot`. Ứng dụng cung cấp sẵn cầu nối tương thích với `window.ksu` (`exec`, `listPackages`, `getPackagesInfo`).
