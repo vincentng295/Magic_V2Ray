@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -30,6 +31,9 @@ import java.util.regex.Pattern;
  *   POST /api/proxy/{verb}     verb in {@link #PROXY_VERBS}        -> {"code","out","err"}
  *   POST /api/tcping           {"host":"a[,b]","port","timeoutMs"} -> {"ok","ms"}   (ms -1 = no connection)
  *   POST /api/http             {"url", ...}, see {@link #http}      -> {"ok","code","body","meta"}
+ *   POST /api/probe/obs|start|stop   node probes (Check HTTP / Check IP), root mode
+ *   GET  /api/geo, POST /api/geo/{delete,rename,download,install,chunk}   geo databases
+ *   GET  /api/apps, GET /api/app/icon/{package}                   installed apps for the pickers
  *   GET|PUT|DELETE /api/files/{key}   key in {@link #FILES}        PUT {"content":".."}
  *   GET  /api/log?src=service|xray&lines=N
  *   GET  /api/traffic                                              -> raw snapshot of the Traffic Monitor
@@ -100,6 +104,13 @@ final class RemoteApi {
         static Resp error(int status, String msg) {
             return json(status, MiniJson.obj("ok", false, "error", msg));
         }
+
+        static Resp bytes(String type, byte[] data) {
+            Resp r = new Resp();
+            r.type = type;
+            r.body = data;
+            return r;
+        }
     }
 
     private final RemoteEngine engine;
@@ -145,6 +156,12 @@ final class RemoteApi {
             }
             if ("/api/tcping".equals(path) && "POST".equals(r.method)) return tcping(r);
             if ("/api/http".equals(path) && "POST".equals(r.method)) return http(r);
+            if (path.startsWith("/api/probe/") && "POST".equals(r.method)) return probe(r, path.substring("/api/probe/".length()));
+            if ((path.equals("/api/geo") && "GET".equals(r.method)) || (path.startsWith("/api/geo/") && "POST".equals(r.method))) {
+                return geo(r, path.substring("/api/geo".length()));
+            }
+            if ("/api/apps".equals(path) && "GET".equals(r.method)) return apps();
+            if (path.startsWith("/api/app/icon/") && "GET".equals(r.method)) return appIcon(path.substring("/api/app/icon/".length()));
             if ("/api/account".equals(path) && "POST".equals(r.method)) return account(r);
             return Resp.error(404, "unknown endpoint");
         } catch (MiniJson.ParseException e) {
@@ -372,7 +389,7 @@ final class RemoteApi {
      * One request made by the device's HTTP client for the page: subscription download, IP / geo lookup, rules fetch.
      * The page's options are not passed on as they are: only the ones below are kept, clamped, and the request is
      * always limited to http(s) and refused for loopback / link-local targets (blockLocal). {@code socks} may only be
-     * the engine's own SOCKS inbound (or empty = direct).
+     * the engine's own SOCKS inbound, the one of a running node probe (or empty = direct).
      */
     private Resp http(Req r) throws MiniJson.ParseException {
         Map<String, Object> b = MiniJson.parseObject(r.body);
@@ -381,7 +398,9 @@ final class RemoteApi {
         String method = b.get("method") instanceof String ? ((String) b.get("method")).toUpperCase(java.util.Locale.ROOT) : "GET";
         if (!method.equals("GET") && !method.equals("HEAD") && !method.equals("POST")) return Resp.error(400, "bad method");
         String socks = b.get("socks") instanceof String ? ((String) b.get("socks")).trim() : "";
-        if (!socks.isEmpty() && !socks.equals(engine.socksLoopback())) return Resp.error(400, "SOCKS address not allowed");
+        if (!socks.isEmpty() && !socks.equals(engine.socksLoopback()) && !engine.probeSocks(socks)) {
+            return Resp.error(400, "SOCKS address not allowed");
+        }
         String enc = "base64".equals(b.get("encoding")) ? "base64" : "text";
 
         Map<String, Object> o = new LinkedHashMap<>();
@@ -432,6 +451,321 @@ final class RemoteApi {
             Thread.currentThread().interrupt();
             return false;
         }
+    }
+
+    // ------------------------------------------------------------ node probes
+
+    private static final Pattern HANDLE_RE = Pattern.compile("^[0-9a-f]{16}$");
+    private static final int MAX_PROBE_CONFIG = 6 << 20;
+    private static final int PROBE_SLOTS = 16;
+
+    /**
+     * The page builds the probe config of one node (see {@code _buildXrayTestInbound}): either no inbound plus an
+     * observatory-only API on 127.17.1.(10+slot):(21000+slot), or one SOCKS inbound there. Nothing else is accepted
+     * (no other listener, no file logs), and the config is re-serialised, so what runs is what was checked.
+     */
+    static String checkProbeConfig(String b64, int slot, boolean obs) throws MiniJson.ParseException {
+        if (b64 == null || b64.isEmpty() || b64.length() > MAX_PROBE_CONFIG * 4L / 3 + 8) throw new IllegalArgumentException("bad config");
+        byte[] raw;
+        try {
+            raw = Base64.getDecoder().decode(b64);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("bad config");
+        }
+        Map<String, Object> cfg = MiniJson.parseObject(new String(raw, StandardCharsets.UTF_8));
+        String ip = "127.17.1." + (10 + slot);
+        long port = 21000 + slot;
+        if (obs) {
+            Object in = cfg.get("inbounds");
+            if (in != null && !(in instanceof List && ((List<?>) in).isEmpty())) throw new IllegalArgumentException("probe config must have no inbound");
+            Object api = cfg.get("api");
+            if (!(api instanceof Map)) throw new IllegalArgumentException("probe config needs the observatory API");
+            Map<?, ?> a = (Map<?, ?>) api;
+            Object sv = a.get("services");
+            if (!(ip + ":" + port).equals(a.get("listen")) || !(sv instanceof List) || ((List<?>) sv).size() != 1
+                    || !"ObservatoryService".equals(((List<?>) sv).get(0))) {
+                throw new IllegalArgumentException("probe API must be the observatory on its own address");
+            }
+        } else {
+            Object in = cfg.get("inbounds");
+            if (!(in instanceof List) || ((List<?>) in).size() != 1 || !(((List<?>) in).get(0) instanceof Map)) {
+                throw new IllegalArgumentException("probe config needs exactly one inbound");
+            }
+            Map<?, ?> i = (Map<?, ?>) ((List<?>) in).get(0);
+            if (!"socks".equals(i.get("protocol")) || !ip.equals(i.get("listen"))
+                    || !(i.get("port") instanceof Number) || ((Number) i.get("port")).longValue() != port) {
+                throw new IllegalArgumentException("probe inbound must be SOCKS on its own address");
+            }
+            cfg.remove("api");
+        }
+        cfg.put("log", MiniJson.obj("loglevel", "none"));          // no log files written as root
+        return MiniJson.write(cfg);
+    }
+
+    private Resp probe(Req r, String what) throws MiniJson.ParseException {
+        Map<String, Object> b = MiniJson.parseObject(r.body);
+        if ("stop".equals(what)) {
+            String h = b.get("handle") instanceof String ? (String) b.get("handle") : "";
+            if (!HANDLE_RE.matcher(h).matches()) return Resp.error(400, "bad handle");
+            engine.probeStop(h);
+            return Resp.json(200, MiniJson.obj("ok", true));
+        }
+        boolean obs = "obs".equals(what);
+        if (!obs && !"start".equals(what)) return Resp.error(404, "unknown endpoint");
+        long slot = num(b.get("slot"), -1, -1, 1000);
+        if (slot < 0 || slot >= PROBE_SLOTS) return Resp.error(400, "bad slot");
+        String cfg;
+        try {
+            cfg = checkProbeConfig(b.get("config") instanceof String ? (String) b.get("config") : "", (int) slot, obs);
+        } catch (IllegalArgumentException e) {
+            return Resp.error(400, e.getMessage());
+        }
+        RemoteEngine.Result x;
+        if (obs) {
+            x = engine.probeObs((int) slot, cfg, (int) num(b.get("waitMs"), 12_000, 1000, 20_000));
+            return Resp.json(200, MiniJson.obj("ok", x.code == 0, "code", (long) x.code, "out", x.out, "err", x.code == 0 ? "" : x.err));
+        }
+        x = engine.probeStart((int) slot, cfg);
+        if (x.code != 0) return Resp.json(200, MiniJson.obj("ok", false, "error", x.err.isEmpty() ? "cannot start the probe" : x.err));
+        return Resp.json(200, MiniJson.obj("ok", true, "handle", x.out, "addr", x.err));
+    }
+
+    // ------------------------------------------------------------ geo databases
+
+    static final Pattern GEO_NAME_RE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.dat$");
+    private static final long MAX_GEO_BYTES = 256L << 20;
+    private static final int MAX_CHUNK = 4 << 20;
+    private final java.util.concurrent.Semaphore downloadSlots = new java.util.concurrent.Semaphore(2);
+
+    private File geoDir() {
+        return new File(engine.datadir(), "location_assets");
+    }
+
+    private File stageDir() {
+        return new File(engine.datadir(), "dl");
+    }
+
+    private static String nameOf(Map<String, Object> b, String key) {
+        Object o = b.get(key);
+        return o instanceof String && GEO_NAME_RE.matcher((String) o).matches() ? (String) o : null;
+    }
+
+    private Resp geo(Req r, String what) throws MiniJson.ParseException, IOException {
+        if (what.isEmpty()) return Resp.json(200, MiniJson.obj("ok", true, "text", geoList()));
+        Map<String, Object> b = MiniJson.parseObject(r.body);
+        switch (what) {
+            case "/delete": {
+                String n = nameOf(b, "name");
+                if (n == null) return Resp.error(400, "bad name");
+                Files.deleteIfExists(new File(geoDir(), n).toPath());
+                reseed(n);
+                return Resp.json(200, MiniJson.obj("ok", true));
+            }
+            case "/rename": {
+                String from = nameOf(b, "from"), to = nameOf(b, "to");
+                if (from == null || to == null) return Resp.error(400, "bad name");
+                File d = geoDir();
+                if (!d.isDirectory()) return Resp.json(200, MiniJson.obj("ok", false, "result", "FAIL"));
+                File src = new File(d, from), dst = new File(d, to);
+                if (from.equals(to)) return Resp.json(200, MiniJson.obj("ok", true, "result", "OK"));
+                if (Files.exists(dst.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    return Resp.json(200, MiniJson.obj("ok", false, "result", "EXISTS"));
+                }
+                try {
+                    Files.move(src.toPath(), dst.toPath());
+                } catch (IOException e) {
+                    return Resp.json(200, MiniJson.obj("ok", false, "result", "FAIL"));
+                }
+                reseed(from);
+                return Resp.json(200, MiniJson.obj("ok", true, "result", "OK"));
+            }
+            case "/download": return geoDownload(b);
+            case "/install": {
+                String n = nameOf(b, "name");
+                String src = b.get("src") instanceof String ? (String) b.get("src") : "";
+                if (n == null) return Resp.error(400, "bad name");
+                File f = new File(src);
+                File sd = stageDir();
+                if (!f.getName().matches("^dl_[0-9a-f]{16}\\.part$") || f.getParentFile() == null
+                        || !f.getParentFile().getCanonicalFile().equals(sd.getCanonicalFile()) || !f.isFile()) {
+                    return Resp.error(400, "unknown download");
+                }
+                String res = installGeo(f, n);
+                return Resp.json(200, MiniJson.obj("ok", "OK".equals(res), "result", res));
+            }
+            case "/chunk": return geoChunk(b);
+            default: return Resp.error(404, "unknown endpoint");
+        }
+    }
+
+    /** name|size|mtime|bundled, one line per *.dat (the format the page's own shell listing produced). */
+    private String geoList() throws IOException {
+        File[] fs = geoDir().listFiles();
+        if (fs == null) return "";
+        Arrays.sort(fs);
+        StringBuilder sb = new StringBuilder();
+        for (File f : fs) {
+            if (!GEO_NAME_RE.matcher(f.getName()).matches() || !f.isFile()) continue;
+            File bundled = new File(new File(engine.moddir(), "bin"), f.getName());
+            boolean same = bundled.isFile() && bundled.length() == f.length() && sameContent(f, bundled);
+            sb.append(f.getName()).append('|').append(f.length()).append('|').append(f.lastModified() / 1000).append('|')
+                    .append(same ? 1 : 0).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static boolean sameContent(File a, File b) throws IOException {
+        try (java.io.InputStream x = new java.io.FileInputStream(a); java.io.InputStream y = new java.io.FileInputStream(b)) {
+            byte[] p = new byte[64 << 10], q = new byte[64 << 10];
+            for (;;) {
+                int n = x.read(p);
+                if (n < 0) return y.read() < 0;
+                int got = 0;
+                while (got < n) {
+                    int m = y.read(q, got, n - got);
+                    if (m < 0) return false;
+                    got += m;
+                }
+                if (!Arrays.equals(Arrays.copyOf(p, n), Arrays.copyOf(q, n))) return false;
+            }
+        }
+    }
+
+    /** geoip.dat / geosite.dat: put a copy of the bundled file back (the engine also does this at every start). */
+    private void reseed(String name) throws IOException {
+        if (!name.equals("geoip.dat") && !name.equals("geosite.dat")) return;
+        File src = new File(new File(engine.moddir(), "bin"), name);
+        if (!src.isFile()) return;
+        File d = geoDir();
+        //noinspection ResultOfMethodCallIgnored
+        d.mkdirs();
+        File tmp = new File(d, name + ".new");
+        Files.copy(src.toPath(), tmp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        engine.geoFinalize(tmp);
+        Files.move(tmp.toPath(), new File(d, name).toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** Same sanity checks as the native importer: not tiny, and a protobuf list (first byte 0x0a). */
+    private String installGeo(File src, String name) throws IOException {
+        try {
+            if (src.length() < 16) return "FAIL_SIZE";
+            int first;
+            try (java.io.InputStream in = new java.io.FileInputStream(src)) {
+                first = in.read();
+            }
+            if (first != 0x0a) return "FAIL_FORMAT";
+            File d = geoDir();
+            //noinspection ResultOfMethodCallIgnored
+            d.mkdirs();
+            d.setReadable(true, false);
+            d.setExecutable(true, false);
+            File tmp = new File(d, name + ".new");
+            if (!src.equals(tmp)) {
+                try {
+                    Files.move(src.toPath(), tmp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    Files.copy(src.toPath(), tmp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            engine.geoFinalize(tmp);
+            try {
+                Files.move(tmp.toPath(), new File(d, name).toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                Files.deleteIfExists(tmp.toPath());
+                return "FAIL_MV";
+            }
+            return "OK";
+        } finally {
+            Files.deleteIfExists(src.toPath());
+        }
+    }
+
+    private Resp geoDownload(Map<String, Object> b) {
+        String url = b.get("url") instanceof String ? (String) b.get("url") : "";
+        if (!url.matches("^https?://[^\\s'\"`$\\\\]+$") || url.length() > 4096) return Resp.error(400, "bad URL");
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("url", url);
+        o.put("schemes", "http,https");
+        o.put("blockLocal", Boolean.TRUE);
+        o.put("maxRedirects", num(b.get("maxRedirects"), 5, 0, 5));
+        o.put("connectTimeoutMs", 15_000L);
+        o.put("timeoutMs", 600_000L);
+        o.put("maxBytes", MAX_GEO_BYTES);
+        File sd = stageDir();
+        //noinspection ResultOfMethodCallIgnored
+        sd.mkdirs();
+        File[] old = sd.listFiles();                                   // leftovers of interrupted downloads
+        if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 3_600_000L) f.delete();
+        byte[] rnd = new byte[8];
+        new java.security.SecureRandom().nextBytes(rnd);
+        StringBuilder h = new StringBuilder();
+        for (byte x : rnd) h.append(String.format("%02x", x));
+        File dest = new File(sd, "dl_" + h + ".part");
+        if (!downloadSlots.tryAcquire()) return Resp.error(429, "a download is already running");
+        try {
+            RemoteEngine.Result x = engine.download(MiniJson.write(o), dest);
+            return Resp.json(200, MiniJson.obj("ok", x.code == 0, "code", (long) x.code, "path", x.code == 0 ? dest.getPath() : "", "meta", x.err));
+        } finally {
+            downloadSlots.release();
+        }
+    }
+
+    /** Upload of a database picked in the browser, in sequential pieces ({@code offset} must be the size so far). */
+    private Resp geoChunk(Map<String, Object> b) throws IOException {
+        String n = nameOf(b, "name");
+        if (n == null) return Resp.error(400, "bad name");
+        long offset = num(b.get("offset"), -1, -1, MAX_GEO_BYTES);
+        if (offset < 0) return Resp.error(400, "bad offset");
+        byte[] data;
+        try {
+            data = Base64.getDecoder().decode(b.get("data") instanceof String ? (String) b.get("data") : "");
+        } catch (IllegalArgumentException e) {
+            return Resp.error(400, "bad data");
+        }
+        if (data.length > MAX_CHUNK) return Resp.error(413, "chunk too large");
+        if (offset + data.length > MAX_GEO_BYTES) return Resp.error(413, "file too large");
+        File d = geoDir();
+        //noinspection ResultOfMethodCallIgnored
+        d.mkdirs();
+        d.setReadable(true, false);
+        d.setExecutable(true, false);
+        File tmp = new File(d, n + ".new");
+        if (offset == 0) {
+            Files.deleteIfExists(tmp.toPath());
+        } else if (!tmp.isFile() || tmp.length() != offset) {
+            return Resp.error(409, "upload out of order");
+        }
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(tmp, true)) {
+            o.write(data);
+        }
+        if (!Boolean.TRUE.equals(b.get("last"))) return Resp.json(200, MiniJson.obj("ok", true, "size", tmp.length()));
+        String res = installGeo(tmp, n);
+        return Resp.json(200, MiniJson.obj("ok", "OK".equals(res), "result", res));
+    }
+
+    // ------------------------------------------------------------ installed apps
+
+    private static final Pattern PKG_RE = Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$");
+    private volatile String appsCache;
+    private volatile long appsAt;
+
+    private Resp apps() throws MiniJson.ParseException {
+        long now = System.currentTimeMillis();
+        String c = appsCache;
+        if (c == null || now - appsAt > 30_000) {
+            c = engine.appsJson();
+            appsCache = c;
+            appsAt = now;
+        }
+        Map<String, Object> o = MiniJson.parseObject("{\"apps\":" + (c == null || c.isEmpty() ? "[]" : c) + "}");
+        o.put("ok", Boolean.TRUE);
+        return Resp.json(200, o);
+    }
+
+    private Resp appIcon(String pkg) {
+        if (pkg.length() > 200 || !PKG_RE.matcher(pkg).matches()) return Resp.error(400, "bad package name");
+        byte[] png = engine.appIcon(pkg);
+        return png == null || png.length == 0 ? Resp.error(404, "no icon") : Resp.bytes("image/png", png);
     }
 
     // ---------------------------------------------------------------- traffic

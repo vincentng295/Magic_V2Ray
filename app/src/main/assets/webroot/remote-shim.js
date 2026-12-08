@@ -11,6 +11,14 @@
     'use strict';
     if (window.ksu) return;                                   // inside the APK: the real bridge is there
 
+    // Core control and HTTP requests may take a while, a geo download longer still; the rest must answer quickly.
+    function timeoutFor(path) {
+        if (path === '/api/geo/download') return 660000;
+        if (/^\/api\/(proxy\/(start|stop|restart|reload)|http)$/.test(path)) return 90000;
+        if (/^\/api\/(probe|geo)\//.test(path)) return 60000;
+        return 20000;
+    }
+
     function xhr(method, path, body, async, cb) {
         var x = new XMLHttpRequest();
         x.open(method, path, !!async);
@@ -27,7 +35,7 @@
         if (async) {
             // No request may hang for ever: a reply lost while the core restarts used to leave the loading overlay up
             // until the page was reloaded. Core control verbs get longer, everything else fails fast.
-            x.timeout = /^\/api\/(proxy\/(start|stop|restart|reload)|http)$/.test(path) ? 90000 : 20000;
+            x.timeout = timeoutFor(path);
             var fail = function (why) { if (cb) cb({ ok: false, error: why, _status: 0 }); };
             x.onload = function () { var r = done(); if (r && cb) cb(r); };
             x.onerror = function () { fail('network error'); };
@@ -147,6 +155,26 @@
         [new RegExp("^rm\\s+-rf\\s+" + WORD + "\\s+" + WORD + "\\s*$"), function (m, cb) { finish(cb, 0, '', ''); }],
         [new RegExp("^mkdir -p " + WORD + " && chmod 700 " + WORD + "$"), function (m, cb) { finish(cb, 0, '', ''); }],
         [new RegExp("^grep -m1 '\\^version=' " + WORD + " \\| cut -d= -f2-$"), function (m, cb) { finish(cb, 0, info.version, ''); }],
+        // ---- Geo databases (geoassets.js): list / delete / rename / install a downloaded file -> /api/geo/*
+        [new RegExp("^cd (" + WORD + ") 2>/dev/null \\|\\| exit 0\nfor f in \\*\\.dat; do[\\s\\S]*$"), function (m, cb) {
+            if (unq(m[1]) !== DATA + '/location_assets') return finish(cb, NOPE, '', 'not allowed');
+            xhr('GET', '/api/geo', null, true, function (r) { finish(cb, 0, r.ok ? r.text : '', r.error); });
+        }],
+        [new RegExp("^rm -f (" + WORD + ")/(" + WORD + ")\n[\\s\\S]*echo ok$"), function (m, cb) {
+            if (unq(m[1]) !== DATA + '/location_assets') return finish(cb, NOPE, '', 'not allowed');
+            xhr('POST', '/api/geo/delete', { name: unq(m[2]) }, true, function (r) { finish(cb, r.ok ? 0 : 1, r.ok ? 'ok' : '', r.error); });
+        }],
+        [new RegExp("^cd (" + WORD + ") 2>/dev/null \\|\\| \\{ echo FAIL; exit 0; \\}\n\\[ -e (" + WORD + ") \\] \\|\\| \\[ -L " + WORD + " \\] && \\{ echo EXISTS; exit 0; \\}\nmv (" + WORD + ") (" + WORD + ") && echo OK \\|\\| echo FAIL[\\s\\S]*$"), function (m, cb) {
+            if (unq(m[1]) !== DATA + '/location_assets') return finish(cb, NOPE, '', 'not allowed');
+            xhr('POST', '/api/geo/rename', { from: unq(m[3]), to: unq(m[4]) }, true, function (r) { finish(cb, 0, r.result || 'FAIL', r.error); });
+        }],
+        // the move into the geo directory after ksu.httpDownload (the file is in the server's download folder)
+        [new RegExp("^umask 022\nmkdir -p (" + WORD + ") && chmod 755 " + WORD + "\ncp -f (" + WORD + ") (" + WORD + ") \\|\\| \\{[\\s\\S]*$"), function (m, cb) {
+            var dir = DATA + '/location_assets', tmp = unq(m[3]);
+            if (unq(m[1]) !== dir || tmp.indexOf(dir + '/') !== 0 || !/\.new$/.test(tmp)) return finish(cb, NOPE, '', 'not allowed');
+            var name = tmp.slice(dir.length + 1, -4);
+            xhr('POST', '/api/geo/install', { src: unq(m[2]), name: name }, true, function (r) { finish(cb, 0, r.result || 'FAIL_DL', r.error); });
+        }],
         // `timeout N '<moddir>/bin/xhuskydg_helper' tcping 'host[,host]' PORT MS 2>/dev/null` (node TCPing, pre-check of Check HTTP)
         [new RegExp("^timeout\\s+[0-9]+\\s+(" + WORD + ")\\s+tcping\\s+(" + WORD + ")\\s+([0-9]{1,5})\\s+([0-9]{1,5})(?:\\s+2>/dev/null)?\\s*$"), function (m, cb) {
             if (unq(m[1]) !== MOD + '/bin/xhuskydg_helper') return finish(cb, NOPE, '', 'not allowed');
@@ -186,19 +214,121 @@
         });
     }
 
+    // ksu.httpDownload(optionsJson, callbackName): only the geo database download uses it. The server downloads into its own
+    // folder and the callback gets (code, path, metaJson); the following "move into place" command is routed to /api/geo/install.
+    function httpDownload(optionsJson, cbId) {
+        var cb = window[cbId];
+        if (typeof cb !== 'function') return;
+        var err = function (m) { cb(1, '', JSON.stringify({ ok: false, error: m })); };
+        var o;
+        try { o = JSON.parse(optionsJson || '{}'); } catch (e) { return err('bad options'); }
+        xhr('POST', '/api/geo/download', { url: o.url, maxRedirects: o.maxRedirects }, true, function (r) {
+            if (r.meta === undefined) return err(r.error || 'download failed');
+            cb(r.code | 0, String(r.path || ''), String(r.meta || '{}'));
+        });
+    }
+
+    // ksu.importGeoFile(target, callbackName): the browser's file picker; the file goes up in pieces (a database can be 20+ MB).
+    // Callback: (0, name, '') | (1, name, reason) ('cancelled' when the dialog was dismissed).
+    function importGeoFile(target, cbId) {
+        var cb = window[cbId];
+        if (typeof cb !== 'function') return;
+        var inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = '.dat';
+        inp.style.display = 'none';
+        document.body.appendChild(inp);
+        var settled = false;
+        function done(code, name, why) {
+            if (settled) return;
+            settled = true;
+            try { document.body.removeChild(inp); } catch (e) { /* gone */ }
+            cb(code, name || '', why || '');
+        }
+        function upload(file, name) {
+            var CH = 3 * 1024 * 1024, off = 0;
+            (function next() {
+                var end = Math.min(off + CH, file.size), last = end >= file.size;
+                var fr = new FileReader();
+                fr.onerror = function () { done(1, name, 'cannot read the file'); };
+                fr.onload = function () {
+                    var data = String(fr.result).replace(/^[^,]*,/, '');
+                    xhr('POST', '/api/geo/chunk', { name: name, offset: off, data: data, last: last }, true, function (r) {
+                        if (r._status === 0) return done(1, name, 'network error');
+                        if (!last) { if (!r.ok) return done(1, name, r.error || 'upload failed'); off = end; return next(); }
+                        if (r.result === 'OK') return done(0, name, '');
+                        done(1, name, r.result === 'FAIL_FORMAT' ? 'not a geo database' : r.result === 'FAIL_SIZE' ? 'file too small'
+                            : (r.error || 'install failed'));
+                    });
+                };
+                fr.readAsDataURL(file.slice(off, end));
+            })();
+        }
+        inp.addEventListener('change', function () {
+            var f = inp.files && inp.files[0];
+            if (!f) return done(1, '', 'cancelled');
+            var name = target || f.name;
+            if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.dat$/.test(name)) return done(1, name, 'invalid file name');
+            upload(f, name);
+        });
+        inp.addEventListener('cancel', function () { done(1, '', 'cancelled'); });
+        // browsers without the 'cancel' event: the page regains focus when the dialog closes; no file by then = dismissed
+        window.addEventListener('focus', function once() {
+            window.removeEventListener('focus', once);
+            setTimeout(function () { if (!settled && !(inp.files && inp.files.length)) done(1, '', 'cancelled'); }, 1500);
+        });
+        inp.click();
+    }
+
+    // Installed apps for the pickers (Exclude apps, routing rules by app): one synchronous request, kept for the page's life.
+    var appsCache = null;
+    function apps() {
+        if (appsCache) return appsCache;
+        var r = xhr('GET', '/api/apps', null, false);
+        appsCache = r && r.ok && Array.isArray(r.apps) ? r.apps : [];
+        return appsCache;
+    }
+    function listPackages(type) {
+        return JSON.stringify(apps().filter(function (a) {
+            return type === 'user' ? !a.isSystem : type === 'system' ? !!a.isSystem : true;
+        }).map(function (a) { return a.packageName; }));
+    }
+    function getPackagesInfo(namesJson) {
+        var want = {};
+        try { JSON.parse(namesJson || '[]').forEach(function (n) { want[n] = true; }); } catch (e) { return '[]'; }
+        return JSON.stringify(apps().filter(function (a) { return want[a.packageName]; }));
+    }
+
+    // <img src="ksu://icon/<package>"> (the APK's own scheme) -> the server's icon endpoint
+    try {
+        var srcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+        if (srcDesc && srcDesc.set) {
+            Object.defineProperty(HTMLImageElement.prototype, 'src', {
+                configurable: true, enumerable: srcDesc.enumerable, get: srcDesc.get,
+                set: function (v) {
+                    v = String(v);
+                    if (v.indexOf('ksu://icon/') === 0) v = '/api/app/icon/' + encodeURIComponent(v.slice(11));
+                    srcDesc.set.call(this, v);
+                }
+            });
+        }
+    } catch (e) { /* icons stay blank */ }
+
     var store = null;
     try { store = window.localStorage; } catch (e) { /* blocked */ }
     window.ksu = {
         exec: exec,
         httpRequest: httpRequest,
+        httpDownload: httpDownload,
+        importGeoFile: importGeoFile,
         mode: function () { return info.mode; },
         moddir: function () { return MOD; },
         datadir: function () { return DATA; },
         stubdir: function () { return info.stubdir; },
         socksLoopback: function () { return info.socks; },
         sdk: function () { return 0; },
-        listPackages: function () { return '[]'; },
-        getPackagesInfo: function () { return '[]'; },
+        listPackages: listPackages,
+        getPackagesInfo: getPackagesInfo,
         getAppSettings: function () { try { return store ? (store.getItem('mv_app_settings') || '') : ''; } catch (e) { return ''; } },
         setAppSettings: function (j) { try { if (store) store.setItem('mv_app_settings', String(j)); } catch (e) { /* ignore */ } },
         toast: function () { },

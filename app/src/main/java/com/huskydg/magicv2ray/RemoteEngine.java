@@ -77,19 +77,57 @@ interface RemoteEngine {
      * because that class needs the Android framework (org.json); the JVM test build has none and overrides this.
      */
     default Result http(String optionsJson) {
-        try {
-            Class<?> c = Class.forName("com.huskydg.magicv2ray.HttpBridge");
-            java.lang.reflect.Method m = c.getDeclaredMethod("request", String.class);
-            m.setAccessible(true);
-            Object reply = m.invoke(null, optionsJson);
-            Class<?> rc = reply.getClass();
-            java.lang.reflect.Field fc = rc.getDeclaredField("code"), fb = rc.getDeclaredField("body"), fm = rc.getDeclaredField("meta");
-            fc.setAccessible(true);
-            fb.setAccessible(true);
-            fm.setAccessible(true);
-            return new Result(fc.getInt(reply), (String) fb.get(reply), (String) fm.get(reply));
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return new Result(1, "", "{\"ok\":false,\"error\":\"HTTP client not available\"}");
-        }
+        return RemoteReflect.reply(RemoteReflect.call("HttpBridge", "request", new Class<?>[]{String.class}, optionsJson));
+    }
+
+    /**
+     * Downloads into {@code dest} with the app's HTTP client (options already reduced by {@link RemoteApi}). Same result
+     * shape as {@link #http}; {@code out} is the file path on success.
+     */
+    default Result download(String optionsJson, File dest) {
+        return RemoteReflect.reply(RemoteReflect.call("HttpBridge", "downloadTo", new Class<?>[]{String.class, File.class}, optionsJson, dest));
+    }
+
+    /** JSON array of the installed apps ({packageName, appLabel, isSystem, uid, versionName, versionCode}). */
+    default String appsJson() {
+        Object o = RemoteReflect.call("RemotePackages", "list", new Class<?>[0]);
+        return o instanceof String ? (String) o : "[]";
+    }
+
+    /** The app's icon as PNG, or null. */
+    default byte[] appIcon(String pkg) {
+        Object o = RemoteReflect.call("RemotePackages", "icon", new Class<?>[]{String.class}, pkg);
+        return o instanceof byte[] ? (byte[]) o : null;
+    }
+
+    /** A geo database was just written: make it readable for the engine (root: owner and SELinux label as well). */
+    default void geoFinalize(File f) {
+        //noinspection ResultOfMethodCallIgnored
+        f.setReadable(true, false);
+        //noinspection ResultOfMethodCallIgnored
+        f.setWritable(true, true);
+    }
+
+    // ---- node probes (Check HTTP / Check IP): a throw-away xray per node, root mode only
+
+    /**
+     * Starts a throw-away xray with {@code configJson} (already checked and rewritten by {@link RemoteApi}) for test
+     * slot {@code slot}; {@code out} is a handle for {@link #probeStop}. It is killed after a time limit anyway.
+     */
+    default Result probeStart(int slot, String configJson) {
+        return new Result(501, "", "node probes need root mode");
+    }
+
+    /** Runs the whole observatory probe: start, wait for the verdict, stop. {@code out} is the helper's output. */
+    default Result probeObs(int slot, String configJson, int waitMs) {
+        return new Result(501, "", "node probes need root mode");
+    }
+
+    default void probeStop(String handle) {
+    }
+
+    /** True for the SOCKS inbound ("127.x.y.z:port") of a probe started with {@link #probeStart} that is still running. */
+    default boolean probeSocks(String addr) {
+        return false;
     }
 }

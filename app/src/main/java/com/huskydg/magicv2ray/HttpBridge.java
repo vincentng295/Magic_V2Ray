@@ -113,6 +113,11 @@ final class HttpBridge {
         return run(optionsJson, f);
     }
 
+    /** Like {@link #download} but into {@code dest} (the root daemon has no Context / cache dir). Blocking; never throws. */
+    static Reply downloadTo(String optionsJson, File dest) {
+        return run(optionsJson, dest);
+    }
+
     private static Reply run(String optionsJson, File dest) {
         final long t0 = System.nanoTime();
         JSONObject meta = new JSONObject();

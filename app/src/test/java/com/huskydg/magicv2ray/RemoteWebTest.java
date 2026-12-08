@@ -1,6 +1,7 @@
 package com.huskydg.magicv2ray;
 
 import java.io.File;
+import java.util.Arrays;
 import java.io.FileOutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -34,6 +35,24 @@ public class RemoteWebTest {
         public String addrInfo() { return "1: lo inet 127.0.0.1/8"; }
         public String socksLoopback() { return "127.17.1.3:808"; }
         public void onConfigChanged() { calls.add("cfgchanged"); }
+        volatile String lastProbeCfg;
+        public Result probeObs(int slot, String cfg, int waitMs) { lastProbeCfg = cfg; return new Result(0, "proxy\t1\t123\n", ""); }
+        public Result probeStart(int slot, String cfg) { lastProbeCfg = cfg; return new Result(0, "0123456789abcdef", "127.17.1." + (10 + slot) + ":" + (21000 + slot)); }
+        public void probeStop(String h) { calls.add("probestop:" + h); }
+        public boolean probeSocks(String addr) { return addr.equals("127.17.1.10:21000"); }
+        public Result download(String opts, File dest) {
+            lastDownload = opts;
+            try {
+                byte[] d = new byte[40]; d[0] = 0x0a;
+                if (opts.contains("tiny")) d = new byte[3];
+                if (opts.contains("wrongformat")) d[0] = 0x00;
+                Files.write(dest.toPath(), d);
+            } catch (Exception e) { return new Result(1, "", "{}"); }
+            return new Result(0, dest.getPath(), "{\"ok\":true}");
+        }
+        volatile String lastDownload;
+        public String appsJson() { return "[{\"packageName\":\"com.a.b\",\"appLabel\":\"Aa\",\"isSystem\":false,\"uid\":10001,\"versionName\":\"1\",\"versionCode\":1}]"; }
+        public byte[] appIcon(String pkg) { return pkg.equals("com.a.b") ? new byte[]{(byte) 0x89, 'P', 'N', 'G'} : null; }
         volatile String lastHttp;
         // HttpBridge needs the Android framework; the test only looks at the options the API hands over.
         public Result http(String o) { lastHttp = o; return new Result(0, "body-ok", "{\"ok\":true,\"status\":200}"); }
@@ -67,6 +86,9 @@ public class RemoteWebTest {
         File dd = new File(tmp, "data"); dd.mkdirs();
         File md = new File(tmp, "mod"); md.mkdirs();
         Files.write(new File(md, "module.prop").toPath(), "id=x\nversion=v6.0.1\n".getBytes());
+        new File(md, "bin").mkdirs();
+        byte[] bundledGeo = new byte[64]; bundledGeo[0] = 0x0a; Arrays.fill(bundledGeo, 1, 64, (byte) 7);
+        Files.write(new File(md, "bin/geoip.dat").toPath(), bundledGeo);
         File apk = new File(tmp, "app.apk");
         try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(apk))) {
             String[][] f = {
@@ -220,6 +242,83 @@ public class RemoteWebTest {
         check("http: bad method", req("POST", "/api/http", "{\"url\":\"https://a.b\",\"method\":\"DELETE\"}", ck, csrf, null).statusCode() == 400);
         check("http: empty url", req("POST", "/api/http", "{\"url\":\"\"}", ck, csrf, null).statusCode() == 400);
         check("http: huge POST body", req("POST", "/api/http", "{\"url\":\"https://a.b\",\"method\":\"POST\",\"body\":\"" + "x".repeat(300_000) + "\"}", ck, csrf, null).statusCode() == 400);
+
+        // ---- node probes
+        java.util.function.Function<String, String> b64 = x -> java.util.Base64.getEncoder().encodeToString(x.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String obsCfg = "{\"inbounds\":[],\"api\":{\"tag\":\"api\",\"listen\":\"127.17.1.10:21000\",\"services\":[\"ObservatoryService\"]},"
+                + "\"observatory\":{\"subjectSelector\":[\"proxy\"],\"probeUrl\":\"https://www.gstatic.com/generate_204\"},\"log\":{\"access\":\"/data/evil\"},\"outbounds\":[]}";
+        r = req("POST", "/api/probe/obs", "{\"slot\":0,\"config\":\"" + b64.apply(obsCfg) + "\"}", ck, csrf, null);
+        check("probe obs ok", r.statusCode() == 200 && r.body().contains("\"ok\":true") && r.body().contains("123"));
+        check("probe obs: log files removed", stub.lastProbeCfg != null && stub.lastProbeCfg.contains("\"loglevel\":\"none\"") && !stub.lastProbeCfg.contains("evil"));
+        String[] badObs = {
+            obsCfg.replace("127.17.1.10:21000", "0.0.0.0:21000"),
+            obsCfg.replace("\"ObservatoryService\"", "\"HandlerService\""),
+            obsCfg.replace("\"inbounds\":[]", "\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"0.0.0.0\",\"port\":1080}]"),
+            obsCfg.replace("\"services\":[\"ObservatoryService\"]", "\"services\":[\"ObservatoryService\",\"StatsService\"]"),
+            "{\"inbounds\":[]}",
+            "not json"};
+        for (int i = 0; i < badObs.length; i++) {
+            check("probe obs refused #" + i, req("POST", "/api/probe/obs", "{\"slot\":0,\"config\":\"" + b64.apply(badObs[i]) + "\"}", ck, csrf, null).statusCode() == 400);
+        }
+        check("probe obs: slot out of range", req("POST", "/api/probe/obs", "{\"slot\":99,\"config\":\"" + b64.apply(obsCfg) + "\"}", ck, csrf, null).statusCode() == 400);
+        check("probe obs: slot must match the address", req("POST", "/api/probe/obs", "{\"slot\":1,\"config\":\"" + b64.apply(obsCfg) + "\"}", ck, csrf, null).statusCode() == 400);
+        check("probe obs: bad base64", req("POST", "/api/probe/obs", "{\"slot\":0,\"config\":\"***\"}", ck, csrf, null).statusCode() == 400);
+        String sockCfg = "{\"inbounds\":[{\"tag\":\"socks-test-in\",\"port\":21000,\"listen\":\"127.17.1.10\",\"protocol\":\"socks\",\"settings\":{\"auth\":\"noauth\",\"udp\":true}}],"
+                + "\"api\":{\"tag\":\"api\",\"listen\":\"0.0.0.0:9999\",\"services\":[\"HandlerService\"]},\"outbounds\":[]}";
+        r = req("POST", "/api/probe/start", "{\"slot\":0,\"config\":\"" + b64.apply(sockCfg) + "\"}", ck, csrf, null);
+        check("probe start ok", r.statusCode() == 200 && r.body().contains("0123456789abcdef") && r.body().contains("127.17.1.10:21000"));
+        check("probe start: foreign API dropped", !stub.lastProbeCfg.contains("9999") && !stub.lastProbeCfg.contains("HandlerService"));
+        check("probe start: inbound on 0.0.0.0 refused", req("POST", "/api/probe/start", "{\"slot\":0,\"config\":\"" + b64.apply(sockCfg.replace("127.17.1.10\"", "0.0.0.0\"")) + "\"}", ck, csrf, null).statusCode() == 400);
+        check("probe start: two inbounds refused", req("POST", "/api/probe/start", "{\"slot\":0,\"config\":\"" + b64.apply(sockCfg.replace("\"inbounds\":[", "\"inbounds\":[{\"protocol\":\"http\",\"port\":8080,\"listen\":\"0.0.0.0\"},")) + "\"}", ck, csrf, null).statusCode() == 400);
+        check("probe stop bad handle", req("POST", "/api/probe/stop", "{\"handle\":\"../../x\"}", ck, csrf, null).statusCode() == 400);
+        check("probe stop", req("POST", "/api/probe/stop", "{\"handle\":\"0123456789abcdef\"}", ck, csrf, null).statusCode() == 200 && calls.contains("probestop:0123456789abcdef"));
+        check("http through a running probe's socks", req("POST", "/api/http", "{\"url\":\"https://icanhazip.com\",\"socks\":\"127.17.1.10:21000\"}", ck, csrf, null).statusCode() == 200);
+        check("http through another probe address refused", req("POST", "/api/http", "{\"url\":\"https://icanhazip.com\",\"socks\":\"127.17.1.11:21001\"}", ck, csrf, null).statusCode() == 400);
+
+        // ---- geo databases
+        File geo = new File(dd, "location_assets");
+        byte[] g1 = new byte[40]; g1[0] = 0x0a; Arrays.fill(g1, 1, 40, (byte) 5);
+        String d1 = java.util.Base64.getEncoder().encodeToString(Arrays.copyOfRange(g1, 0, 25)), d2 = java.util.Base64.getEncoder().encodeToString(Arrays.copyOfRange(g1, 25, 40));
+        check("geo list empty", req("GET", "/api/geo", null, ck, null, null).body().contains("\"text\":\"\""));
+        check("geo chunk 1", req("POST", "/api/geo/chunk", "{\"name\":\"my.dat\",\"offset\":0,\"data\":\"" + d1 + "\",\"last\":false}", ck, csrf, null).statusCode() == 200);
+        check("geo chunk out of order", req("POST", "/api/geo/chunk", "{\"name\":\"my.dat\",\"offset\":7,\"data\":\"" + d2 + "\",\"last\":true}", ck, csrf, null).statusCode() == 409);
+        r = req("POST", "/api/geo/chunk", "{\"name\":\"my.dat\",\"offset\":25,\"data\":\"" + d2 + "\",\"last\":true}", ck, csrf, null);
+        check("geo chunk last installs", r.statusCode() == 200 && r.body().contains("\"result\":\"OK\"") && Arrays.equals(Files.readAllBytes(new File(geo, "my.dat").toPath()), g1) && !new File(geo, "my.dat.new").exists());
+        r = req("GET", "/api/geo", null, ck, null, null);
+        check("geo list shows it, not bundled", r.body().contains("my.dat|40|") && r.body().contains("|0\\n"));
+        check("geo upload wrong format", req("POST", "/api/geo/chunk", "{\"name\":\"bad.dat\",\"offset\":0,\"data\":\"" + java.util.Base64.getEncoder().encodeToString(new byte[40]) + "\",\"last\":true}", ck, csrf, null).body().contains("FAIL_FORMAT") && !new File(geo, "bad.dat").exists());
+        check("geo upload too small", req("POST", "/api/geo/chunk", "{\"name\":\"tiny.dat\",\"offset\":0,\"data\":\"AAo=\",\"last\":true}", ck, csrf, null).body().contains("FAIL_SIZE"));
+        for (String bn : new String[]{"../x.dat", "a/b.dat", "x.txt", ".dat", "a b.dat", ""}) {
+            check("geo bad name: " + bn, req("POST", "/api/geo/chunk", "{\"name\":\"" + bn + "\",\"offset\":0,\"data\":\"AA==\",\"last\":true}", ck, csrf, null).statusCode() == 400);
+        }
+        check("geo rename", req("POST", "/api/geo/rename", "{\"from\":\"my.dat\",\"to\":\"your.dat\"}", ck, csrf, null).body().contains("\"result\":\"OK\"") && new File(geo, "your.dat").isFile() && !new File(geo, "my.dat").exists());
+        Files.write(new File(geo, "other.dat").toPath(), g1);
+        check("geo rename onto existing", req("POST", "/api/geo/rename", "{\"from\":\"your.dat\",\"to\":\"other.dat\"}", ck, csrf, null).body().contains("EXISTS") && new File(geo, "your.dat").isFile());
+        check("geo rename traversal refused", req("POST", "/api/geo/rename", "{\"from\":\"your.dat\",\"to\":\"../evil.dat\"}", ck, csrf, null).statusCode() == 400);
+        check("geo delete", req("POST", "/api/geo/delete", "{\"name\":\"other.dat\"}", ck, csrf, null).statusCode() == 200 && !new File(geo, "other.dat").exists());
+        Files.write(new File(geo, "geoip.dat").toPath(), g1);
+        check("geo delete geoip.dat puts the bundled copy back", req("POST", "/api/geo/delete", "{\"name\":\"geoip.dat\"}", ck, csrf, null).statusCode() == 200 && Arrays.equals(Files.readAllBytes(new File(geo, "geoip.dat").toPath()), bundledGeo));
+        check("geo list: bundled copy flagged", req("GET", "/api/geo", null, ck, null, null).body().contains("geoip.dat|64|") );
+        r = req("POST", "/api/geo/download", "{\"url\":\"https://example.com/geosite-x.dat\"}", ck, csrf, null);
+        String dlPath = jstr(r.body(), "path");
+        check("geo download", r.statusCode() == 200 && dlPath != null && new File(dlPath).isFile() && stub.lastDownload.contains("\"blockLocal\":true") && stub.lastDownload.contains("\"schemes\":\"http,https\""));
+        check("geo download bad url", req("POST", "/api/geo/download", "{\"url\":\"file:///etc/passwd\"}", ck, csrf, null).statusCode() == 400);
+        check("geo download url with a quote", req("POST", "/api/geo/download", "{\"url\":\"https://a.b/x'y.dat\"}", ck, csrf, null).statusCode() == 400);
+        check("geo install", req("POST", "/api/geo/install", "{\"src\":\"" + dlPath + "\",\"name\":\"geosite-x.dat\"}", ck, csrf, null).body().contains("\"result\":\"OK\"") && new File(geo, "geosite-x.dat").isFile() && !new File(dlPath).exists());
+        check("geo install outside the download folder refused", req("POST", "/api/geo/install", "{\"src\":\"" + new File(geo, "your.dat").getPath() + "\",\"name\":\"z.dat\"}", ck, csrf, null).statusCode() == 400 && new File(geo, "your.dat").isFile());
+        check("geo install traversal refused", req("POST", "/api/geo/install", "{\"src\":\"" + new File(dd, "dl/../location_assets/your.dat").getPath() + "\",\"name\":\"z.dat\"}", ck, csrf, null).statusCode() == 400);
+        r = req("POST", "/api/geo/download", "{\"url\":\"https://example.com/tiny.dat\"}", ck, csrf, null);
+        check("geo install: too small", req("POST", "/api/geo/install", "{\"src\":\"" + jstr(r.body(), "path") + "\",\"name\":\"tiny.dat\"}", ck, csrf, null).body().contains("FAIL_SIZE") && !new File(geo, "tiny.dat").exists());
+        check("geo needs csrf", req("POST", "/api/geo/delete", "{\"name\":\"your.dat\"}", ck, null, null).statusCode() == 403);
+
+        // ---- installed apps
+        r = req("GET", "/api/apps", null, ck, null, null);
+        check("apps list", r.statusCode() == 200 && r.body().contains("com.a.b") && r.body().contains("\"uid\":10001"));
+        r = req("GET", "/api/app/icon/com.a.b", null, ck, null, null);
+        check("app icon", r.statusCode() == 200 && r.headers().firstValue("content-type").orElse("").equals("image/png"));
+        check("app icon unknown", req("GET", "/api/app/icon/com.no.such", null, ck, null, null).statusCode() == 404);
+        check("app icon bad name", req("GET", "/api/app/icon/nodots", null, ck, null, null).statusCode() == 400 && req("GET", "/api/app/icon/a..b%2f..", null, ck, null, null).statusCode() == 400);
+        check("apps need a session", req("GET", "/api/apps", null, null, null, null).statusCode() == 401 && req("GET", "/api/app/icon/com.a.b", null, null, null, null).statusCode() == 401);
         check("traffic good", req("POST", "/api/traffic", "{\"verb\":\"traffic_limit\",\"args\":[\"aa:bb:cc:dd:ee:ff\",\"1000\"]}", ck, csrf, null).statusCode() == 200 && calls.contains("traffic:traffic_limit aa:bb:cc:dd:ee:ff 1000"));
 
         // account change
