@@ -128,6 +128,7 @@ public final class RemoteWebService extends Service {
         AppEngine(Context ctx, Runnable onChanged) {
             this.ctx = ctx;
             this.onChanged = onChanged;
+            RemotePackages.setContext(ctx);
         }
 
         @Override public String mode() { return "nonroot"; }

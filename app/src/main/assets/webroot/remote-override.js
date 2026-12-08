@@ -1,6 +1,7 @@
 // Loaded after main.js, only on the remote WebUI. main.js writes its data files with writeFileB64(), which builds
 // a shell command around the content. Remotely there is no shell: the same function becomes one typed PUT of the
 // content to a fixed, named data file (see RemoteApi.FILES). Any other path is refused.
+// It also takes over the node probes (Check HTTP / Check IP), which used to be a root shell script (see the end of the file).
 (function () {
     'use strict';
     if (!window.MV_REMOTE) return;
@@ -11,5 +12,36 @@
         window.MV_REMOTE.xhr('PUT', '/api/files/' + key, { content: String(content) }, true, function (r) {
             if (r.ok) cb('', '', 0); else cb('', r.error || 'write failed', 1);
         });
+    };
+
+    // ---- Check HTTP / Check IP: the page used to start a throw-away xray from a root shell script. Here the server does it
+    // (POST /api/probe/*, root mode) and the HTTP request of a Check IP goes through that probe's SOCKS inbound as before.
+    var X = window.MV_REMOTE.xhr;
+    function post(path, body) { return new Promise(function (resolve) { X('POST', path, body, true, resolve); }); }
+
+    window._startProbeXray = async function (tmpFile, configB64) {
+        var m = /\/(\d+)\.json$/.exec(String(tmpFile));
+        if (!m) return '';
+        var r = await post('/api/probe/start', { slot: +m[1], config: configB64 });
+        return r && r.ok && r.handle ? r.handle : '';
+    };
+    window._stopProbeXray = async function (handle) {
+        if (handle) await post('/api/probe/stop', { handle: String(handle) });
+    };
+    window._runObsProbe = async function (baseCfgStr, probeUrl) {
+        var slot = await _acquireTestSlot();
+        try {
+            var built;
+            try { built = _buildXrayTestInbound(baseCfgStr, slot, 'obs', probeUrl); } catch (e) { return -1; }
+            var finalConfig = await resolveOutboundViaSystemDns(built.configStr, { cache: true, timeoutMs: SYSDNS_PROBE_TIMEOUT_MS });
+            var r = await post('/api/probe/obs', { slot: slot, config: utoa(finalConfig), waitMs: OBS_WAIT_MS });
+            var out = r && r.ok ? String(r.out || '') : '';
+            // "<tag>\t<alive 0|1>\t<delay ms>" lines from the observatory
+            var row = out.split('\n').map(function (l) { return l.trim().split('\t'); }).find(function (f) { return f[0] === OBS_SUBJECT; });
+            var ms = row ? parseInt(row[2], 10) : NaN;
+            return (row && row[1] === '1' && !isNaN(ms) && ms >= 0) ? Math.max(ms, 1) : -1;
+        } finally {
+            _releaseTestSlot(slot);
+        }
     };
 })();
