@@ -12,7 +12,7 @@
 #   ./build.sh --update-helper     -> force rebuild of xhuskydg_helper even if up to date
 #   ./build.sh --update-busybox    -> force rebuild of busybox even if up to date
 #
-# Needs JDK 17, Gradle 8.7+, curl + unzip (BoringSSL download), Go (version from core/xray-core/go.mod) and an
+# Needs JDK 17, Gradle 8.11.1+, curl + unzip (BoringSSL download), Go (version from core/xray-core/go.mod) and an
 # Android SDK (see check_apk_tools below).
 #
 # xray is built from source in core/xray-core (GOOS=android, cgo with the NDK clang). The result is cached per-arch in module/bin/<arch>/xray, stamped in
@@ -95,11 +95,15 @@ need() {
     done
 }
 
+# 16 KB page devices: align the LOAD segments of every executable built here (a no-op for 32-bit ABIs).
+PAGE_LDFLAG="-Wl,-z,max-page-size=16384"
+
 xray_src_hash() {
     {
         find core/xray-core -type f \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) \
             -not -path '*/.git/*' -print0 | sort -z | xargs -0 sha256sum
         go version
+        echo "ldflag=${PAGE_LDFLAG}"
     } | sha256sum | cut -d' ' -f1
 }
 
@@ -132,7 +136,7 @@ build_xray() {
     mkdir -p "$dest"
     ( cd core/xray-core && \
       CGO_ENABLED=1 CC="$cc" GOOS=android GOARCH="$goarch" GOARM=7 GO386=softfloat \
-      go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0" \
+      go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0 -extldflags=${PAGE_LDFLAG}" \
           -o "${root}/${dest}/xray" ./main )
     chmod 0755 "${dest}/xray"
     echo -n "$hash" > "$vfile"
@@ -214,6 +218,7 @@ helper_src_hash() {
             -not -path 'native/curl/*' -not -path 'native/busybox*' -not -path 'native/.build-busybox/*' -print0 | sort -z | xargs -0 sha256sum
       echo "xtables_lock=${MV_XTABLES_LOCK}"
       echo "curl=$(curl_src_hash)"
+      echo "ldflag=${PAGE_LDFLAG}"
       echo "xray_sha256=$(xray_sha256 "$arch")"
     } | sha256sum | cut -d' ' -f1
 }
@@ -266,7 +271,7 @@ build_helper() {
     mkdir -p "$dest"
     # curl's archive comes before BoringSSL (it needs it); zlib is the NDK's static libz.a.
     "$cxx" "${objs[@]}" "native/curl/.build/${arch}/libmvcurl.a" "$BSSL_SSL" "$BSSL_CRYPTO" \
-        -static -Wl,--gc-sections -lz -o "${obj}/xhuskydg_helper"
+        -static -Wl,--gc-sections "$PAGE_LDFLAG" -lz -o "${obj}/xhuskydg_helper"
     "${tc}/llvm-strip" "${obj}/xhuskydg_helper"
     install -m 0755 "${obj}/xhuskydg_helper" "${dest}/xhuskydg_helper"
     echo -n "$hash" > "$vfile"
@@ -353,23 +358,23 @@ check_apk_tools() {
     elif command -v gradle >/dev/null 2>&1; then
         GRADLE_CMD="gradle"
         read -r gmaj gmin < <(gradle --version 2>/dev/null | sed -n 's/^Gradle \([0-9]*\)\.\([0-9]*\).*/\1 \2/p' | head -n 1)
-        if [[ -z "${gmaj:-}" ]] || (( gmaj < 8 || (gmaj == 8 && gmin < 7) )); then
-            problems+=("Gradle ${gmaj:-?}.${gmin:-?} is too old; the Android Gradle Plugin here needs Gradle 8.7+ (8.9 recommended).
-      Install a newer one, e.g.: curl -s https://get.sdkman.io | bash && sdk install gradle 8.9
+        if [[ -z "${gmaj:-}" ]] || (( gmaj < 8 || (gmaj == 8 && gmin < 11) )); then
+            problems+=("Gradle ${gmaj:-?}.${gmin:-?} is too old; the Android Gradle Plugin here needs Gradle 8.11.1+ (8.11.1 recommended).
+      Install a newer one, e.g.: curl -s https://get.sdkman.io | bash && sdk install gradle 8.11.1
       (distro packages such as apt's gradle are usually too old)")
         fi
     else
-        problems+=("Gradle is not installed. Install Gradle 8.9 (needs JDK 17):
-      SDKMAN (Linux/macOS):  curl -s https://get.sdkman.io | bash && sdk install gradle 8.9
+        problems+=("Gradle is not installed. Install Gradle 8.11.1 (needs JDK 17):
+      SDKMAN (Linux/macOS):  curl -s https://get.sdkman.io | bash && sdk install gradle 8.11.1
       Homebrew:              brew install gradle
       Manual:                https://gradle.org/install/   (apt's gradle package is too old)
-      Then re-run ./build.sh. (Optional: 'gradle wrapper --gradle-version 8.9' once, to get ./gradlew.)")
+      Then re-run ./build.sh. (Optional: 'gradle wrapper --gradle-version 8.11.1' once, to get ./gradlew.)")
     fi
 
     if [[ -z "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ]] && ! grep -qs '^sdk.dir=' local.properties; then
         problems+=("Android SDK not found. Set ANDROID_HOME (or sdk.dir in local.properties) to an SDK that has
-      platform android-35 and build-tools:
-      sdkmanager \"platforms;android-35\" \"build-tools;35.0.0\"
+      platform android-36 and build-tools:
+      sdkmanager \"platforms;android-36\" \"build-tools;36.0.0\"
       (the SDK comes with Android Studio, or as the standalone command-line tools:
        https://developer.android.com/studio#command-tools)")
     fi

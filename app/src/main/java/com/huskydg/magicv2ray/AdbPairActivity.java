@@ -43,6 +43,7 @@ public final class AdbPairActivity extends Activity {
         super.onCreate(b);
         setContentView(R.layout.activity_adb_pair);
         applySystemBars();
+        SystemUi.fitSystemBars(this, ((android.view.ViewGroup) findViewById(android.R.id.content)).getChildAt(0));
 
         statusBadge = findViewById(R.id.adb_status_badge);
         statusTitle = findViewById(R.id.adb_status_title);

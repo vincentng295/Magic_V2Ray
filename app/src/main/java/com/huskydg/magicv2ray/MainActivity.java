@@ -1,5 +1,6 @@
 package com.huskydg.magicv2ray;
 
+import android.os.Build;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -250,6 +251,10 @@ public class MainActivity extends Activity {
         lightBars = AppPrefs.hasChrome(this) ? AppPrefs.chromeLight(this) : light;
         paintChrome();
         buildSetupViews();
+        if (Build.VERSION.SDK_INT >= 33) {      // Android 16 no longer calls onBackPressed()
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
         if (RunMode.get(this) == null) {
             showWelcome();          // first launch: let the user pick root / VPN
         } else {
@@ -344,6 +349,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
+        SystemUi.fitSystemBars(this, root);
     }
 
     /** Adds one "+ / -" row per entry to a mode card. */
@@ -820,6 +826,10 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        handleBack();
+    }
+
+    private void handleBack() {
         // The WebUI keeps one history entry per tab / modal (backnav.js): Back closes the top-most
         // modal, then goes back through the tabs. Only on the base page does the app go to the background.
         if (web != null && web.getVisibility() == View.VISIBLE && web.canGoBack()) {

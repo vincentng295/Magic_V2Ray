@@ -203,6 +203,11 @@ public class ProviderBrowserActivity extends Activity {
         configure(web);
         root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        SystemUi.fitSystemBars(this, root);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {      // Android 16 no longer calls onBackPressed()
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
 
         startLoading(b);
     }
@@ -497,6 +502,10 @@ public class ProviderBrowserActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        handleBack();
+    }
+
+    private void handleBack() {
         if (web != null && web.canGoBack()) web.goBack();
         else finish();
     }

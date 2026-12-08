@@ -500,5 +500,6 @@ public class ExternalPromptActivity extends Activity {
 
         root.addView(scroll);
         setContentView(root);
+        SystemUi.fitSystemBars(this, root);
     }
 }
