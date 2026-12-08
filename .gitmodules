@@ -5,3 +5,12 @@
 [submodule "native/curl"]
 	path = native/curl
 	url = https://github.com/vincentng295/curl-android-build.git
+[submodule "native/busybox-jni/selinux"]
+	path = native/busybox-jni/selinux
+	url = https://android.googlesource.com/platform/external/selinux
+[submodule "native/busybox-jni/pcre"]
+	path = native/busybox-jni/pcre
+	url = https://android.googlesource.com/platform/external/pcre
+[submodule "native/busybox"]
+	path = native/busybox
+	url = https://github.com/topjohnwu/ndk-busybox

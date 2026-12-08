@@ -248,6 +248,8 @@ jobs:
             module/bin/*/xray.version
             module/bin/*/xhuskydg_helper
             module/bin/*/xhuskydg_helper.version
+            module/bin/*/busybox
+            module/bin/*/busybox.version
           key: bins-xray-${{ hashFiles('core/xray-core/**') }}-helper-${{ hashFiles('native/**') }}
 
       # Secret MV2R_KEYSTORE_ENV = the whole content of MV2R_KEYSTORE.env
