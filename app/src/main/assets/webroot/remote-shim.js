@@ -324,7 +324,11 @@
         mode: function () { return info.mode; },
         moddir: function () { return MOD; },
         datadir: function () { return DATA; },
-        stubdir: function () { return info.stubdir; },
+        // non-root reports no run dir (""): fall back to <files>/stubs, where NonRootEnv keeps it, so STUB_DIR is never empty
+        stubdir: function () { return info.stubdir || DATA.replace(/\/[^\/]*$/, '') + '/stubs'; },
+        // vars.js calls this at load time in non-root mode. A remote browser has no external-session override files
+        // (nothing under this path is reachable through the API), so it only has to be a string.
+        overrideDir: function () { return DATA.replace(/\/[^\/]*$/, '') + '/override'; },
         socksLoopback: function () { return info.socks; },
         sdk: function () { return 0; },
         listPackages: listPackages,

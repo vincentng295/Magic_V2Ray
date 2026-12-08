@@ -68,7 +68,7 @@ const EXCLUDE_LIST_FILE = `${DATADIR}/excludelist.txt`;
 // settings, exclude list, bypass interfaces and hosts live in OVERRIDE_DIR (root: tmpfs under /dev, gone at reboot;
 // non-root: the cache dir), which the engine reads INSTEAD of the user's file of the same name while the session runs.
 // The user's own files are only read, so ending the session just deletes OVERRIDE_DIR.
-const OVERRIDE_DIR = MV_NONROOT ? ksu.overrideDir() : "/mnt/runtime/magicv2ray/run/override";
+const OVERRIDE_DIR = MV_NONROOT ? (typeof ksu.overrideDir === 'function' ? ksu.overrideDir() : DATADIR + "/../override") : "/mnt/runtime/magicv2ray/run/override";
 // Default User-Agent sent when fetching subscription links, so hosts that
 // gate content on the client (e.g. v2rayNG-only subs) still respond.
 // Per-subscription override lives in profiles[category].useragent.
