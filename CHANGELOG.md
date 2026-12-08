@@ -1,31 +1,33 @@
-# Magic V2Ray v6.0.1 Release Notes
-
-Hot fixes for Infinite Xray restart loop on network changes in root mode: Exclude changing address lifetime timers and deprecated status from network fingerprints to prevent spurious refreshes.
-
-# Magic V2Ray v6.0 Release Notes
+# Magic V2Ray v7.0 Release Notes
 
 ## Security
 
-- **Xray binary verification.** The SHA-256 of each architecture's `xray` binary is now embedded in the helper. The service, `openxtun` and `vpnrun` refuse to start a binary that does not match, and the APK contents are verified at build time. A tampered or replaced core now fails closed instead of running.
+- **Terms of use.** The app now shows the Terms of Use & Disclaimer (`TERM.md`) on first launch and whenever the terms version changes. Nothing runs (root check, module install, engine) until they are accepted; Decline closes the app.
+- **No more fwmark 255.** Xray now runs under a dedicated UID (`999909999`, a user that never exists), so no other VPN (tun0, Tailscale, ...) can ever capture its sockets. Tun redirect rules bypass that UID directly, the "hide proxy ports" REJECT rules exempt it, and `tcping` and node probes run under it as well.
+- **Remote WebUI is locked down by design.** It never starts without a user name and password (stored only as a PBKDF2-HMAC-SHA256 hash), uses HttpOnly / SameSite=Strict session cookies with idle and absolute expiry, a per-session CSRF token, same-origin checks, per-address brute-force lockout, connection limits and a strict CSP. There is no remote shell: every operation is a typed API endpoint with whitelisted verbs, file names and arguments.
+- Remote HTTP requests made on behalf of a browser refuse loopback, link-local and multicast targets (new `blockLocal` option), including every redirect.
 
 ## New
 
-- **Per-user app exclusions.** The Exclude apps tab now finds apps in every Android user: work profiles, Samsung Secure Folder, Xiaomi / Redmi Dual apps and other cloned users. Each app instance is its own row (for example `com.termux` and `com.termux - Island (10)`), so you can search, filter and exclude it independently of its copies. A filter bar lets you show the owner or a single user. Exclusion rules are applied and monitored per instance, each with its own UID, and follow installs and removals as they happen.
-- **Per-user process routing rules.** The `process` field of a routing rule accepts `package@user` (for example `com.termux@10`), and the process picker lists each app instance by Android user. An instance resolves to its own UID (`user × 100000 + appId`). UIDs of clone-only apps found by the exclusion picker are remembered for later.
-- **Configurable DNS for outbound domains.** A new DNS setting controls how the domain of an outbound server (a node, a chain hop) is resolved, defaulting to the device's local resolver. It is used when generating configs and for system-DNS lookups, and the DNS modal is translated. The upstream queries are routed directly, by inbound tag, so they never loop through the tunnel.
-- **Automatic DNS refresh on network change.** Pinned DNS and gateway addresses are re-resolved when connectivity changes, in both root and VPN modes. They are also refreshed before Xray starts (boot, tile and control-app starts). Existing pins are kept when no system resolver is available.
-- **Xray restarts after network handovers**, for example Wi-Fi to mobile data, even when the DNS pins and addresses did not change. Periodic signature checks catch changes that were missed.
-- **External API level 4.**
-  - **Custom outbounds.** `overrides.routing.outbounds` lets an external session define its own outbounds (node URIs, `freedom://localhost` or a `chain://` of nodes) for its routing rules. They live in their own namespace, are never saved and disappear when the session ends. Server addresses and credentials stay out of the session log, and the confirmation dialog repeats the plaintext warning for each one.
-  - **DNS override.** `overrides.traffic.dnsOutboundDomain` sets the DNS servers for outbound domains for the session only.
-  - `getInfo` advertises the new `custom_outbounds` and `dns_outbound_domain` features.
+- **Expose WebUI.** Serve the control board over HTTP so a browser on another device can open it (App settings → Expose WebUI). Configure listen address (IPv4 / IPv6, default `0.0.0.0,::`), port (default 8080), user name and password. Works in root mode (daemon next to the service) and non-root mode (foreground service). The traffic is not encrypted: use it on a trusted network or behind a VPN / tunnel.
+  - Remote pages support node latency / IP checks, geo database management (list, download, upload, rename, delete), installed-app pickers with icons, Xray log reading and clearing, the latency monitor, the Traffic Monitor (root), and clipboard fallbacks for plain-HTTP pages.
+  - A login page with favicon, a logout link, and password change from the remote page.
+  - Firewall bypass rules keep the panel reachable (IPv4 and IPv6) while the engine runs, including during restarts and hotspot use.
+- **Android 17 support.** `targetSdk` / `compileSdk` 37, the `ACCESS_LOCAL_NETWORK` permission is requested in non-root mode, system-bar insets are handled for edge-to-edge, and Back uses the predictive back callback.
+- **16 KB page size support.** Xray, the helper and BusyBox are linked with 16 KB alignment.
+- App favicons (SVG / PNG) for the control board.
 
 ## Improvements
 
-- **Compatible with netd.** The proxy now uses a dedicated mark bit with masked updates and rules, so the mark bits Android's netd already sets are left intact.
-- The default DNS-over-HTTPS endpoints use Cloudflare and Google hostnames instead of IP-based URLs, and both are included in the default outbound DNS domain setting.
-- `dnsParallelQuery` is now disabled by default.
-- DNS refresh and Xray restart events (network change, config refresh, standby, restart, failures) are written to the app log, so they can be followed from the Log tab.
+- **Custom config.json (professional mode).** `sockopt.mark = 255` is no longer required. A leftover mark is reported as a warning and removed when saving.
+- When upgrading from `config.v2.json`, the config is migrated once to `config.v3.json` with `sockopt.mark = 255` stripped. External sessions, exports and the DNS refresh helper use `config.v3.json` too.
+- A pinned upstream interface is now enforced with a UID routing rule instead of an fwmark rule. With "auto", Xray simply follows the default network. Old fwmark rules are removed on upgrade without a reboot.
+- BusyBox is now built from source (`native/busybox`) instead of downloaded, with a separate CI cache.
+- The remote panel no longer hangs during core restarts: requests have timeouts, restarts are followed by status polling, and subprocess output is drained asynchronously.
+
+## Build
+
+- Gradle 9.4.1+, Android Gradle Plugin 9.2.1, Android SDK platform `android-37.0`, NDK r27+ (for BusyBox). Docs updated.
 
 ---
 
