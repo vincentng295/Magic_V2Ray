@@ -149,4 +149,9 @@
     <string name="ext_prompt_policygroup">Policy group · %1$s · %2$d nodes</string>
     <string name="remote_webui_channel">Remote WebUI</string>
     <string name="remote_webui_notif">Remote WebUI is listening</string>
+    <string name="terms_title">Terms of use &amp; disclaimer</string>
+    <string name="terms_agree">I agree</string>
+    <string name="terms_read">Read full terms</string>
+    <string name="terms_decline">Decline</string>
+    <string name="terms_body">By using Magic V2Ray you agree to the following.\n\n1. Magic V2Ray is a free, open-source technical tool. It does not provide servers, proxies, VPN or any content.\n\n2. Root mode changes system networking (iptables, routing, TUN, module files). This can cause loss of connectivity, VoLTE/IMS or hotspot problems, bootloops or data loss. You use it at your own risk; back up your data first.\n\n3. You supply the servers, nodes, subscriptions and rule files. The author does not own or control them and cannot vouch for their safety, legality or privacy. A proxy server can see or log your traffic. Plain (unencrypted) protocols can be read or altered by others.\n\n4. You are solely responsible for complying with the laws that apply to you. Do not use this software for anything unlawful or to harm others.\n\n5. Apps that use the External API are not reviewed by the author. Only allow apps you trust.\n\n6. The software is provided \"AS IS\", without warranty of any kind. It does not guarantee anonymity, security or access to any service.\n\n7. To the maximum extent permitted by law, the author and contributors are not liable for any damage arising from the use of, or inability to use, this software.\n\nThird-party names (Xray, V2Ray, Magisk, KernelSU, Cloudflare, ...) belong to their owners; this project is not affiliated with them. Licensed under GPL-3.0.</string>
 </resources>

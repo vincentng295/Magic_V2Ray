@@ -139,4 +139,9 @@
     <string name="ext_prompt_policygroup">策略群組 · %1$s · %2$d 個節點</string>
     <string name="remote_webui_channel">遠端 WebUI</string>
     <string name="remote_webui_notif">遠端 WebUI 正在監聽</string>
+    <string name="terms_title">使用條款與免責聲明</string>
+    <string name="terms_agree">我同意</string>
+    <string name="terms_read">閱讀全文</string>
+    <string name="terms_decline">拒絕</string>
+    <string name="terms_body">使用 Magic V2Ray 即表示您同意以下內容。\n\n1. Magic V2Ray 是免費的開源技術工具，不提供伺服器、代理、VPN 或任何內容。\n\n2. Root 模式會修改系統網路（iptables、路由、TUN、模組檔案），可能導致連線中斷、VoLTE/IMS 或熱點異常、無限重啟或資料遺失。使用風險由您自行承擔，請先備份資料。\n\n3. 伺服器、節點、訂閱與規則檔案均由您自行提供。作者不擁有也不控制它們，不保證其安全性、合法性或隱私性。代理伺服器可能看到或記錄您的流量。未加密的協定可能被他人讀取或竄改。\n\n4. 您應自行遵守適用於您的法律法規，不得將本軟體用於違法用途或損害他人。\n\n5. 作者不審查使用 External API 的應用程式。請僅授權您信任的應用程式。\n\n6. 本軟體依「現狀」（AS IS）提供，不附帶任何形式的保證。不保證匿名性、安全性或能夠存取任何服務。\n\n7. 在法律允許的最大範圍內，作者及貢獻者不對因使用或無法使用本軟體而產生的任何損害負責。\n\n第三方名稱（Xray、V2Ray、Magisk、KernelSU、Cloudflare 等）歸其所有者所有，本專案與其無關聯。授權條款：GPL-3.0。</string>
 </resources>

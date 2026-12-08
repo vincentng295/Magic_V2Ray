@@ -149,4 +149,9 @@
     <string name="ext_prompt_policygroup">Nhóm chính sách · %1$s · %2$d node</string>
     <string name="remote_webui_channel">WebUI từ xa</string>
     <string name="remote_webui_notif">WebUI từ xa đang mở cổng</string>
+    <string name="terms_title">Điều khoản sử dụng &amp; từ chối trách nhiệm</string>
+    <string name="terms_agree">Tôi đồng ý</string>
+    <string name="terms_read">Đọc toàn văn</string>
+    <string name="terms_decline">Từ chối</string>
+    <string name="terms_body">Khi sử dụng Magic V2Ray, bạn đồng ý với các điều sau.\n\n1. Magic V2Ray là công cụ kỹ thuật mã nguồn mở, miễn phí. Phần mềm không cung cấp máy chủ, proxy, VPN hay bất kỳ nội dung nào.\n\n2. Chế độ root can thiệp vào mạng hệ thống (iptables, định tuyến, TUN, tệp module). Điều này có thể gây mất kết nối, lỗi VoLTE/IMS hoặc hotspot, bootloop hay mất dữ liệu. Bạn tự chịu rủi ro; hãy sao lưu dữ liệu trước.\n\n3. Bạn tự cung cấp máy chủ, node, subscription và tệp luật. Tác giả không sở hữu hay kiểm soát chúng, không bảo đảm về độ an toàn, tính hợp pháp hay quyền riêng tư. Máy chủ proxy có thể thấy hoặc ghi lại lưu lượng của bạn. Giao thức không mã hóa có thể bị người khác đọc hoặc sửa.\n\n4. Bạn tự chịu trách nhiệm tuân thủ pháp luật áp dụng với mình. Không dùng phần mềm cho mục đích bất hợp pháp hoặc gây hại cho người khác.\n\n5. Tác giả không kiểm duyệt các ứng dụng dùng External API. Chỉ cấp quyền cho ứng dụng bạn tin tưởng.\n\n6. Phần mềm được cung cấp \"NGUYÊN TRẠNG\" (AS IS), không kèm bất kỳ bảo đảm nào. Không đảm bảo ẩn danh, bảo mật hay truy cập được một dịch vụ nào đó.\n\n7. Trong phạm vi tối đa pháp luật cho phép, tác giả và người đóng góp không chịu trách nhiệm về bất kỳ thiệt hại nào phát sinh từ việc sử dụng hoặc không thể sử dụng phần mềm.\n\nTên bên thứ ba (Xray, V2Ray, Magisk, KernelSU, Cloudflare, ...) thuộc về chủ sở hữu của chúng; dự án không liên kết với họ. Giấy phép GPL-3.0.</string>
 </resources>

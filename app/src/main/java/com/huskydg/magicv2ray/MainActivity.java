@@ -255,11 +255,47 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
-        if (RunMode.get(this) == null) {
-            showWelcome();          // first launch: let the user pick root / VPN
-        } else {
-            startSetup();
-        }
+        final Runnable proceed = () -> {
+            if (RunMode.get(this) == null) {
+                showWelcome();          // first launch: let the user pick root / VPN
+            } else {
+                startSetup();
+            }
+        };
+        // Nothing runs (no root check, no module install, no engine) until the terms are accepted.
+        if (Terms.accepted(this)) proceed.run(); else showTerms(proceed);
+    }
+
+    /** Terms of use + disclaimer; cannot be dismissed, Decline closes the app. Full text: TERM.md (Terms.URL). */
+    private void showTerms(final Runnable onAccept) {
+        final Context dc = dialogContext();
+        TextView body = new TextView(dc);
+        body.setText(R.string.terms_body);
+        body.setTextSize(14);
+        body.setLineSpacing(0, 1.1f);
+        body.setPadding(dp(20), dp(8), dp(20), dp(8));
+        android.widget.ScrollView sv = new android.widget.ScrollView(dc);
+        sv.addView(body);
+        final AlertDialog dlg = new AlertDialog.Builder(dc)
+                .setTitle(R.string.terms_title)
+                .setView(sv)
+                .setCancelable(false)
+                .setPositiveButton(R.string.terms_agree, (d, w) -> {
+                    Terms.accept(this);
+                    onAccept.run();
+                })
+                .setNegativeButton(R.string.terms_decline, (d, w) -> finishAffinity())
+                .setNeutralButton(R.string.terms_read, null)     // listener set below: must not dismiss
+                .create();
+        dlg.show();
+        // Opens the full text in the browser and leaves the dialog up.
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Terms.URL)));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, Terms.URL, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     // ------------------------------------------------------------------ appearance
