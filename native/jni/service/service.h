@@ -15,10 +15,10 @@ bool worker_wait(int stop_fd, unsigned ms);
 int  get_active_interface(char *out, size_t cap);     /* 0 ok, -1 none */
 int  get_upstream_interface(char *out, size_t cap);
 int  read_table_index(const char *iface);             /* -1 if absent */
-int  apply_mark_rule(const char *iface);
-int  refresh_mark_rule(void);
-int  get_marked_interface(char *out, size_t cap);
-void remove_mark_rule(void);                           /* fwmark rule, v4 + v6 */
+int  apply_uid_rule(const char *iface);               /* uidrange MV_XRAY_UID lookup <iface table>; ""/NULL = remove */
+int  refresh_uid_rule(void);
+int  get_routed_interface(char *out, size_t cap);
+void remove_uid_rule(void);                            /* v4 + v6 (and the legacy fwmark 255 rule) */
 void print_netinfo(void);
 void iface_monitor_start(void);
 void iface_monitor_stop(void);

@@ -17,7 +17,7 @@
 #define STUB_DIR       MV_STUB_DIR
 #define RUN_DIR        STUB_DIR "/run"
 #define LOG_DIR        STUB_DIR "/logs"
-#define CONFIG_NAME    "config.v2.json"
+#define CONFIG_NAME    "config.v3.json"   /* v3: no sockopt.mark 255, xray bypasses by its uid (MV_XRAY_UID) */
 
 #define XRAY_LOG_FILE  DATADIR "/xray.log"
 #define SERVICE_LOG    DATADIR "/service.log"
@@ -27,7 +27,7 @@
 #define EXCLUDE_LIST_FILE DATADIR "/excludelist.txt"
 /* Temporary override session (magicv2ray://connect with node / settings overrides). PRIVACY: everything of a
  * session lives ONLY here, in the runtime dir (/mnt tmpfs), so it is gone after a reboot and never touches DATADIR. Files:
- *   config.v2.json, settings.base64, excludelist.txt, bypassIface.txt  -> replace the user's file of that name
+ *   config.v3.json, settings.base64, excludelist.txt, bypassIface.txt  -> replace the user's file of that name
  *   excludelist.session.txt -> apps excluded whether or not the Exclude apps switch is on (e.g. the app that
  *                              serves the SOCKS5 node the engine now dials). */
 #define OVERRIDE_DIR   RUN_DIR "/override"
@@ -49,8 +49,8 @@
 #define APP_DATA_DIR   "/data/data"
 #define RT_TABLES_PATH "/data/misc/net/rt_tables"
 
+/* pref of the `uidrange MV_XRAY_UID lookup <upstream table>` rule (only present while an upstream interface is pinned) */
 #define RULE_PRIORITY  1000
-#define FWMARK         255
 /* Mark that sends a packet into the tun (ip rule pref 1010 -> table 100).
  * It is a single DEDICATED BIT, set with --set-xmark PROXY_MARK/PROXY_MARK and matched with
  * fwmark PROXY_MARK/PROXY_MARK, so every other bit of the mark survives: the netId, the
@@ -105,7 +105,7 @@ int64_t u_mono_ms(void);
 
 /* Override-aware path: OVERRIDE_DIR/<name> when it exists, else `normal`. Writes the result into buf. */
 const char *u_ov_path(char *buf, size_t cap, const char *name, const char *normal);
-/* True while an override session owns the config (its config.v2.json exists). */
+/* True while an override session owns the config (its config.v3.json exists). */
 bool u_ov_active(void);
 
 /* settings.c */

@@ -17,11 +17,13 @@
 #endif
 
 /* xray is started as this uid:gid (after the tun is opened, keeping every Linux capability as ambient caps,
- * see privdrop.h). 9999 is AID_NOBODY: below the app range (10000+), so the "hide proxy ports from apps"
- * REJECT and the per-app exclude logic never touch it; it is always bypassed from the tun (UID_EXCLUDE).
- * gid 0 keeps access to the group-0 files of DATADIR. */
+ * see privdrop.h). 999909999 = user 9999, app id 9999 (userId * 100000 + appId): a user that never exists, so
+ * no VPN (tun0, Tailscale, ...) has a "uidrange" rule covering it and xray's sockets can never be looped into
+ * another VPN. It is the ONLY thing that makes xray bypass xraytun0 (there is no fwmark any more): it is
+ * RETURNed first in XRAY_MARK, and, when an upstream interface is pinned, an `ip rule uidrange <uid> lookup
+ * <table>` sends it out of that interface. gid 0 keeps access to the group-0 files of DATADIR. */
 #ifndef MV_XRAY_UID
-#define MV_XRAY_UID 9999
+#define MV_XRAY_UID 999909999
 #endif
 #ifndef MV_XRAY_GID
 #define MV_XRAY_GID 0

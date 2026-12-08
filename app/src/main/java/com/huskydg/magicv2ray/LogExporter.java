@@ -122,7 +122,7 @@ final class LogExporter {
         if (session) {
             entries.putIfAbsent("session.txt", sessionInfo(c, cfgDir));
         }
-        entries.put("config.json", configJson(cfgDir + "/config.v2.json"));
+        entries.put("config.json", configJson(cfgDir + "/config.v3.json"));
         entries.put("network.txt", networkInfo(nonRoot, datadir, stubdir));
 
         // 3. zip it

@@ -56,7 +56,7 @@ final class RemoteApi {
         m.put("profiles", new String[]{"profiles.base64", "rw"});
         m.put("active", new String[]{"active_config.txt", "rw"});
         m.put("settings", new String[]{"settings.base64", "rw"});
-        m.put("config", new String[]{"config.v2.json", "rw"});
+        m.put("config", new String[]{"config.v3.json", "rw"});
         m.put("hosts", new String[]{"hosts", "rw"});
         m.put("excludelist", new String[]{"excludelist.txt", "rw"});
         m.put("bypassiface", new String[]{"bypassIface.txt", "rw"});

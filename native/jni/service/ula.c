@@ -49,8 +49,8 @@ static int route_apply(const char *iface, const struct in6_addr *a)
         log_msg("ULA: route add failed on %s", iface);
         return -1;
     }
-    nl_rule block = NL_RULE(AF_INET6); block.action = FR_ACT_UNREACHABLE; block.has_mark = true;
-    block.mark = FWMARK; block.pref = ULA_BLOCK_PREF;
+    nl_rule block = NL_RULE(AF_INET6); block.action = FR_ACT_UNREACHABLE; block.has_uid = true;   /* xray must not see the decoy route */
+    block.uid_lo = block.uid_hi = MV_XRAY_UID; block.pref = ULA_BLOCK_PREF;
     nl_rule look = NL_RULE(AF_INET6); look.table = ULA_TABLE; look.pref = ULA_RULE_PREF;
     int b = nl_rule_add(&block), l = nl_rule_add(&look);      /* EEXIST when already present: fine */
     if ((b < 0 && b != -EEXIST) || (l < 0 && l != -EEXIST))

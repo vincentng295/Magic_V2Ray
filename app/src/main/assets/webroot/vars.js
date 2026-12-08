@@ -6,7 +6,8 @@ const DATADIR = MV_NONROOT ? ksu.datadir() : "/data/adb/magic_v2ray";
 const PROFILES_FILE = `${DATADIR}/profiles.base64`;
 const SETTINGS_FILE = `${DATADIR}/settings.base64`;
 const ACTIVE_FILE = `${DATADIR}/active_config.txt`;
-const CONFIG_JSON = `${DATADIR}/config.v2.json`;
+const CONFIG_JSON = `${DATADIR}/config.v3.json`;
+const LEGACY_CONFIG_JSON = `${DATADIR}/config.v2.json`;   // before v3: carried over once, minus sockopt.mark 255
 const IP_HUNT_FILE = `${DATADIR}/ip_hunt.list`;
 // User-managed geo databases (geoip.dat, geosite.dat, extra *.dat for "ext:"). The engine reads this directory
 // through XRAY_LOCATION_ASSET; anything xray is run for by hand (node probes) must point at it too.
@@ -159,7 +160,7 @@ let advSettings = {
     // interface list (see applyBypassIfaceForm in main.js).
     bypassVpnService: true,
     // Network tab, "Upstream network interface". The interface Xray's own
-    // egress (fwmark 255) is pinned to by service.sh (apply_mark_rule).
+    // egress is pinned to (uid 999909999 -> that interface's table, see iface.c apply_uid_rule).
     // "auto" (default) = follow the system's default network and re-pin on
     // every handover; anything else is an interface name such as wlan0 or
     // rmnet_data0. If the named interface is not up, service.sh falls back
@@ -421,7 +422,7 @@ const TRAFFIC_SETTINGS_DEFAULTS = Object.freeze(
 
 // Starting point offered by the "Load template" button in professional mode.
 // Mirrors the skeleton convert_uri_to_xray_json() produces, so a user can
-// edit rather than invent: fwmark 255 on every dialing outbound, the tun-in
+// edit rather than invent: the tun-in
 // inbound bound to xraytun0, and the socks-test-in inbound the latency/IP
 // test buttons dial into.
 const customConfigTemplate = () => `{
@@ -467,14 +468,14 @@ const customConfigTemplate = () => `{
         "network": "tcp",
         "security": "tls",
         "tlsSettings": { "serverName": "example.com" },
-        "sockopt": { "mark": 255, "dialerProxy": "direct" }
+        "sockopt": { "dialerProxy": "direct" }
       }
     },
     {
       "tag": "direct",
       "protocol": "freedom",
       "streamSettings": {
-        "sockopt": { "mark": 255, "domainStrategy": "UseIP" }
+        "sockopt": { "domainStrategy": "UseIP" }
       }
     },
     {

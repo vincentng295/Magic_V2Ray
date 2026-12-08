@@ -2,6 +2,10 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <cerrno>
+#include <unistd.h>
+#include "service/paths.h"
+#include "service/privdrop.h"
 
 // Implemented in openxtun.cpp / dnsjson.cpp (renamed from their old main()).
 int run_openxtun(int argc, char* argv[]);
@@ -23,7 +27,7 @@ int run_get_randport(int argc, char* argv[]);
 extern "C" int run_curl(int argc, char* argv[]);
 
 static void print_usage(const char* prog) {
-    std::cerr << "Usage: " << prog << " <service|proxy_control|openxtun|dnsjson|vpnrun|obsprobe|tcping|get_randport|curl> [args...]\n"
+    std::cerr << "Usage: " << prog << " <service|proxy_control|openxtun|dnsjson|vpnrun|obsprobe|tcping|runas|get_randport|curl> [args...]\n"
               << "  " << prog << " service -m <MODDIR> [-f]\n"
               << "  " << prog << " proxy_control <start|stop|restart|reload|status|reapply|...>\n"
               << "  " << prog << " openxtun [--uid N] [--gid N] <tun_name> <xray_cmd> [args...]\n"
@@ -43,6 +47,26 @@ static bool is_applet_name(const std::string& n) {
                                         "openxtun", "proxy_control", "service", "get_randport"};
     for (const char* a : names) if (n == a) return true;
     return false;
+}
+
+// runas [--uid N] <cmd> [args...]: exec <cmd> as MV_XRAY_UID (default) keeping every capability, like xray itself.
+// That uid is bypassed by the tun rules (no fwmark any more), so a probe xray started this way reaches the real
+// network instead of being looped into the proxy. Not root / no ambient caps: the command runs as it is.
+static int run_runas(int argc, char* argv[]) {
+    int i = 1;
+    uid_t uid = MV_XRAY_UID;
+    if (i + 1 < argc && std::string(argv[i]) == "--uid") { uid = (uid_t)std::strtoul(argv[i + 1], nullptr, 10); i += 2; }
+    if (i >= argc) { std::cerr << "Usage: " << argv[0] << " runas [--uid N] <cmd> [args...]\n"; return 2; }
+    if (geteuid() == 0) {
+        mv_priv pv;
+        if (mv_priv_prepare(&pv, uid, MV_XRAY_GID) == 0) {
+            int st = mv_priv_drop(&pv);
+            if (st != MV_PRIV_OK) { std::cerr << "runas: " << mv_priv_step_name(st) << ": " << std::strerror(errno) << "\n"; return 126; }
+        }
+    }
+    execvp(argv[i], &argv[i]);
+    std::cerr << "runas: cannot execute " << argv[i] << ": " << std::strerror(errno) << "\n";
+    return 127;
 }
 
 int main(int argc, char* argv[]) {
@@ -88,6 +112,8 @@ int main(int argc, char* argv[]) {
         return run_vpnrun(sub_argc, sub_argv.data());
     } else if (subcmd == "obsprobe") {
         return run_obsprobe(sub_argc, sub_argv.data());
+    } else if (subcmd == "runas") {
+        return run_runas(sub_argc, sub_argv.data());
     } else if (subcmd == "tcping") {
         return run_tcping(sub_argc, sub_argv.data());
     } else if (subcmd == "get_randport") {

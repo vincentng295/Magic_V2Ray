@@ -124,7 +124,7 @@ static void do_fast(const char *c, out_t *o)
 static void do_job(const char *c, out_t *o)
 {
     if (!strcmp(c, "wait")) return;
-    if (!strcmp(c, "apply_cur_iface") || !strcmp(c, "reapply")) { log_msg("re-applying mark rule"); LOCKED(refresh_mark_rule()); return; }
+    if (!strcmp(c, "apply_cur_iface") || !strcmp(c, "reapply")) { log_msg("re-applying uid rule"); LOCKED(refresh_uid_rule()); return; }
     if (!strcmp(c, "start")) {
         if (proc_running("xray")) { OUT(o, "running"); return; }
         /* a temporary override session (README "Control from other apps") may be the only config there is */

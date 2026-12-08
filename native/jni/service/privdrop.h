@@ -4,11 +4,11 @@
  * valid C and C++. Typical use, in a fork()ed child right before execve():
  *
  *     mv_priv pv;
- *     if (mv_priv_prepare(&pv, 9999, 0) == 0) { ... fork ...; child: mv_priv_drop(&pv) ... execve }
+ *     if (mv_priv_prepare(&pv, MV_XRAY_UID, 0) == 0) { ... fork ...; child: mv_priv_drop(&pv) ... execve }
  *
  * Why ambient caps: execve() of a normal (non-setuid, no file caps) binary by a non-root uid clears the
  * permitted/effective sets, unless the caps are in the AMBIENT set (Linux >= 4.3). xray needs
- * CAP_NET_ADMIN (SO_MARK on its own sockets, which is how it bypasses the tun) and CAP_NET_RAW, and
+ * CAP_NET_ADMIN and CAP_NET_RAW (it bypasses the tun by its uid, not by a mark), and
  * CAP_DAC_OVERRIDE / CAP_DAC_READ_SEARCH to still read root-only paths (/data/adb, /mnt/runtime).
  *
  * mv_priv_prepare() does everything that is not async-signal-safe and must run in the parent.

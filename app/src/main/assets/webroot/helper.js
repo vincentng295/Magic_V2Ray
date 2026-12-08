@@ -571,7 +571,6 @@ function convert_chain_hops_to_xray_json(hops, optional_settings, is_nonroot = f
         o.tag = (i === last) ? "proxy" : "proxy-hop" + (i + 1);
         o.streamSettings = o.streamSettings || {};
         o.streamSettings.sockopt = o.streamSettings.sockopt || {};
-        o.streamSettings.sockopt.mark = 255;
         // Hop 1 dials the internet directly; hop k dials through hop k-1.
         o.streamSettings.sockopt.dialerProxy = (i === 0) ? "direct" : outs[i - 1].tag;
     });
@@ -1246,8 +1245,8 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
 
     // Built-in "no proxy" node (freedom://…): xray-core is used purely as a
     // router. The `proxy` outbound is a freedom outbound, so both `proxy` and
-    // `direct` egress on the underlying network; mark 255 keeps its own
-    // sockets out of the tun redirect, exactly like the real `direct`
+    // `direct` egress on the underlying network; xray itself runs as the
+    // bypassed uid (no sockopt.mark needed), exactly like the real `direct`
     // outbound built further down.
     const isDirectOnly = /^freedom:\/\//i.test(uri);
 
@@ -1258,7 +1257,6 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 protocol: "freedom",
                 streamSettings: {
                     sockopt: {
-                        mark: 255,
                         "domainStrategy": "UseIP",
                         "happyEyeballs": { ...FREEDOM_HAPPY_EYEBALLS }
                     }
@@ -1288,7 +1286,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 streamSettings: {
                     network: c.net || "tcp",
                     security: c.tls || "none",
-                    sockopt: { mark: 255, "dialerProxy": "direct" }
+                    sockopt: { "dialerProxy": "direct" }
                 }
             };
 
@@ -1385,7 +1383,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 streamSettings: { 
                     network: net, 
                     security: sec,
-                    sockopt: { mark: 255, "dialerProxy": "direct" }
+                    sockopt: { "dialerProxy": "direct" }
                 }
             };
 
@@ -1549,7 +1547,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 },
                 streamSettings: {
                     network: "tcp",
-                    sockopt: { mark: 255, "dialerProxy": "direct" }
+                    sockopt: { "dialerProxy": "direct" }
                 }
             };
 
@@ -1715,7 +1713,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     address: p.get('address') ? p.get('address').split(',') : ["10.0.0.2/32"]
                 },
                 streamSettings: {
-                    sockopt: { mark: 255, "dialerProxy": "direct" }
+                    sockopt: { "dialerProxy": "direct" }
                 }
             };
             if (p.get('reserved')) {
@@ -1778,7 +1776,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     security: "tls",
                     tlsSettings: hyTlsSettings,
                     hysteriaSettings: hySettings,
-                    sockopt: { mark: 255, "dialerProxy": "direct" }
+                    sockopt: { "dialerProxy": "direct" }
                 }
             };
 
@@ -1893,7 +1891,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     security: "tls",
                     tlsSettings: mqTls,
                     masqueSettings,
-                    sockopt: { mark: 255, "dialerProxy": "direct" }
+                    sockopt: { "dialerProxy": "direct" }
                 }
             };
         }
@@ -1917,7 +1915,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 },
                 streamSettings: {
                     network: "tcp",
-                    sockopt: { mark: 255, "dialerProxy": "direct" }
+                    sockopt: { "dialerProxy": "direct" }
                 }
             };
         }
@@ -1940,7 +1938,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 streamSettings: {
                     network: "tcp",
                     security: u.protocol === 'https:' ? "tls" : "none",
-                    sockopt: { mark: 255, "dialerProxy": "direct" }
+                    sockopt: { "dialerProxy": "direct" }
                 }
             };
             if (u.protocol === 'https:') {
@@ -2178,7 +2176,6 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 "tag": "direct",
                 "streamSettings": {
                     "sockopt": { 
-                        mark: 255,
                         "domainStrategy": "UseIP",
                         "happyEyeballs": { ...FREEDOM_HAPPY_EYEBALLS }
                     }

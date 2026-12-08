@@ -642,7 +642,7 @@ function applyActiveConfig(options = {}) {
     }
     showLoading(t("toast_reload_xray"));
 
-    finalizeConfigDns(res.config).then(finalConfig => writeFileB64(CONFIG_JSON, finalConfig, () => {
+    finalizeConfigDns(res.config).then(finalConfig => writeFileB64(CONFIG_JSON, _dropMark255Text(finalConfig), () => {
         if (sessionOn) {
             hideLoading();
             showToast(t('ext_select_deferred'), 'info');
@@ -755,21 +755,16 @@ function validateCustomConfig(text) {
     }
     if (tunIn.tag !== 'tun-in') warnings.push(t('pro_warn_tun_tag'));
 
-    // Every outbound that actually dials a socket must carry fwmark 255,
-    // otherwise its own packets are caught by the tun redirect rules and
-    // loop back into Xray instead of leaving via the real interface.
-    // (Non-root mode has no fwmark rules: the app is excluded from the VPN instead, and the
-    // marks are stripped before xray starts, so they are not required.)
+    // There is no fwmark any more: xray runs as its own uid (999909999), which the tun rules always bypass.
+    // A sockopt.mark = 255 left over from a config.v3.json would send the socket to netId 255 (no such network),
+    // so it is only warned about here and removed from the saved config.
     const dialing = outbounds.filter(o => o && o.protocol !== 'blackhole' && o.protocol !== 'dns');
-    const marked = dialing.filter(o => o.streamSettings?.sockopt?.mark === 255);
-    if (!MV_NONROOT && dialing.length && !marked.length) {
-        return { ok: false, error: t('pro_err_no_mark'), warnings };
-    }
-    if (!MV_NONROOT) dialing.forEach(o => {
-        if (o.streamSettings?.sockopt?.mark !== 255) {
+    dialing.forEach(o => {
+        if (o.streamSettings?.sockopt?.mark === 255) {
             warnings.push(t('pro_warn_mark', { tag: o.tag || o.protocol || '?' }));
         }
     });
+    _stripMark255(cfg);
 
     const socksIn = inbounds.find(i => i && i.protocol === 'socks' && i.tag === 'socks-test-in');
     if (!socksIn) warnings.push(t('pro_warn_no_socks'));
@@ -933,8 +928,16 @@ function loadState(callback) {
                         console.warn("[loadState] settings corrupt, falling back to defaults.");
                     }
                 }
-                execShell(`cat '${CONFIG_JSON}' 2>/dev/null || echo ''`, (configRaw) => {
-                    customConfigText = (configRaw || '').trim();
+                // config.v3.json missing but an older config.v2.json exists: carry it over without its fwmark 255
+                const cfgCmd = `if [ -s '${CONFIG_JSON}' ]; then echo V4; cat '${CONFIG_JSON}'; else echo V2; cat '${LEGACY_CONFIG_JSON}' 2>/dev/null; fi`;
+                execShell(cfgCmd, (configOut) => {
+                    const nl = (configOut || '').indexOf('\n');
+                    const legacy = (configOut || '').slice(0, nl < 0 ? undefined : nl).trim() === 'V2';
+                    customConfigText = (nl < 0 ? '' : configOut.slice(nl + 1)).trim();
+                    if (legacy && customConfigText) {
+                        customConfigText = _dropMark255Text(customConfigText);
+                        writeFileB64(CONFIG_JSON, customConfigText, () => {});
+                    }
                     execShell(`cat '${HOSTS_FILE}' 2>/dev/null || echo ''`, (hostsRaw) => {
                         initHostsFileIfNeeded(hostsRaw || '', (finalText) => {
                             hostsFileText = finalText;
@@ -1052,7 +1055,7 @@ async function rerollSocksLoopbackUi() {
     }
     refreshSocksLoopbackUi();
     showToast(t('toast_socks_loopback_rolled'), 'success');
-    // Rebuild config.v2.json with the new endpoint; restart the engine only if it is running (it starts
+    // Rebuild config.v3.json with the new endpoint; restart the engine only if it is running (it starts
     // listening on the new endpoint then; the APK pins the inbound even if the config were stale).
     applyActiveConfig({ force: true, onlyIfRunning: true });
 }
@@ -6306,6 +6309,24 @@ function _releaseTestSlot(slot) {
     else _nodeTestSlotBusy[slot] = false;
 }
 
+// config.v3.json has no fwmark: xray bypasses the tun by its uid. Removes every sockopt.mark === 255 (what config.v3.json
+// required on each outbound) from an object, returns how many.
+function _stripMark255(o) {
+    if (Array.isArray(o)) return o.reduce((n, x) => n + _stripMark255(x), 0);
+    if (!o || typeof o !== 'object') return 0;
+    let n = 0;
+    if (o.sockopt && typeof o.sockopt === 'object' && o.sockopt.mark === 255) { delete o.sockopt.mark; n++; }
+    Object.keys(o).forEach(k => { n += _stripMark255(o[k]); });
+    return n;
+}
+// Same on a JSON text; the text is returned untouched when there is nothing to remove or it is not JSON.
+function _dropMark255Text(text) {
+    try {
+        const o = JSON.parse(text);
+        return _stripMark255(o) ? JSON.stringify(o, null, 2) : text;
+    } catch (e) { return text; }
+}
+
 // Non-root: a process without CAP_NET_ADMIN cannot set SO_MARK (EPERM on every dial), and the
 // marks are meaningless there anyway (the app is outside the VPN), so probes drop them.
 function _stripSockoptMarks(o) {
@@ -6465,7 +6486,7 @@ function _buildProbeScript(tmpFile, configB64, innerCmd, settleSec = 1) {
         else
             export XRAY_LOCATION_ASSET=${shQuote(MODDIR + '/bin')}
         fi
-        ${MODDIR}/bin/xray run -c ${shQuote(tmpFile)} >/dev/null 2>&1 &
+        ${MV_NONROOT ? '' : MODDIR + '/bin/xhuskydg_helper runas '}${MODDIR}/bin/xray run -c ${shQuote(tmpFile)} >/dev/null 2>&1 &
         XPID=$!
         ${settleSec > 0 ? `sleep ${settleSec}` : ''}
         ${innerCmd}
@@ -6492,7 +6513,7 @@ async function _startProbeXray(tmpFile, configB64) {
         else
             export XRAY_LOCATION_ASSET=${shQuote(MODDIR + '/bin')}
         fi
-        ${MODDIR}/bin/xray run -c ${shQuote(tmpFile)} >/dev/null 2>&1 &
+        ${MV_NONROOT ? '' : MODDIR + '/bin/xhuskydg_helper runas '}${MODDIR}/bin/xray run -c ${shQuote(tmpFile)} >/dev/null 2>&1 &
         XPID=$!
         ( sleep ${PROBE_XRAY_TTL_S}
           grep -qa ${shQuote(tmpFile)} /proc/$XPID/cmdline 2>/dev/null && kill -9 $XPID 2>/dev/null

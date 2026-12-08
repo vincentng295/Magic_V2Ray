@@ -9,7 +9,7 @@ import java.io.File;
  * Root mode: started by the service daemon when the network changed.
  *
  *   CLASSPATH=/data/app/.../base.apk app_process /system/bin --nice-name=mv2r_dnsrefresh \
- *       com.huskydg.magicv2ray.DnsRefreshMain <config.v2.json> <xhuskydg_helper>
+ *       com.huskydg.magicv2ray.DnsRefreshMain <config.v3.json> <xhuskydg_helper>
  *
  * Rewrites the network-dependent part of the config (see {@link DnsRefresh}) and prints one line on stdout:
  * "changed", "unchanged" or "skipped: ...". The daemon restarts xray only on "changed". Touches no other class

@@ -191,7 +191,7 @@ void service_shutdown(void)
 
     pthread_mutex_lock(&g_lock);
     stop_xray();                                     /* kills xray, drops iptables chains, ip rules, ULA, tun */
-    remove_mark_rule();                              /* fwmark rule is kept by stop_xray; not ours any more */
+    remove_uid_rule();                               /* kept by stop_xray; not ours any more */
     release_traffic();                               /* a hard_restart gate must never outlive us */
     traffic_ctl_remove();                            /* device block / limit rules; the saved settings stay */
     traffic_remove();                                /* per-device counting rules (the on / off switch stays) */
@@ -292,7 +292,7 @@ static void run_probe(void)
     printf("xtables lock %s: %s\n", MV_XTABLES_LOCK, u_exists(MV_XTABLES_LOCK) ? "present" : "absent");
 }
 
-static void usage(const char *a0) { fprintf(stderr, "usage: xhuskydg_helper %s [-m MODDIR] [-f] [-p] [--netinfo] [--stop]\n  -m  module dir (default: parent of the dir holding this binary)\n  -f  stay in foreground\n  --stop  stop the running service (xray, monitors, routing rules, mounts)\n  -p  probe xtables access and print diagnostics, then exit\n  --netinfo  print the interface fwmark 255 routes to, with its IPv4/IPv6 addresses, then exit\n", a0); }
+static void usage(const char *a0) { fprintf(stderr, "usage: xhuskydg_helper %s [-m MODDIR] [-f] [-p] [--netinfo] [--stop]\n  -m  module dir (default: parent of the dir holding this binary)\n  -f  stay in foreground\n  --stop  stop the running service (xray, monitors, routing rules, mounts)\n  -p  probe xtables access and print diagnostics, then exit\n  --netinfo  print the interface xray's uid routes to, with its IPv4/IPv6 addresses, then exit\n", a0); }
 
 int run_service(int argc, char **argv)
 {

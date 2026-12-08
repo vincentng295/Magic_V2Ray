@@ -415,8 +415,8 @@ int start_xray(void)
     log_msg("xray (tun=%s) started with pid %d", TUN_NAME, (int)g_xray);
     apply_routing_rules();
     /* upstream setting is saved with settings that force a full restart and
-     * the monitor only reacts to route events: re-pin the fwmark rule here */
-    refresh_mark_rule();
+     * the monitor only reacts to route events: re-pin the uid rule here */
+    refresh_uid_rule();
     apps_monitor_start();
     enabled_set(true);
     notify_app_state();

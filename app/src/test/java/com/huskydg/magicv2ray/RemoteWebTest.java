@@ -173,14 +173,14 @@ public class RemoteWebTest {
 
         // files
         r = req("PUT", "/api/files/config", "{\"content\":\"{\\\"a\\\":1}\"}", ck, csrf, null);
-        check("PUT config", r.statusCode() == 200 && new String(Files.readAllBytes(new File(dd, "config.v2.json").toPath())).equals("{\"a\":1}"));
+        check("PUT config", r.statusCode() == 200 && new String(Files.readAllBytes(new File(dd, "config.v3.json").toPath())).equals("{\"a\":1}"));
         r = req("GET", "/api/files/config", null, ck, null, null);
         check("GET config", jstr(r.body(), "content").equals("{\"a\":1}"));
         check("PUT unknown key", req("PUT", "/api/files/passwd", "{\"content\":\"x\"}", ck, csrf, null).statusCode() == 404);
         check("PUT traversal key", req("PUT", "/api/files/..%2f..%2fetc%2fcron", "{\"content\":\"x\"}", ck, csrf, null).statusCode() == 404);
         check("PUT NUL refused", req("PUT", "/api/files/hosts", "{\"content\":\"a\\u0000b\"}", ck, csrf, null).statusCode() == 400);
         check("PUT read-only refused", req("PUT", "/api/files/iphunt", "{\"content\":\"x\"}", ck, csrf, null).statusCode() == 403);
-        check("DELETE file", req("DELETE", "/api/files/config", null, ck, csrf, null).statusCode() == 200 && !new File(dd, "config.v2.json").exists());
+        check("DELETE file", req("DELETE", "/api/files/config", null, ck, csrf, null).statusCode() == 200 && !new File(dd, "config.v3.json").exists());
         check("no tmp files left", dd.list((d, n) -> n.contains(".tmp.")).length == 0);
 
         // traffic

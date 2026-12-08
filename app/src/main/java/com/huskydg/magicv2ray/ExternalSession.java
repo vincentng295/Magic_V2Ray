@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  * <p>A connect request is only ever a <em>request</em>: it is parked here, handed to the WebUI
  * (which owns config generation and shows the confirmation) and never acted on by itself. The
  * node of an external session is temporary: the user's profiles and selected node are not touched.
- * Only the generated config.v2.json is swapped (the previous one is kept in config.base.json), so
+ * Only the generated config.v3.json is swapped (the previous one is kept in config.base.json), so
  * ending the session, from anywhere, puts the previous node back without needing the WebUI.
  *
  * <p>Who called: Android does not tell a website from the browser that opened it, so a caller is
@@ -994,7 +994,7 @@ final class ExternalSession {
         RootShell.init(c);
         String d = RunMode.isNonRoot(c) ? NonRootEnv.datadir(c).getPath() : ModuleInstaller.DATADIR;
         RootShell.run("D=" + RootShell.sq(d) + "\n"
-                + "if [ -f \"$D/" + BASE_FILE + "\" ]; then cp -f \"$D/" + BASE_FILE + "\" \"$D/config.v2.json\" && chmod 600 \"$D/config.v2.json\"; fi\n"
+                + "if [ -f \"$D/" + BASE_FILE + "\" ]; then cp -f \"$D/" + BASE_FILE + "\" \"$D/config.v3.json\" && chmod 600 \"$D/config.v3.json\"; fi\n"
                 + "rm -f \"$D/" + BASE_FILE + "\" \"$D/excludelist.session.txt\"\n", 30_000);
     }
 

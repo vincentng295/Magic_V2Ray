@@ -60,7 +60,7 @@
 
     var FILES = {
         'profiles.base64': 'profiles', 'active_config.txt': 'active', 'settings.base64': 'settings',
-        'config.v2.json': 'config', 'hosts': 'hosts', 'excludelist.txt': 'excludelist',
+        'config.v3.json': 'config', 'hosts': 'hosts', 'excludelist.txt': 'excludelist',
         'bypassIface.txt': 'bypassiface', 'autocheck_sublist.txt': 'autocheck',
         'pending_sublist.txt': 'pending', 'ip_hunt.list': 'iphunt'
     };

@@ -14,13 +14,14 @@
 // Differences from the Java original:
 //  * the name is resolved BEFORE the clock starts, so the number is the TCP
 //    handshake alone (Java's InetSocketAddress(host, port) hides the DNS time in it);
-//  * the socket carries fwmark 255 (the mark xray's own outbound sockets use, see
-//    FWMARK in service/common.h), so in root mode the probe leaves through the real
-//    interface instead of being looped into the proxy by the tproxy/tun rules and
-//    measuring the tunnel. Without CAP_NET_ADMIN (non-root mode, where the app is
-//    already outside the VPN) the setsockopt fails and is ignored.
+//  * after the name is resolved, a root process switches to xray's own uid (MV_XRAY_UID in
+//    service/paths.h), the uid the tun rules always bypass, so in root mode the probe leaves
+//    through the real interface instead of being looped into the proxy and measuring the
+//    tunnel. When not root (non-root mode, where the app is already outside the VPN) the
+//    switch is skipped.
 
 #include <arpa/inet.h>
+#include "service/paths.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -39,7 +40,6 @@
 
 namespace {
 
-const int kProbeMark = 255;
 const int kDefaultTimeoutMs = 1000;   // v2rayNG: socketConnectTime(url, port, 1000)
 
 int64_t now_us() {
@@ -53,8 +53,6 @@ int64_t now_us() {
 int64_t connect_once(const addrinfo* ai, int64_t deadline_us) {
     int fd = socket(ai->ai_family, SOCK_STREAM | SOCK_CLOEXEC, ai->ai_protocol);
     if (fd < 0) return -1;
-    int mark = kProbeMark;
-    setsockopt(fd, SOL_SOCKET, SO_MARK, &mark, sizeof(mark));   // best effort
     int fl = fcntl(fd, F_GETFL, 0);
     if (fl < 0 || fcntl(fd, F_SETFL, fl | O_NONBLOCK) < 0) { close(fd); return -1; }
 
@@ -121,6 +119,8 @@ int run_tcping(int argc, char* argv[]) {
     // The timeout budgets the connect phase only (DNS is already done).
     int64_t deadline = now_us() + (int64_t)timeout_ms * 1000;
     int64_t best = -1;
+    // Names are resolved (as the caller, netd answers it); now leave the tun's reach: xray's uid is bypassed.
+    if (geteuid() == 0) (void)!setresuid(MV_XRAY_UID, MV_XRAY_UID, MV_XRAY_UID);
     for (addrinfo* res : lists) {
         for (const addrinfo* ai = res; ai && best < 0; ai = ai->ai_next) {
             if (ai->ai_family != AF_INET && ai->ai_family != AF_INET6) continue;

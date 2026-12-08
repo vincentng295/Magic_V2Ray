@@ -1,7 +1,7 @@
 /* xray's output, kept in the service itself (this replaces the separate `logservice` daemon).
  *
  * An anonymous pipe, no FIFO file and no control pipe of its own: the service creates it once (xlog_init), hands
- * the WRITE end to xray as stdout / stderr (it is inherited, so xray running as uid 9999 needs no path
+ * the WRITE end to xray as stdout / stderr (it is inherited, so xray running as MV_XRAY_UID needs no path
  * and no permission for it) and keeps a thread reading the other end into a ring buffer in RAM. The service's own
  * log_msg() lines go into the same pipe. The service keeps the write end open for its whole life, so the reader
  * never sees EOF when xray exits or is replaced.

@@ -81,39 +81,48 @@ int get_active_interface(char *out, size_t cap)
     return 0;
 }
 
-void remove_mark_rule(void)
+/* ---- xray's egress: `ip rule pref RULE_PRIORITY uidrange MV_XRAY_UID lookup <table of the upstream>` ----
+ * xray has no fwmark any more: it runs as MV_XRAY_UID (a uid no VPN covers) and is RETURNed first in XRAY_MARK.
+ * With the upstream on "auto" nothing else is needed: its sockets follow netd's default network. Only when an
+ * interface is pinned (settings "upstreamIface") the rule below sends xray out of that interface's table. */
+void remove_uid_rule(void)
 {
     nl_rule r4 = NL_RULE(AF_INET), r6 = NL_RULE(AF_INET6);
-    r4.has_mark = r6.has_mark = true; r4.mark = r6.mark = FWMARK;
+    r4.has_uid = r6.has_uid = true; r4.uid_lo = r4.uid_hi = r6.uid_lo = r6.uid_hi = MV_XRAY_UID;
     r4.pref = r6.pref = RULE_PRIORITY;
     nl_rule_del_all(&r4); nl_rule_del_all(&r6);
+    /* upgrade without reboot: the old fwmark 255 rule of previous builds (same pref) */
+    nl_rule o4 = NL_RULE(AF_INET), o6 = NL_RULE(AF_INET6);
+    o4.has_mark = o6.has_mark = true; o4.mark = o6.mark = 255; o4.pref = o6.pref = RULE_PRIORITY;
+    nl_rule_del_all(&o4); nl_rule_del_all(&o6);
 }
 
-static bool mark_rule_present(int fam, int table)
+static bool uid_rule_present(int fam, int table)
 {
-    return nl_rule_exists(fam, RULE_PRIORITY, true, FWMARK, table);
+    return nl_uid_rule_exists(fam, RULE_PRIORITY, MV_XRAY_UID, table);
 }
 
-int apply_mark_rule(const char *iface)
+/* iface == NULL / "" : no rule (xray follows the default network). Returns 0 when the wanted state holds. */
+int apply_uid_rule(const char *iface)
 {
-    if (!iface || !*iface) return -1;
-    /* Never point the mark rule at our own TUN: that would loop xray's egress. */
-    if (!strcmp(iface, TUN_NAME)) { log_msg("ignoring %s as active interface", TUN_NAME); return -1; }
+    if (!iface || !*iface) { remove_uid_rule(); return 0; }
+    /* Never point the rule at our own TUN: that would loop xray's egress. */
+    if (!strcmp(iface, TUN_NAME)) { log_msg("ignoring %s as upstream interface", TUN_NAME); return -1; }
     int idx = table_for_iface(iface);
-    if (idx < 0) { log_msg("no routing table for interface %s; mark rule not applied", iface); return -1; }
-    remove_mark_rule();
+    if (idx < 0) { log_msg("no routing table for interface %s; uid rule not applied", iface); return -1; }
+    remove_uid_rule();
     nl_rule r4 = NL_RULE(AF_INET), r6 = NL_RULE(AF_INET6);
-    r4.has_mark = r6.has_mark = true; r4.mark = r6.mark = FWMARK;
+    r4.has_uid = r6.has_uid = true; r4.uid_lo = r4.uid_hi = r6.uid_lo = r6.uid_hi = MV_XRAY_UID;
     r4.table = r6.table = idx; r4.pref = r6.pref = RULE_PRIORITY;
     int a4 = nl_rule_add(&r4), a6 = nl_rule_add(&r6);
-    if (a4 < 0 && a4 != -EEXIST) log_msg("mark rule v4 (pref %d fwmark %d -> table %d) add failed: %s", RULE_PRIORITY, FWMARK, idx, strerror(-a4));
-    if (a6 < 0 && a6 != -EEXIST) log_msg("mark rule v6 (pref %d fwmark %d -> table %d) add failed: %s", RULE_PRIORITY, FWMARK, idx, strerror(-a6));
+    if (a4 < 0 && a4 != -EEXIST) log_msg("uid rule v4 (pref %d uid %u -> table %d) add failed: %s", RULE_PRIORITY, (unsigned)MV_XRAY_UID, idx, strerror(-a4));
+    if (a6 < 0 && a6 != -EEXIST) log_msg("uid rule v6 (pref %d uid %u -> table %d) add failed: %s", RULE_PRIORITY, (unsigned)MV_XRAY_UID, idx, strerror(-a6));
     /* Trust the kernel, not the return code: only claim success when the rule is really there. */
-    if (!mark_rule_present(AF_INET, idx)) {
-        log_msg("fwmark %d -> table %d (%s): rule NOT present in kernel after add", FWMARK, idx, iface);
+    if (!uid_rule_present(AF_INET, idx)) {
+        log_msg("uid %u -> table %d (%s): rule NOT present in kernel after add", (unsigned)MV_XRAY_UID, idx, iface);
         return -1;
     }
-    log_msg("applied fwmark %d -> table %d (%s)", FWMARK, idx, iface);
+    log_msg("applied uid %u -> table %d (%s)", (unsigned)MV_XRAY_UID, idx, iface);
     return 0;
 }
 
@@ -173,12 +182,11 @@ static int auto_upstream(char *out, size_t cap)
 
 int get_upstream_interface(char *out, size_t cap);
 
-/* Interface fwmark FWMARK is routed to: read from the kernel rule itself, so it is what
- * traffic really does. With no rule installed (service not running) fall back to the
- * interface the service would pin it to. */
-int get_marked_interface(char *out, size_t cap)
+/* Interface xray's sockets leave through: the pinned one when the uid rule is installed (read from the kernel,
+ * so it is what traffic really does), else the default network. */
+int get_routed_interface(char *out, size_t cap)
 {
-    int tbl = nl_rule_table(AF_INET, RULE_PRIORITY, true, FWMARK);
+    int tbl = nl_uid_rule_table(AF_INET, RULE_PRIORITY, MV_XRAY_UID);
     if (tbl >= 0 && iface_for_table(tbl, out, cap) && if_nametoindex(out)) return 0;
     if (get_upstream_interface(out, cap) == 0 && if_nametoindex(out)) return 0;
     out[0] = 0;
@@ -189,7 +197,7 @@ int get_marked_interface(char *out, size_t cap)
 void print_netinfo(void)
 {
     char ifn[64] = "", v4[INET_ADDRSTRLEN] = "", v6[1024] = "";
-    if (get_marked_interface(ifn, sizeof ifn) < 0) {
+    if (get_routed_interface(ifn, sizeof ifn) < 0) {
         printf("interface=none\nipv4=0.0.0.0\nipv6=::\n");
         return;
     }
@@ -224,12 +232,32 @@ int get_upstream_interface(char *out, size_t cap)
     return auto_upstream(out, cap);
 }
 
-int refresh_mark_rule(void)
+/* Interface the uid rule must point at: the pinned one; with "auto" none (empty) as long as netd has a default
+ * network. While it has none (Wi-Fi -> mobile handover) the best network netd already set up is used, otherwise
+ * xray would have no route out at all and its validation probes would stall the radio (see fallback_upstream). */
+static int rule_target(char *out, size_t cap)
+{
+    char want[64];
+    out[0] = 0;
+    settings_query("upstreamIface", want, sizeof want);
+    if (want[0] && strcmp(want, "auto")) {          /* pinned (or invalid / unavailable: get_upstream falls back to auto) */
+        char act[64];
+        int r = get_upstream_interface(out, cap);
+        if (r == 0 && !strcmp(out, want)) return 0;  /* pinned and usable */
+        out[0] = 0;
+        if (get_active_interface(act, sizeof act) == 0) return 0;   /* fell back to auto and a default exists: no rule */
+        return fallback_upstream(out, cap) == 0 ? 0 : -1;
+    }
+    char act[64];
+    if (get_active_interface(act, sizeof act) == 0) return 0;
+    return fallback_upstream(out, cap) == 0 ? 0 : -1;
+}
+
+int refresh_uid_rule(void)
 {
     char up[64];
-    if (get_upstream_interface(up, sizeof up) == 0) return apply_mark_rule(up);
-    log_msg("no upstream interface to apply");
-    return -1;
+    if (rule_target(up, sizeof up) < 0) { log_msg("no network to apply"); return -1; }
+    return apply_uid_rule(up);
 }
 
 /* ---------------------------------------------------------------- monitor */
@@ -240,7 +268,7 @@ static void write_addr_info(const char *iface)
     if (t) { u_write(ADDR_INFO_FILE, t); free(t); }
 }
 
-/* set while the upstream is unknown or its mark rule could not be applied: re-check quickly */
+/* set while the uid rule could not be applied: re-check quickly */
 static bool g_retry_fast;
 
 static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
@@ -248,16 +276,16 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
     g_retry_fast = false;
     char new_act[64] = "", new_up[64] = "";
     if (get_active_interface(new_act, sizeof new_act) < 0) new_act[0] = 0;
-    if (get_upstream_interface(new_up, sizeof new_up) < 0) new_up[0] = 0;
+    if (rule_target(new_up, sizeof new_up) < 0) new_up[0] = 0;   /* "" = no uid rule needed / no network */
 
     if (!strcmp(new_act, cur_act) && !strcmp(new_up, cur_up)) {
         /* netd/IpClient may have flushed addresses during a reconnect */
         ula_apply(cur_act);
-        /* the monitor also wakes on rule events: if something removed our mark rule, put it back */
+        /* the monitor also wakes on rule events: if something removed our uid rule, put it back */
         int idx = cur_up[0] ? table_for_iface(cur_up) : -1;
-        if (idx >= 0 && !mark_rule_present(AF_INET, idx)) {
-            log_msg("fwmark %d rule vanished, re-applying for %s", FWMARK, cur_up);
-            apply_mark_rule(cur_up);
+        if (idx >= 0 && !uid_rule_present(AF_INET, idx)) {
+            log_msg("uid %u rule vanished, re-applying for %s", (unsigned)MV_XRAY_UID, cur_up);
+            apply_uid_rule(cur_up);
         }
         return;
     }
@@ -268,9 +296,9 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
         unlink(ADDR_INFO_FILE);
         return;
     }
-    if (new_up[0] && strcmp(new_up, cur_up)) {
-        log_msg("upstream interface changed: %s -> %s", cur_up[0] ? cur_up : "none", new_up);
-        if (apply_mark_rule(new_up) == 0) snprintf(cur_up, cap, "%s", new_up);
+    if (strcmp(new_up, cur_up)) {
+        log_msg("upstream interface changed: %s -> %s", cur_up[0] ? cur_up : "none (default network)", new_up[0] ? new_up : "none (default network)");
+        if (apply_uid_rule(new_up) == 0) snprintf(cur_up, cap, "%s", new_up);
         else g_retry_fast = true;                    /* table not published yet: try again in 2 s */
     }
     if (strcmp(new_act, cur_act)) {
@@ -327,18 +355,18 @@ static void monitor_main(int stop_fd)
 
     pthread_mutex_lock(&g_lock);
     if (get_active_interface(cur_act, sizeof cur_act) < 0) cur_act[0] = 0;
-    if (get_upstream_interface(cur_up, sizeof cur_up) < 0) cur_up[0] = 0;
+    if (rule_target(cur_up, sizeof cur_up) < 0) cur_up[0] = 0;
     if (cur_act[0] || cur_up[0]) {
-        log_msg("initial active interface: %s, upstream: %s", cur_act[0] ? cur_act : "none", cur_up[0] ? cur_up : "none");
-        if (cur_up[0] && apply_mark_rule(cur_up) != 0) cur_up[0] = 0;
+        log_msg("initial active interface: %s, upstream: %s", cur_act[0] ? cur_act : "none", cur_up[0] ? cur_up : "none (default network)");
+        if (apply_uid_rule(cur_up) != 0) cur_up[0] = 0;
         ula_apply(cur_act);
     } else log_msg("no active interface at startup");
     pthread_mutex_unlock(&g_lock);
 
     for (;;) {
         struct pollfd p[2] = { { nl, POLLIN, 0 }, { stop_fd, POLLIN, 0 } };
-        /* nothing applied yet: re-check every 2 s; otherwise every 10 s as a safety net for missed events */
-        int pr = poll(p, 2, (cur_up[0] && !g_retry_fast) ? 10000 : 2000);
+        /* no network yet / rule not applied: re-check every 2 s; otherwise every 10 s as a safety net for missed events */
+        int pr = poll(p, 2, (cur_act[0] && !g_retry_fast) ? 10000 : 2000);
         if (pr < 0 && errno != EINTR) break;
         if (p[1].revents) break;
         if (pr == 0) {
