@@ -14,7 +14,7 @@
 // Differences from the Java original:
 //  * the name is resolved BEFORE the clock starts, so the number is the TCP
 //    handshake alone (Java's InetSocketAddress(host, port) hides the DNS time in it);
-//  * after the name is resolved, a root process switches to xray's own uid (MV_XRAY_UID in
+//  * a root process resolves and connects as xray's own uid (MV_XRAY_UID in
 //    service/paths.h), the uid the tun rules always bypass, so in root mode the probe leaves
 //    through the real interface instead of being looped into the proxy and measuring the
 //    tunnel. When not root (non-root mode, where the app is already outside the VPN) the
@@ -24,6 +24,7 @@
 #include "service/paths.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -104,6 +105,16 @@ int run_tcping(int argc, char* argv[]) {
     char portstr[8];
     snprintf(portstr, sizeof(portstr), "%ld", port);
 
+    // Root mode: resolve as xray's uid too. A uid 0 DNS query is captured into the tun and answered by the
+    // running proxy (possibly with a FakeDNS address), which the direct handshake below cannot reach.
+    // Only the effective uid changes here, so the fallback below can still return to root.
+    bool as_xray = false;
+    if (geteuid() == 0) {
+        const gid_t inet = 3003;   // AID_INET
+        (void)!setgroups(1, &inet);
+        as_xray = seteuid(MV_XRAY_UID) == 0;
+    }
+
     std::vector<addrinfo*> lists;
     for (size_t pos = 0; pos <= hostArg.size();) {
         size_t comma = hostArg.find(',', pos);
@@ -113,14 +124,24 @@ int run_tcping(int argc, char* argv[]) {
         if (host.size() > 2 && host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
         if (host.empty()) continue;
         addrinfo* res = nullptr;
-        if (getaddrinfo(host.c_str(), portstr, &hints, &res) == 0 && res) lists.push_back(res);
+        int rc = getaddrinfo(host.c_str(), portstr, &hints, &res);
+        if (rc != 0 && as_xray) {
+            // a ROM that refuses to resolve for an unknown uid: ask again as root
+            (void)!seteuid(0);
+            rc = getaddrinfo(host.c_str(), portstr, &hints, &res);
+            (void)!seteuid(MV_XRAY_UID);
+        }
+        if (rc == 0 && res) lists.push_back(res);
     }
 
     // The timeout budgets the connect phase only (DNS is already done).
     int64_t deadline = now_us() + (int64_t)timeout_ms * 1000;
     int64_t best = -1;
-    // Names are resolved (as the caller, netd answers it); now leave the tun's reach: xray's uid is bypassed.
-    if (geteuid() == 0) (void)!setresuid(MV_XRAY_UID, MV_XRAY_UID, MV_XRAY_UID);
+    // Give up root for good before connecting: xray's uid is bypassed by the tun rules.
+    if (as_xray) {
+        (void)!seteuid(0);
+        (void)!setresuid(MV_XRAY_UID, MV_XRAY_UID, MV_XRAY_UID);
+    }
     for (addrinfo* res : lists) {
         for (const addrinfo* ai = res; ai && best < 0; ai = ai->ai_next) {
             if (ai->ai_family != AF_INET && ai->ai_family != AF_INET6) continue;

@@ -7,6 +7,8 @@
 #include <sys/types.h>
 #include <netdb.h>
 #include <unistd.h>
+#include <grp.h>
+#include "service/paths.h"
 #include <thread>
 #include <future>
 #include <chrono>
@@ -399,6 +401,14 @@ int run_dnsjson(int argc, char* argv[]) {
         // Explicit DNS server given (no '?'): bypass the system resolver,
         // use the manual UDP query path directly.
         std::string dns_server = argv[2];
+
+        // Root mode: send the query as xray's uid, which the tun rules bypass, so the server named here
+        // is the one that answers (not the running proxy's DNS / FakeDNS). Best effort.
+        if (geteuid() == 0) {
+            const gid_t inet = 3003;   // AID_INET
+            (void)!setgroups(1, &inet);
+            (void)!setresuid(MV_XRAY_UID, MV_XRAY_UID, MV_XRAY_UID);
+        }
 
         bool ok_v4 = perform_dns_query(domain, dns_server, 1, ipv4_list);   // A records
         bool ok_v6 = perform_dns_query(domain, dns_server, 28, ipv6_list); // AAAA records
