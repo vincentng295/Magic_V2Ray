@@ -47,7 +47,14 @@ final class RemoteRootEngine implements RemoteEngine {
     public Result tcping(String hosts, int port, int timeoutMs) {
         // The helper marks its socket with the FWMARK of xray's own outbound sockets, so the probe leaves through the
         // real interface and does not measure the tunnel. Arguments are already validated; there is no shell.
-        Result r = exec(timeoutMs + 4_000L, new File(moddir, "bin/xhuskydg_helper").getPath(), "tcping", hosts,
+        // The applet takes IP literals only (it never resolves), so node domains are resolved first through the
+        // system DNS (DnsRefresh needs the Android framework: called by name). Resolution is outside the timing.
+        File helper = new File(moddir, "bin/xhuskydg_helper");
+        Object resolved = RemoteReflect.call("DnsRefresh", "resolveForTcping", new Class<?>[]{File.class, String.class},
+                helper, hosts);
+        String ips = resolved instanceof String ? (String) resolved : hosts;
+        if (ips.isEmpty()) return new Result(1, "-1", "cannot resolve " + hosts);
+        Result r = exec(timeoutMs + 4_000L, helper.getPath(), "tcping", ips,
                 String.valueOf(port), String.valueOf(timeoutMs));
         String[] lines = r.out.trim().split("\n");
         return new Result(r.code, lines.length == 0 ? "-1" : lines[lines.length - 1].trim(), r.err);

@@ -20,7 +20,23 @@ public final class DnsRefreshMain {
     private DnsRefreshMain() {
     }
 
+    /**
+     * The system context of a bare root app_process (no Application, only the APK on the class path), enough for
+     * {@link NetInfo}. Also used by {@link RemoteRootEngine} inside the remote WebUI daemon.
+     */
     @SuppressLint({"PrivateApi", "DiscouragedPrivateApi"})
+    static Context systemContext() throws ReflectiveOperationException {
+        // ActivityThread.systemMain() creates Handlers: the main thread of a bare app_process has no Looper yet
+        try {
+            android.os.Looper.prepareMainLooper();
+        } catch (IllegalStateException alreadyPrepared) {
+            // fine
+        }
+        Class<?> at = Class.forName("android.app.ActivityThread");
+        Object systemMain = at.getMethod("systemMain").invoke(null);
+        return (Context) at.getMethod("getSystemContext").invoke(systemMain);
+    }
+
     public static void main(String[] args) {
         if (args.length < 2) {
             System.out.println("error: usage: DnsRefreshMain <config> <helper>");
@@ -29,16 +45,7 @@ public final class DnsRefreshMain {
         }
         int rc = 0;
         try {
-            // ActivityThread.systemMain() creates Handlers: the main thread of a bare app_process has no Looper yet
-            try {
-                android.os.Looper.prepareMainLooper();
-            } catch (IllegalStateException alreadyPrepared) {
-                // fine
-            }
-            Class<?> at = Class.forName("android.app.ActivityThread");
-            Object systemMain = at.getMethod("systemMain").invoke(null);
-            Context ctx = (Context) at.getMethod("getSystemContext").invoke(systemMain);
-            System.out.println(DnsRefresh.refresh(ctx, new File(args[0]), new File(args[1])));
+            System.out.println(DnsRefresh.refresh(systemContext(), new File(args[0]), new File(args[1])));
         } catch (Throwable t) {
             Throwable c = t;
             while (c.getCause() != null) c = c.getCause();
