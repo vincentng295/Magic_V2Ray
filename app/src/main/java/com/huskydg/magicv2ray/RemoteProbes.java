@@ -55,6 +55,9 @@ final class RemoteProbes {
         this(xray, helper, cfgDir, assets, TTL_MS);
     }
 
+    /** Root engine only: start probe xrays through {@code helper runas}, so they run as xray's uid (all caps kept). */
+    boolean runAsXrayUid;
+
     RemoteProbes(File xray, File helper, File cfgDir, Supplier<File> assets, long ttlMs) {
         this.xray = xray;
         this.helper = helper;
@@ -85,7 +88,10 @@ final class RemoteProbes {
             try (FileOutputStream o = new FileOutputStream(cfg)) {
                 o.write(configJson.getBytes(StandardCharsets.UTF_8));
             }
-            ProcessBuilder pb = new ProcessBuilder(xray.getPath(), "run", "-c", cfg.getPath());
+            // runas execs xray in place: the Process (and its pid) is still the one to kill
+            ProcessBuilder pb = runAsXrayUid
+                    ? new ProcessBuilder(helper.getPath(), "runas", xray.getPath(), "run", "-c", cfg.getPath())
+                    : new ProcessBuilder(xray.getPath(), "run", "-c", cfg.getPath());
             File a = assets.get();
             if (a != null) pb.environment().put("XRAY_LOCATION_ASSET", a.getPath());
             pb.redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));

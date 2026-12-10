@@ -33,6 +33,8 @@ final class RemoteRootEngine implements RemoteEngine {
             File ip = new File(geo, "geoip.dat"), site = new File(geo, "geosite.dat");
             return ip.length() > 0 && site.length() > 0 ? geo : new File(moddir, "bin");
         });
+        // this daemon is uid 0, which the tun rules capture: without this a probe goes through the running proxy
+        this.probes.runAsXrayUid = true;
     }
 
     @Override public String mode() { return "root"; }
