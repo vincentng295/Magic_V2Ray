@@ -1,3 +1,11 @@
+# Magic V2Ray v7.0.5 Release Notes
+
+Patches for Magic V2Ray v7.0:
+
+- Resolve localdns through live system DNS
+- Fix bugs that frequently SIGKILLs and restarts xray every ~2 min on cellular even when DNS pins are unchanged
+- Fix bugs that cannot test TCP/HTTP and check IP after introducing Remote WebUI
+
 # Magic V2Ray v7.0 Release Notes
 
 ## Security
