@@ -6466,6 +6466,16 @@ function _buildXrayTestInbound(baseCfgStr, slot, mode = 'socks', probeUrl = DELA
     return { testIp, testPort, tmpFile, configStr: JSON.stringify(xrayConfigObj) };
 }
 
+// Same DNS pins a real connect gets: the node's server domain, and `localdns` (the default
+// outbound-resolve server, which the probe xray cannot resolve without this entry).
+async function _pinProbeDns(configStr) {
+    const pinned = await resolveOutboundViaSystemDns(configStr, {
+        cache: true,
+        timeoutMs: SYSDNS_PROBE_TIMEOUT_MS
+    });
+    return injectLocalDnsHost(pinned);
+}
+
 // Builds the probe script. The spawned xray is bounded three ways: an explicit
 // kill, a `trap` covering the abnormal-exit paths, and an outer `timeout` in
 // case the shell itself is torn down. Previously an interrupted probe left a
@@ -6588,10 +6598,7 @@ async function _runObsProbe(baseCfgStr, probeUrl) {
         // domain with the device DNS first and pin it in dns.hosts of the probe config
         // (same as before a normal connect). Best effort: on any failure the probe config
         // is used as-is.
-        const finalConfig = await resolveOutboundViaSystemDns(configStr, {
-            cache: true,
-            timeoutMs: SYSDNS_PROBE_TIMEOUT_MS
-        });
+        const finalConfig = await _pinProbeDns(configStr);
         const configB64 = utoa(finalConfig);
 
         // obsprobe prints lines of "<tag>\t<alive 0|1>\t<delay ms>" from the observatory.
@@ -6647,10 +6654,7 @@ async function _runIpCheck(node, show) {
         } catch (e) { show("?", PING_RED); return; }
         const { testIp, testPort, tmpFile, configStr } = built;
 
-        const finalConfig = await resolveOutboundViaSystemDns(configStr, {
-            cache: true,
-            timeoutMs: SYSDNS_PROBE_TIMEOUT_MS
-        });
+        const finalConfig = await _pinProbeDns(configStr);
         const configB64 = utoa(finalConfig);
         const probe = await _startProbeXray(tmpFile, configB64);
         if (!probe) { show("?", PING_RED); return; }
@@ -6809,10 +6813,7 @@ async function _fetchNodeLoc(node) {
         let built;
         try { built = _buildXrayTestInbound(baseCfgStr, slot, 'socks'); } catch (e) { return ''; }
         const { testIp, testPort, tmpFile, configStr } = built;
-        const finalConfig = await resolveOutboundViaSystemDns(configStr, {
-            cache: true,
-            timeoutMs: SYSDNS_PROBE_TIMEOUT_MS
-        });
+        const finalConfig = await _pinProbeDns(configStr);
         const configB64 = utoa(finalConfig);
         const probe = await _startProbeXray(tmpFile, configB64);
         if (!probe) return '';
