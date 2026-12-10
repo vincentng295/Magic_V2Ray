@@ -6375,14 +6375,12 @@ function _nodeProbeTarget(cfg) {
     return { host, port, udp };
 }
 
-// The address(es) to time. With "Use system DNS resolver to resolve outbound domain" on, the
-// server domain is resolved the same way xray will resolve it (and the lookup is shared with
-// the probe that follows); the helper then times a handshake to those IPs. Otherwise — or when
-// nothing could be resolved — the helper resolves the name itself.
+// The IP address(es) to time, comma-separated, or '' when nothing could be resolved. tcping takes
+// IPs only, so the lookup always happens here: IP literal, then dns.hosts, then `dnsjson` against
+// explicit servers (whatever "Use system DNS resolver to resolve outbound domain" says).
 async function _resolveDialHosts(baseCfgStr, target) {
-    // Reserved local names (localdns, gateway.local, ...) are never looked up by the system
-    // resolver, neither here nor by the helper: map them to their known addresses, or to
-    // loopback, and hand the helper an IP only.
+    // Reserved local names (localdns, gateway.local, ...) are never looked up by a resolver:
+    // map them to their known addresses, or to loopback.
     if (_isReservedLocalName(target.host)) {
         const name = String(target.host).toLowerCase();
         let ips = [];
@@ -6397,18 +6395,20 @@ async function _resolveDialHosts(baseCfgStr, target) {
         }
         return (ips.length ? ips : ['127.0.0.1']).join(',');
     }
+    if (isIpAddr(target.host)) return target.host;
+    let name = target.host;
     try {
-        const cfg = JSON.parse(baseCfgStr);
-        if (cfg.dns && typeof cfg.dns === 'object') cfg.dns.hosts = { ...DEFAULT_DNS_HOSTS };
-        const out = await resolveOutboundViaSystemDns(JSON.stringify(cfg), {
-            cache: true,
-            timeoutMs: SYSDNS_PROBE_TIMEOUT_MS
-        });
-        const h = JSON.parse(out).dns?.hosts?.[target.host];
-        const ips = (Array.isArray(h) ? h : [h]).filter(x => typeof x === 'string' && /^[0-9a-fA-F:.]+$/.test(x));
+        const hosts = { ...DEFAULT_DNS_HOSTS, ...(JSON.parse(baseCfgStr).dns?.hosts || {}) };
+        const h = [].concat(hosts[name] || hosts[name.toLowerCase()] || []);
+        const ips = h.filter(x => typeof x === 'string' && isIpAddr(x));
         if (ips.length) return ips.join(',');
-    } catch (e) { /* fall through to the plain name */ }
-    return target.host;
+        if (typeof h[0] === 'string' && h[0].includes('.')) name = h[0];   // hosts alias to another domain
+    } catch (e) { /* resolve the name below */ }
+    let servers = _getOutboundResolverServers();
+    if (!servers.length) servers = _getSystemDnsServers();
+    const timeout = new Promise(r => setTimeout(() => r([]), SYSDNS_PROBE_TIMEOUT_MS));
+    const ips = await Promise.race([_resolveDomainCached(name, servers), timeout]);
+    return ips.slice(0, 8).join(',');                          // the remote API caps the list at 8
 }
 
 // One TCP handshake timed by `xhuskydg_helper tcping`. Returns ms (>= 1), or -1 on failure.
@@ -6580,6 +6580,7 @@ async function _runTcping(node, show, log) {
     if (!target || target.udp) { show("N/A", PING_MUTED); return; }
     const host = await _resolveDialHosts(baseCfgStr, target);
     _logDial(log, target, host);
+    if (!host) { show("?", PING_RED); return; }
     const ms = await _tcpPing(host, target.port, TCPING_TIMEOUT_MS);
     log(`tcping: ${ms >= 0 ? ms + 'ms' : 'failed'}`);
     if (ms >= 0) show(`${ms}ms`, PING_GREEN); else show("?", PING_RED);
@@ -6707,10 +6708,10 @@ const _TEST_TOAST_KEY = { tcp: 'toast_tcping', http: 'toast_check_http', ip: 'to
 
 const _TEST_LOG_MODE_KEY = { tcp: 'menu_tcping', http: 'menu_check_http', ip: 'menu_check_ip' };
 
-// What was actually dialed. The same name back means nothing resolved it beforehand.
+// What is about to be dialed.
 function _logDial(log, target, host) {
     log(`server: ${target.host}:${target.port}`);
-    log(host === target.host ? 'resolve: not pre-resolved' : `resolve: ${host}`);
+    log(host ? `resolve: ${host}` : 'resolve: failed');
 }
 
 function showTestLog(title, text) {
@@ -6838,7 +6839,8 @@ async function _fetchNodeLoc(node) {
     // A dead server fails fast instead of starting xray and waiting out the request.
     if (target && !target.udp) {
         const host = await _resolveDialHosts(baseCfgStr, target);
-        if (await _tcpPing(host, target.port, TCPING_TIMEOUT_MS * 2) < 0) return '';
+        // unresolved here -> no pre-check, xray may still resolve it with its own DNS
+        if (host && await _tcpPing(host, target.port, TCPING_TIMEOUT_MS * 2) < 0) return '';
     }
 
     const slot = await _acquireTestSlot();
