@@ -205,7 +205,7 @@
             var name = tmp.slice(dir.length + 1, -4);
             xhr('POST', '/api/geo/install', { src: unq(m[2]), name: name }, true, function (r) { finish(cb, 0, r.result || 'FAIL_DL', r.error); });
         }],
-        // `timeout N '<moddir>/bin/xhuskydg_helper' tcping 'host[,host]' PORT MS 2>/dev/null` (node TCPing, pre-check of Check HTTP)
+        // `timeout N '<moddir>/bin/xhuskydg_helper' tcping 'host[,host]' PORT MS 2>/dev/null` (node TCPing, pre-check of Get flag)
         [new RegExp("^timeout\\s+[0-9]+\\s+(" + WORD + ")\\s+tcping\\s+(" + WORD + ")\\s+([0-9]{1,5})\\s+([0-9]{1,5})(?:\\s+2>/dev/null)?\\s*$"), function (m, cb) {
             if (unq(m[1]) !== MOD + '/bin/xhuskydg_helper') return finish(cb, NOPE, '', 'not allowed');
             xhr('POST', '/api/tcping', { host: unq(m[2]), port: +m[3], timeoutMs: +m[4] }, true, function (r) {

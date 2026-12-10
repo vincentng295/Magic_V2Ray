@@ -6273,9 +6273,8 @@ const TCPING_TIMEOUT_MS = 1000;
 const TCPING_CONCURRENCY = NODE_TEST_CONCURRENCY * 2;
 
 // "Check HTTP" = real delay, modelled on v2rayNG's RealPingWorkerService.startRealPing:
-//   1. TCP pre-check (1 s) of the node's server. A dead server is reported at once instead of
-//      starting xray and waiting out the probe. Skipped for UDP transports (hysteria2,
-//      wireguard, masque, kcp/quic, h3), exactly like v2rayNG skips hysteria2/wireguard/h3.
+//   1. No TCP pre-check: the HTTP probe alone decides. A server that does not answer a quick
+//      TCPing (slow handshake, CDN, resolver differences) can still carry traffic.
 //   2. An isolated xray with no inbound. Its `observatory` dials the test URL through the node's
 //      outbound by itself (routing bypassed) and `xhuskydg_helper obsprobe` reads the result over
 //      xray's gRPC API (`api.listen`, only ObservatoryService enabled). Observatory selectors
@@ -6346,7 +6345,7 @@ function _resolveNodeConfigStr(node) {
 
 // Where the node's traffic first leaves the device: { host, port, udp } or null.
 // A chain's first hop is the one dialed directly, so that is the one tested.
-// udp = the transport is not TCP (TCPing does not apply and the real-delay pre-check is skipped).
+// udp = the transport is not TCP (TCPing does not apply).
 const _UDP_PROTOCOLS = ['wireguard', 'hysteria', 'masque'];
 const _UDP_NETWORKS = ['kcp', 'mkcp', 'quic', 'hysteria', 'masque'];
 function _nodeProbeTarget(cfg) {
@@ -6620,7 +6619,7 @@ async function _runObsProbe(baseCfgStr, probeUrl) {
     }
 }
 
-// Check HTTP (real delay): TCP pre-check, then the observatory probe (see the block comment above).
+// Check HTTP (real delay): the observatory probe only, no TCPing (see the block comment above).
 async function _runRealDelay(node, show, fallback, log) {
     let baseCfgStr, target;
     try {
@@ -6628,13 +6627,7 @@ async function _runRealDelay(node, show, fallback, log) {
         target = _nodeProbeTarget(JSON.parse(baseCfgStr));
     } catch (e) { show("?", PING_RED); return; }
 
-    if (target && !target.udp) {
-        const host = await _resolveDialHosts(baseCfgStr, target);
-        _logDial(log, target, host);
-        const tcp = await _tcpPing(host, target.port, TCPING_TIMEOUT_MS);
-        log(`tcping: ${tcp >= 0 ? tcp + 'ms' : 'failed (HTTP test skipped)'}`);
-        if (tcp < 0) { show("?", PING_RED); return; }
-    }
+    if (target) log(`server: ${target.host}:${target.port}`);
 
     const urls = fallback ? [DELAY_TEST_URL, DELAY_TEST_URL2] : [DELAY_TEST_URL];
     let ms = -1;
