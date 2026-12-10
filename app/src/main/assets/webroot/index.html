@@ -1110,6 +1110,21 @@
     <script src="backnav.js"></script>
     <div id="toast-container" class="toast-container"></div>
 
+    <!-- Log of a category node test; see showTestLog() in main.js -->
+    <div id="test-log-overlay" class="modal-overlay update-overlay" style="display: none;">
+        <div class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="test-log-title">
+            <div class="update-dialog-head">
+                <div class="update-dialog-titles"><h2 id="test-log-title"></h2></div>
+                <button type="button" class="modal-icon-btn" id="test-log-x" onclick="closeTestLog()" aria-label="Close">&#10005;</button>
+            </div>
+            <pre class="update-notes" id="test-log-body" style="margin:0; white-space:pre-wrap; font:12px ui-monospace,monospace; user-select:text;"></pre>
+            <div class="update-dialog-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeTestLog()" data-i18n="btn_update_close">Close</button>
+                <button type="button" class="btn btn-primary" onclick="copyTestLog()" data-i18n="testlog_copy">Copy</button>
+            </div>
+        </div>
+    </div>
+
     <!-- App update popup with release notes; see updatecheck.js -->
     <div id="update-modal-overlay" class="modal-overlay update-overlay" style="display: none;">
         <div class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">

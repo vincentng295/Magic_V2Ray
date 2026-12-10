@@ -33,7 +33,7 @@
         try {
             var built;
             try { built = _buildXrayTestInbound(baseCfgStr, slot, 'obs', probeUrl); } catch (e) { return -1; }
-            var finalConfig = await resolveOutboundViaSystemDns(built.configStr, { cache: true, timeoutMs: SYSDNS_PROBE_TIMEOUT_MS });
+            var finalConfig = await _pinProbeDns(built.configStr);
             var r = await post('/api/probe/obs', { slot: slot, config: utoa(finalConfig), waitMs: OBS_WAIT_MS });
             var out = r && r.ok ? String(r.out || '') : '';
             // "<tag>\t<alive 0|1>\t<delay ms>" lines from the observatory

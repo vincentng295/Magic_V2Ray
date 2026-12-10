@@ -6572,7 +6572,7 @@ function _restorePingResult(span, category, nodeId) {
 }
 
 // TCPing: one handshake to the node's server. UDP-based nodes have no TCP port to time -> N/A.
-async function _runTcping(node, show) {
+async function _runTcping(node, show, log) {
     let baseCfgStr, target;
     try {
         baseCfgStr = _resolveNodeConfigStr(node);
@@ -6580,7 +6580,9 @@ async function _runTcping(node, show) {
     } catch (e) { show("?", PING_RED); return; }
     if (!target || target.udp) { show("N/A", PING_MUTED); return; }
     const host = await _resolveDialHosts(baseCfgStr, target);
+    _logDial(log, target, host);
     const ms = await _tcpPing(host, target.port, TCPING_TIMEOUT_MS);
+    log(`tcping: ${ms >= 0 ? ms + 'ms' : 'failed'}`);
     if (ms >= 0) show(`${ms}ms`, PING_GREEN); else show("?", PING_RED);
 }
 
@@ -6619,7 +6621,7 @@ async function _runObsProbe(baseCfgStr, probeUrl) {
 }
 
 // Check HTTP (real delay): TCP pre-check, then the observatory probe (see the block comment above).
-async function _runRealDelay(node, show, fallback) {
+async function _runRealDelay(node, show, fallback, log) {
     let baseCfgStr, target;
     try {
         baseCfgStr = _resolveNodeConfigStr(node);
@@ -6628,13 +6630,17 @@ async function _runRealDelay(node, show, fallback) {
 
     if (target && !target.udp) {
         const host = await _resolveDialHosts(baseCfgStr, target);
-        if (await _tcpPing(host, target.port, TCPING_TIMEOUT_MS) < 0) { show("?", PING_RED); return; }
+        _logDial(log, target, host);
+        const tcp = await _tcpPing(host, target.port, TCPING_TIMEOUT_MS);
+        log(`tcping: ${tcp >= 0 ? tcp + 'ms' : 'failed (HTTP test skipped)'}`);
+        if (tcp < 0) { show("?", PING_RED); return; }
     }
 
     const urls = fallback ? [DELAY_TEST_URL, DELAY_TEST_URL2] : [DELAY_TEST_URL];
     let ms = -1;
     for (const url of urls) {
         ms = await _runObsProbe(baseCfgStr, url);
+        log(`http ${url}: ${ms >= 0 ? ms + 'ms' : 'failed'}`);
         if (ms >= 0) break;
     }
     if (ms >= 0) show(`${ms}ms`, PING_GREEN); else show("?", PING_RED);
@@ -6642,7 +6648,7 @@ async function _runRealDelay(node, show, fallback) {
 
 // Check IP: the egress address, fetched by the HTTP bridge through a throwaway socks inbound
 // (the observatory cannot return a body).
-async function _runIpCheck(node, show) {
+async function _runIpCheck(node, show, log) {
     let baseCfgStr;
     try { baseCfgStr = _resolveNodeConfigStr(node); } catch (e) { show("?", PING_RED); return; }
 
@@ -6657,7 +6663,7 @@ async function _runIpCheck(node, show) {
         const finalConfig = await _pinProbeDns(configStr);
         const configB64 = utoa(finalConfig);
         const probe = await _startProbeXray(tmpFile, configB64);
-        if (!probe) { show("?", PING_RED); return; }
+        if (!probe) { log('xray: could not start'); show("?", PING_RED); return; }
         let ip = '';
         try {
             // xray needs a moment to open its inbound, so a refused connection is retried.
@@ -6668,6 +6674,7 @@ async function _runIpCheck(node, show) {
                     timeoutMs: 3000
                 });
                 ip = r.ok ? r.body.trim() : '';
+                if (!ip) log(`ip request #${i + 1}: ${r.error || 'HTTP ' + r.status}`);
                 if (!ip && i < 3) await _sleep(500);
             }
         } finally {
@@ -6686,21 +6693,49 @@ async function _execNodeProbe(node, category, mode, opts = {}) {
     const key = _pingKey(category, node.id);
     const run = ++_probeRunCounter;
     _probeRun.set(key, run);
+    const log = opts.log ? (line) => opts.log.push('  ' + line) : () => {};
     const show = (text, color) => {
+        if (text !== "...") log(`=> ${text}`);
         if (_probeRun.get(key) === run) _setPingResult(category, node.id, text, color);
     };
     show("...", PING_MUTED);
     try {
-        if (mode === 'tcp') await _runTcping(node, show);
-        else if (mode === 'http') await _runRealDelay(node, show, !!opts.fallback);
-        else await _runIpCheck(node, show);
+        if (mode === 'tcp') await _runTcping(node, show, log);
+        else if (mode === 'http') await _runRealDelay(node, show, !!opts.fallback, log);
+        else await _runIpCheck(node, show, log);
     } catch (e) {
         console.warn('[probe] failed', mode, e);
+        log(`error: ${e && e.message || e}`);
         show("?", PING_RED);
     }
 }
 
 const _TEST_TOAST_KEY = { tcp: 'toast_tcping', http: 'toast_check_http', ip: 'toast_check_ip' };
+
+const _TEST_LOG_MODE_KEY = { tcp: 'menu_tcping', http: 'menu_check_http', ip: 'menu_check_ip' };
+
+// What was actually dialed. The same name back means nothing resolved it beforehand.
+function _logDial(log, target, host) {
+    log(`server: ${target.host}:${target.port}`);
+    log(host === target.host ? 'resolve: not pre-resolved' : `resolve: ${host}`);
+}
+
+function showTestLog(title, text) {
+    document.getElementById('test-log-title').textContent = title;
+    document.getElementById('test-log-body').textContent = text;
+    document.getElementById('test-log-overlay').style.display = 'flex';
+}
+
+function closeTestLog() {
+    document.getElementById('test-log-overlay').style.display = 'none';
+}
+
+function copyTestLog() {
+    navigator.clipboard.writeText(document.getElementById('test-log-body').textContent).then(
+        () => showToast(t('testlog_copied'), 'success'),
+        () => showToast(t('toast_log_copy_fail'), 'error')
+    );
+}
 
 // Whole category. A category already running the same test is left alone.
 async function _pingCategory(category, mode) {
@@ -6711,8 +6746,12 @@ async function _pingCategory(category, mode) {
     _runningCategoryTests.add(guard);
     try {
         const limit = mode === 'tcp' ? TCPING_CONCURRENCY : NODE_TEST_CONCURRENCY;
-        await parallelWithLimit(catData.nodes.filter(n => !_isGroupNode(n)), limit,
-            (node) => _execNodeProbe(node, category, mode, { fallback: false }));
+        // One buffer per node, so concurrent tests do not interleave their lines.
+        const nodes = catData.nodes.filter(n => !_isGroupNode(n));
+        const logs = nodes.map(n => [`[${n.remark || n.name || n.id}]`]);
+        await parallelWithLimit(nodes.map((node, i) => ({ node, log: logs[i] })), limit,
+            ({ node, log }) => _execNodeProbe(node, category, mode, { fallback: false, log }));
+        return logs.map(l => l.join('\n')).join('\n\n');
     } finally {
         _runningCategoryTests.delete(guard);
     }
@@ -6724,7 +6763,8 @@ async function runCategoryTest(event, category, mode) {
     closeAllMenus();
     if (_runningCategoryTests.has(mode + '\u0000' + category)) return;
     showToast(`${t(_TEST_TOAST_KEY[mode])}${category}...`, 'info');
-    await _pingCategory(category, mode);
+    const log = await _pingCategory(category, mode);
+    if (log) showTestLog(`${t(_TEST_LOG_MODE_KEY[mode])} - ${category}`, log);
 }
 
 async function runNodeTest(event, category, nodeId, mode) {
