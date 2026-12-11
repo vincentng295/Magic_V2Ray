@@ -8,7 +8,7 @@
  *     CLASSPATH=<base.apk> app_process /system/bin --nice-name=mv2r_dnsrefresh \
  *         com.huskydg.magicv2ray.DnsRefreshMain <config> <xhuskydg_helper>
  *
- * It rewrites the config and prints "changed" / "unchanged" / "skipped: ...". xray is soft restarted every time (restart_xray: firewall and ip rules stay, only the tun is recreated). */
+ * It rewrites the config and prints "changed" / "unchanged" / "skipped: ...". xray is soft restarted (restart_xray: firewall and ip rules stay, only the tun is recreated) when the pins changed or the active interface switched; if the pins are unchanged on the same interface xray keeps running. */
 #include "common.h"
 #include "service.h"
 #include <stdio.h>
@@ -27,7 +27,8 @@
 
 extern char **environ;
 
-static char g_apk_copy[300];                      /* <moddir>/app.apk: own read-only copy, independent of /data/app */
+static char g_last_iface[64];                     /* active interface at the last refresh / start (guarded by g_lock) */
+static char g_apk_copy[300];                    /* <moddir>/app.apk: own read-only copy, independent of /data/app */
 
 static bool apk_ok(const char *p) { return p[0] == '/' && access(p, R_OK) == 0; }
 
@@ -136,15 +137,29 @@ int dns_refresh_run(void)
     int rc = 0;
     if (!ok) log_msg("dns refresh: helper failed or timed out, restarting xray with the old config");
     else if (strcmp(res, "changed") && strcmp(res, "unchanged")) log_msg("dns refresh: %s", res[0] ? res : "no output");
-    /* Always restart on a network change, whether or not the pins differ: the old connections and the sockets
-     * bound to the old network are dead either way. */
+
+    char cur_if[64] = "";
+    if (get_active_interface(cur_if, sizeof cur_if) < 0) cur_if[0] = 0;
+    bool pins_changed = !(ok && !strcmp(res, "unchanged"));      /* failure counts as "changed": keep the old behaviour */
+    bool same_iface = g_last_iface[0] && cur_if[0] && !strcmp(cur_if, g_last_iface);
+
     if (proc_running("xray")) {
-        log_msg("dns refresh: %s, restarting xray", ok && !strcmp(res, "changed") ? "pins updated" : "pins unchanged");
-        rc = restart_xray();                    /* closes the direct window itself */
-        if (rc < 0) { root_direct_window(false); rc = -1; }
+        if (!pins_changed && same_iface) {
+            /* Same interface and the pins did not change: nothing in xray is stale (this is the periodic address/RA
+             * noise of cellular interfaces). Do not kill xray or recreate the tun, just give uid 0 its normal routing back. */
+            log_msg("dns refresh: pins unchanged on %s, keeping xray running", cur_if);
+            root_direct_window(false);
+        } else {
+            /* Pins changed or the active interface really switched: the old connections and the sockets bound to the
+             * old network are dead, restart. */
+            log_msg("dns refresh: %s, restarting xray", pins_changed ? "pins updated" : "pins unchanged, interface changed");
+            rc = restart_xray();                /* closes the direct window itself */
+            if (rc < 0) { root_direct_window(false); rc = -1; }
+        }
     } else {
         root_direct_window(false);
     }
+    snprintf(g_last_iface, sizeof g_last_iface, "%s", cur_if);
     pthread_mutex_unlock(&g_lock);
     return rc;
 }
@@ -160,4 +175,10 @@ void dns_refresh_prepare(void)
     if (!find_apk(apk, sizeof apk)) { log_msg("dns refresh before start: cannot find the app's APK"); return; }
     if (!run_java(apk, cfg, helper, res, sizeof res)) { log_msg("dns refresh before start: helper failed or timed out"); return; }
     log_msg("dns refresh before start: %s", res[0] ? res : "no output");
+    /* remember the network xray is about to start on, so the first periodic refresh can tell "same interface" */
+    char ifn[64] = "";
+    if (get_active_interface(ifn, sizeof ifn) < 0) ifn[0] = 0;
+    pthread_mutex_lock(&g_lock);
+    snprintf(g_last_iface, sizeof g_last_iface, "%s", ifn);
+    pthread_mutex_unlock(&g_lock);
 }

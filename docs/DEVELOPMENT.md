@@ -503,7 +503,11 @@ sequenceDiagram
     S->>DR: dns_refresh_run()
     DR->>DR: replay saved dns meta (localdns, gateway.local, outbound domains)
     DR-->>S: config rewritten only if something differs
-    S->>X: restart_xray() (rules kept, tun briefly down -> blackhole)
+    alt pins changed, or active interface switched
+        S->>X: restart_xray() (rules kept, tun briefly down -> blackhole)
+    else pins unchanged on the same interface
+        S->>S: root_direct_window(false), xray keeps running
+    end
 ```
 
 ### 15.4 External app session (`magicv2ray://connect`)

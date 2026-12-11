@@ -321,7 +321,23 @@ static unsigned long net_sig(const char *act)
     unsigned long h = 5381;
     for (const char *p = act; *p; p++) h = h * 33 + (unsigned char)*p;
     char *t = act[0] ? nl_addr_show_stable(act) : NULL;   /* no valid_lft/preferred_lft: they tick every second */
-    if (t) { for (const char *p = t; *p; p++) h = h * 33 + (unsigned char)*p; free(t); }
+    if (t) {
+        /* Cellular interfaces (rmnet_data*) emit IPv6 RAs / address flag updates every ~2 minutes. They are noise
+         * when IPv6 is off, and temporary / tentative addresses are transient even when it is on. Hash line by line
+         * and leave those inet6 lines out. */
+        bool v6 = settings_is_true("enableIPv6");
+        for (char *line = t, *next; *line; line = next) {
+            char *nl = strchr(line, '\n');
+            next = nl ? nl + 1 : line + strlen(line);
+            if (nl) *nl = 0;                                /* t is our own heap copy: terminate this line in place */
+            bool skip = !strncmp(line, "    inet6 ", 11) &&
+                        (!v6 || strstr(line, " temporary") || strstr(line, " tentative"));
+            if (skip) continue;
+            for (const char *p = line; *p; p++) h = h * 33 + (unsigned char)*p;
+            h = h * 33 + '\n';
+        }
+        free(t);
+    }
     return h;
 }
 

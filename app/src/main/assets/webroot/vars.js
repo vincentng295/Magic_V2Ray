@@ -251,17 +251,6 @@ let advSettings = {
             "enabled": false
         },
         {
-            "remarks": "阻断udp443",
-            "locked": false,
-            "domain": "",
-            "ip": "",
-            "port": "443",
-            "protocol": "",
-            "network": "udp",
-            "outboundTag": "block",
-            "enabled": true
-        },
-        {
             "remarks": "代理Google",
             "locked": false,
             "domain": "geosite:google",
@@ -359,6 +348,19 @@ let advSettings = {
             "network": "",
             "outboundTag": "direct",
             "enabled": false
+        },
+        {
+            // After every direct bypass rule: only QUIC that would be proxied is blocked,
+            // domestic / LAN QUIC (HTTP/3) keeps working instead of waiting for a timeout.
+            "remarks": "阻断udp443",
+            "locked": false,
+            "domain": "",
+            "ip": "",
+            "port": "443",
+            "protocol": "",
+            "network": "udp",
+            "outboundTag": "block",
+            "enabled": true
         }
     ]
 };
