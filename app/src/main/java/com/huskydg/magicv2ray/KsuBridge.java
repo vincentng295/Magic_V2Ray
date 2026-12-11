@@ -101,6 +101,27 @@ final class KsuBridge {
     }
 
     /**
+     * ksu.latencyProbe(socksHost, socksPort, callbackName) -> window[callbackName](ms).
+     * Non-root "Network Latency" sample through xray's loopback SOCKS inbound on a kept-alive
+     * connection (see {@link LatencyProbe}); ms = -1 on failure. Loopback addresses only.
+     */
+    @JavascriptInterface
+    public void latencyProbe(final String host, final int port, final String callback) {
+        if (callback == null || !CB_RE.matcher(callback).matches()) return;
+        POOL.execute(() -> {
+            long ms = LatencyProbe.probe(host == null ? "" : host, port);
+            final String js = "window['" + callback + "']&&window['" + callback + "'](" + ms + ")";
+            MAIN.post(() -> web.evaluateJavascript(js, null));
+        });
+    }
+
+    /** ksu.latencyProbeReset(): drops the kept-alive latency connection (tab closed). */
+    @JavascriptInterface
+    public void latencyProbeReset() {
+        POOL.execute(LatencyProbe::reset);
+    }
+
+    /**
      * ksu.httpDownload(optionsJson, callbackName) -> window[callbackName](code, path, metaJson).
      * Like httpRequest, but the body is streamed into a file in the app cache and {@code path} is that
      * file. The caller moves it into place and removes it.

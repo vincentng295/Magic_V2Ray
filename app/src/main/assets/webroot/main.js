@@ -6279,9 +6279,10 @@ const TCPING_CONCURRENCY = NODE_TEST_CONCURRENCY * 2;
 //      outbound by itself (routing bypassed) and `xhuskydg_helper obsprobe` reads the result over
 //      xray's gRPC API (`api.listen`, only ObservatoryService enabled). Observatory selectors
 //      match by tag PREFIX, so "proxy" also observes a chain's "proxy-hop1"; the result is picked
-//      by exact tag. The observatory (xray-core patched, see
-//      xray-core-observatory-second-request.patch) sends the probe request TWICE on one
-//      connection and reports the delay of the second, so TCP/TLS handshakes are not counted.
+//      by exact tag. The observatory (Xray fork commit "observatory: probe twice on one
+//      keep-alive connection", see docs/DEVELOPMENT.md §6.4) sends the probe request TWICE on one
+//      connection and reports the faster one, like v2rayNG's measureInstDelay, so the TCP / proxy /
+//      TLS handshakes are not counted.
 //      Each request has a 5 s timeout, so OBS_WAIT_MS leaves room for both plus xray start-up.
 //   3. The test URLs are v2rayNG's defaults (AppConfig.DELAY_TEST_URL / DELAY_TEST_URL2): an
 //      HTTPS generate_204, timed on the second request (no handshake). A single-node
@@ -7893,6 +7894,7 @@ function stopLatencyMonitor() {
     const dot = document.getElementById('latency-status-dot');
     dot && dot.classList.remove('live');
     renderNetworkInterfaceInfo('');
+    try { if (MV_NONROOT && window.ksu && typeof ksu.latencyProbeReset === 'function') ksu.latencyProbeReset(); } catch (e) { /* older APK */ }
     execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control stop_monitor_latency`, () => {});
 }
 
@@ -7933,24 +7935,39 @@ function stopLatencyPolling() {
 const _LATENCY_ADDR_SPLIT_MARKER = '___ADDR_INFO_SPLIT___';
 
 // Non-root has no backend probe loop (no service.sh / latency.c), so the UI probes xray's SOCKS
-// inbound itself on every tick. A probe can take up to --max-time, longer than the tick, hence
-// the in-flight guard.
+// inbound itself on every tick. Like latency.c (and v2rayNG's measureDelay), ksu.latencyProbe keeps
+// one connection through the proxy open and times only the request on it, so the proxy handshake
+// to the node is not counted. A probe can take longer than the tick, hence the in-flight guard.
+// Remote mode / an older APK without the bridge call falls back to a fresh request per tick.
 let _latencyBusy = false;
 
-function pollLatencyNonRoot() {
-    if (_latencyBusy) return;
-    _latencyBusy = true;
-    httpRequest({
+function _latencyProbeKeepAlive() {
+    return new Promise((resolve) => {
+        const cbId = `cb_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+        window[cbId] = (ms) => { delete window[cbId]; resolve(typeof ms === 'number' && ms > 0 ? ms : null); };
+        try { ksu.latencyProbe(SOCKS_TEST_ADDR, SOCKS_TEST_PORT, cbId); }
+        catch (e) { delete window[cbId]; resolve(null); }
+    });
+}
+
+function _latencyProbeFresh() {
+    return httpRequest({
         url: 'http://gstatic.com/generate_204',
         socks: `${SOCKS_TEST_ADDR}:${SOCKS_TEST_PORT}`,
         schemes: 'http',
         maxRedirects: 0,
         timeoutMs: 3000,
         failOnError: false
-    }).then((res) => {
+    }).then((res) => (res.ok && res.ttfbMs > 0) ? res.ttfbMs : null);   // time to first byte
+}
+
+function pollLatencyNonRoot() {
+    if (_latencyBusy) return;
+    _latencyBusy = true;
+    const keepAlive = !!(window.ksu && typeof ksu.latencyProbe === 'function');
+    (keepAlive ? _latencyProbeKeepAlive() : _latencyProbeFresh()).then((ms) => {
             _latencyBusy = false;
             if (!_isLatencyTabActive() || document.hidden) return;   // left the tab meanwhile
-            const ms = (res.ok && res.ttfbMs > 0) ? res.ttfbMs : null;   // time to first byte
             _latencySamples.push({ ms });
             if (_latencySamples.length > LATENCY_MAX_SAMPLES) _latencySamples.shift();
             const dot = document.getElementById('latency-status-dot');

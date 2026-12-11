@@ -206,7 +206,7 @@ Important points:
 ### 6.4 Xray-core fork (`core/xray-core`)
 
 * **Repo / branch:** [`vincentng295/Xray-core`](https://github.com/vincentng295/Xray-core), branch `huskydg/xhuskydg` (tracked in `.gitmodules`).
-* **Pinned base:** upstream **v26.11.9** (commit `676eaf66`). The fork carries **4 small commits** on top. Everything else is stock Xray.
+* **Pinned base:** upstream **v26.11.9** (commit `676eaf66`). The fork carries **5 small commits** on top. Everything else is stock Xray.
 * The helper only runs the Xray it was built with: its SHA-256 is compiled into `xhuskydg_helper` (see §6.1), so bumping the submodule always rebuilds the helper.
 
 | Commit | Change | Files | Why |
@@ -215,8 +215,9 @@ Important points:
 | `197a07e5` | **Android UID-based process finder.** Registers `RegisterAndroidProcessFinder(findProcessByUID)`; for routing `process` rules it returns the socket **owner UID as the process name** (`"10123"`), `"-1"` when a local socket is not found; `self/` still works. Reads `/proc/net/{tcp,tcp6,udp,udp6}` (IPv4 also looked up as `::ffff:a.b.c.d`; unconnected UDP matches wildcard bind); 3 s / 4096-entry cache; tethered (non-local) sources return `ErrNotLocal` | `common/net/find_process_android_uid.go`, `common/net/find_uid_procnet.go` | Android has no per-app `/proc/<pid>`; WebUI converts package names to UIDs when building rules |
 | `db05c1cc` | **Non-root lookup through the app** (`getConnectionOwnerUid`) and **original-target matching.** If env `MV_UID_SOCK` is set, Xray asks the app over an abstract unix socket (`tcp\|udp SRC SPORT DST DPORT` → UID / `err …`); `ProcessNameMatcher` now uses the connection's *original* IP:port (before sniffing replaced it with a domain) | `common/net/find_uid_app.go`, `common/net/find_process_android_uid.go`, `app/router/condition.go` | Non-root Xray cannot read `/proc/net` (SELinux); the VPN app can call `getConnectionOwnerUid` (needs the full 5-tuple). Server side: `UidLookupServer.java` |
 | `114340b5` | **DNS: route lookups by purpose.** New optional `purpose` list on a DNS server: `routing` (resolving for routing rules), `outbound` (resolving an address an outbound will dial), `hijack` (answering captured port-53 traffic). Empty = all purposes. A server dedicated to a purpose and without domain rules is picked ahead of domain matching; FakeDNS may not serve `outbound`. Call sites (`proxy/dns`, `proxy/wireguard`, `transport/internet/dialer`, routing DNS context) now state their purpose | `app/dns/*`, `features/dns/client.go`, `features/routing/dns/context.go`, `infra/conf/dns.go`, `proxy/dns/dns.go`, `proxy/wireguard/client.go`, `transport/internet/dialer.go` | Lets the WebUI send outbound-domain lookups (`dnsOutboundDomain`) to different servers than hijacked app DNS |
+| _(new)_ | **Observatory: probe twice on one keep-alive connection.** `probe()` sends the probe URL 2× through the same `http.Transport` (body drained so the connection is reused) and reports the faster one | `app/observatory/observer.go` | Same measurement as v2rayNG's `measureInstDelay`: the second request skips the TCP/proxy/TLS handshakes, so "Check HTTP" and `leastPing` report the real round trip instead of 2–3× it |
 
-**Updating the fork:** rebase the 4 commits onto the new upstream tag, `go test ./app/dns/... ./infra/conf/...`, push `huskydg/xhuskydg`, bump the submodule pointer, rebuild with `./build.sh --update-xray`. Keep this table in sync.
+**Updating the fork:** rebase the 5 commits onto the new upstream tag, `go test ./app/dns/... ./infra/conf/...`, push `huskydg/xhuskydg`, bump the submodule pointer, rebuild with `./build.sh --update-xray`. Keep this table in sync.
 
 ---
 
@@ -285,7 +286,7 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 | Traffic Monitor | `traffic.c` (per-client counters at hotspot interface; block/limit by MAC) | tunnel totals via `TrafficMeter` only |
 | `process` routing rules | Xray fork reads `/proc/net/*` and matches the socket's owner **UID** (§6.4) | `UidLookupServer` over abstract socket `MV_UID_SOCK` (`getConnectionOwnerUid`) |
 | Subscription auto-update | `subupdate.c` (hourly worker) | WebUI/Java (`UpdateChecker` is for the app itself) |
-| Latency monitor | `latency.c` (HTTP `generate_204` through SOCKS inbound, no TLS) | WebUI-driven |
+| Latency monitor | `latency.c` (HTTP `generate_204` through SOCKS inbound on one kept-alive connection, time to first byte, no TLS) | `LatencyProbe.java` via `ksu.latencyProbe` (same method) |
 | Node tests | `tcping`, `obsprobe` run via `runas` as the Xray uid | same applets |
 | Remote WebUI | `webui.c` supervises an `app_process` daemon | `RemoteWebService` foreground service |
 
