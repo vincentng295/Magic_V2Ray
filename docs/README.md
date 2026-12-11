@@ -89,6 +89,7 @@ Everything for websites, VPN sellers and other apps that integrate with Magic V2
 ## Building from Source
 
 ```sh
+./build.sh --prepare  # first time: fetch submodules and the toolchains (JDK, Go, Android SDK/NDK, Gradle)
 ./build.sh          # Outputs APKs (arm64-v8a, x86_64, universal) -> dist/
                     # (Each APK can also be renamed to .zip to serve as a module installer)
 

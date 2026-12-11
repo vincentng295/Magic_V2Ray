@@ -11,6 +11,8 @@
 /build/
 .gradle/
 local.properties
+# toolchains downloaded by ./build.sh --prepare (JDK, Go, Android SDK/NDK)
+/.toolchain/
 *.jks
 *.keystore
 MV2R_KEYSTORE.env

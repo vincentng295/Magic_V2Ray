@@ -323,6 +323,7 @@ JDK 17+, Gradle 9.4.1+ (AGP 9.2.1), Android SDK platform `android-37.0`, Android
 ```sh
 git clone --recurse-submodules https://github.com/vincentng295/Magic_V2Ray
 cd Magic_V2Ray
+./build.sh --prepare           # first time only: submodules + missing JDK 17 / Go / SDK+NDK / Gradle into .toolchain/
 ./build.sh                     # APKs: arm64-v8a, armeabi-v7a, x86_64, x86, universal -> dist/
 ./build.sh --update-xray       # force-rebuild Xray
 ./build.sh --update-helper     # force-rebuild xhuskydg_helper
