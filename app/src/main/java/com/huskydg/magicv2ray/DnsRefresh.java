@@ -224,7 +224,7 @@ final class DnsRefresh {
             t.start();
             t.join(ONE_QUERY_TIMEOUT_MS);
             JSONObject j = new JSONObject(sb.toString());
-            if (j.has("error")) return new ArrayList<>();
+            if (j.optBoolean("error", true)) return new ArrayList<>();   // the key is always printed
             for (String k : new String[]{"ipv4", "ipv6"}) {
                 JSONArray a = j.optJSONArray(k);
                 if (a != null) for (int i = 0; i < a.length(); i++) if (!a.optString(i).isEmpty()) out.add(a.getString(i));
