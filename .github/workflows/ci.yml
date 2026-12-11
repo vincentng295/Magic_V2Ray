@@ -507,3 +507,67 @@ jobs:
             git add -A
             git commit -q -m "alpha build ${GITHUB_SHA::8}"
             git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/alpha-build
+
+  # After a stable release is published, write its update.json to the root of the
+  # default branch of another repository (secret UPDATE_JSON_REPO = "owner/repo").
+  # ACCESS_TOKEN needs write access to that repository's contents. Skipped unless
+  # both secrets are set. A separate job so it can be re-run without re-releasing.
+  update_json:
+    name: Publish update.json
+    runs-on: ubuntu-latest
+    needs: [release]
+    concurrency:
+      group: update-json
+      cancel-in-progress: false
+    env:
+      UPDATE_JSON_REPO: ${{ secrets.UPDATE_JSON_REPO }}
+      ACCESS_TOKEN: ${{ secrets.ACCESS_TOKEN }}
+    steps:
+      # The secrets context is not available in `if:`, so test them here.
+      - name: Check secrets
+        id: cfg
+        run: |
+          if [ -n "$UPDATE_JSON_REPO" ] && [ -n "$ACCESS_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::UPDATE_JSON_REPO or ACCESS_TOKEN not set, skipping update.json"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.enabled == 'true'
+
+      - name: Generate and push update.json
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          version_line=$(sed -n 's/^version=//p' module/module.prop | head -n 1 | tr -d '\r')
+          code=$(sed -n 's/^versionCode=//p' module/module.prop | head -n 1 | tr -d '[:space:]')
+          tag=${version_line%% *}
+          # Same transformation build.sh applies when naming the APKs.
+          file_ver=$(printf '%s' "$version_line" | tr ' /&' '_')
+          [ -n "$tag" ] && [ -n "$code" ] || { echo "::error::version/versionCode missing in module.prop"; exit 1; }
+
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/magic_v2ray-${file_ver}"
+          jq -n --indent 4 \
+            --arg version "$tag" --argjson code "$code" --arg base "$base" \
+            --arg cl "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/tags/${tag}/CHANGELOG.md" \
+            '{version: $version, versionCode: $code,
+              zipUrl: "\($base)-universal.apk",
+              arch: (["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]
+                     | map({key: ., value: "\($base)-\(.).apk"}) | from_entries),
+              changelog: $cl}' > "$RUNNER_TEMP/update.json"
+          cat "$RUNNER_TEMP/update.json"
+
+          target="$RUNNER_TEMP/update-json-repo"
+          git clone --depth 1 "https://x-access-token:${ACCESS_TOKEN}@github.com/${UPDATE_JSON_REPO}.git" "$target"
+          cp "$RUNNER_TEMP/update.json" "$target/update.json"
+          cd "$target"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update.json
+          if git diff --cached --quiet; then
+            echo "update.json already up to date"
+            exit 0
+          fi
+          git commit -q -m "update.json: ${tag} (${code})"
+          git push origin HEAD
