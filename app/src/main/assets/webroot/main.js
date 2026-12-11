@@ -562,21 +562,17 @@ async function finalizeConfigDns(configStr) {
         const s1 = await resolveOutboundViaSystemDns(configStr);
         const s2 = await injectGatewayLocalHosts(s1);
         const k2 = hostKeys(s2);
-        const s3 = await injectLocalDnsHost(s2);
-        const k3 = hostKeys(s3);
-        const cfg = JSON.parse(s3);
+        const cfg = JSON.parse(s2);
         const meta = { v: 1 };
-        const gw = k3.filter(k => k === GATEWAY_LOCAL_HOST && !k0.includes(k));
-        const ld = k3.filter(k => (k === LOCAL_DNS_HOST || k === LOCAL_DNS_HOST_DOTTED) && !k2.includes(k));
+        const gw = k2.filter(k => k === GATEWAY_LOCAL_HOST && !k0.includes(k));
         if (gw.length) meta.gateway = gw;
-        if (ld.length) meta.localdns = ld;
         if (advSettings.dnsSystemResolveOutbound !== false) {
             const servers = _getOutboundResolverSpec();
             const domains = Array.from(new Set([..._collectOutboundDomains(cfg), ..._collectDnsServerDomains(cfg)]))
                 .filter(d => !k0.includes(d));          // a user / built-in entry always wins
             if (servers.length && domains.length) meta.resolve = { domains, servers };
         }
-        if (!meta.gateway && !meta.localdns && !meta.resolve) return s3;
+        if (!meta.gateway && !meta.resolve) return s2;
         cfg[DYN_DNS_KEY] = meta;
         return JSON.stringify(cfg);
     } catch (e) {

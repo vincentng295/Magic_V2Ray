@@ -1151,9 +1151,31 @@ function _buildOutboundDnsRoutingRules(settings) {
 // goes via settings.dnsViaProxy — instead of every upstream sharing one blanket
 // choice. Only meaningful in "Local DNS" (structured) mode, since legacy
 // mode has no domestic/foreign distinction to preserve.
+const DNS_DIRECT_LOCALDNS_TAG = "dns_direct_localdns";
+const DNS_PROXY_LOCALDNS_TAG = "dns_proxy_localdns";
+
+function _isLocalDnsEntry(addr) {
+    const s = String(addr || '').trim().toLowerCase();
+    return s === "localdns" || s === "dns-gateway.local";
+}
+
 function _buildDnsUpstreamRoutingRules(settings) {
     const rules = [];
-    const pushRule = (addr, outboundTag) => {
+    let hasDirectLocal = false;
+    let hasProxyLocal = false;
+    const pushRule = (addr, outboundTag, isDirect) => {
+        if (_isLocalDnsEntry(addr)) {
+            if (isDirect) {
+                if (!hasDirectLocal) {
+                    hasDirectLocal = true;
+                    rules.push({ "type": "field", "inboundTag": [DNS_DIRECT_LOCALDNS_TAG], "outboundTag": outboundTag });
+                }
+            } else if (!hasProxyLocal) {
+                hasProxyLocal = true;
+                rules.push({ "type": "field", "inboundTag": [DNS_PROXY_LOCALDNS_TAG], "outboundTag": outboundTag });
+            }
+            return;
+        }
         const target = _dnsServerRouteTarget(addr);
         if (!target) return;
         rules.push({
@@ -1166,10 +1188,10 @@ function _buildDnsUpstreamRoutingRules(settings) {
 
     if (!settings || !settings.localDns) return rules;
 
-    splitDnsList(settings.directDns).forEach(addr => pushRule(addr, "direct"));
+    splitDnsList(settings.directDns).forEach(addr => pushRule(addr, "direct", true));
 
     const foreignOutboundTag = settings.dnsViaProxy ? "proxy" : "direct";
-    splitDnsList(settings.foreignDns).forEach(addr => pushRule(addr, foreignOutboundTag));
+    splitDnsList(settings.foreignDns).forEach(addr => pushRule(addr, foreignOutboundTag, false));
 
     return rules;
 }
@@ -2063,6 +2085,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 : null;
             directDnsList.forEach(addr => dnsServers.push({
                 address: addr,
+                ...(_isLocalDnsEntry(addr) ? { tag: DNS_DIRECT_LOCALDNS_TAG } : {}),
                 domains: directDomains,
                 ...(expectIPs ? { expectIPs } : {}),
                 skipFallback: true
@@ -2073,7 +2096,9 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         // Accepts several servers separated by commas; each becomes its own
         // dns.servers entry.
         const proxyDnsList = splitDnsList(settings.foreignDns);
-        proxyDnsList.forEach(addr => dnsServers.push(addr));
+        proxyDnsList.forEach(addr => dnsServers.push(
+            _isLocalDnsEntry(addr) ? { address: addr, tag: DNS_PROXY_LOCALDNS_TAG } : addr
+        ));
 
         // Always keep one catch-all server (no domain filter) so domains that
         // match no list still resolve, and Xray never gets an empty list.

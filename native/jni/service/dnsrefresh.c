@@ -29,6 +29,7 @@ extern char **environ;
 
 static char g_last_iface[64];                     /* active interface at the last refresh / start (guarded by g_lock) */
 static char g_apk_copy[300];                    /* <moddir>/app.apk: own read-only copy, independent of /data/app */
+static pthread_mutex_t g_apk_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static bool apk_ok(const char *p) { return p[0] == '/' && access(p, R_OK) == 0; }
 
@@ -52,10 +53,11 @@ static bool copy_apk(const char *src, const char *dst)
  * installed APK once, found with `pm path`. The daemon never runs the app's /data/app path directly. */
 bool find_apk(char *out, size_t cap)
 {
+    pthread_mutex_lock(&g_apk_mu);
     snprintf(g_apk_copy, sizeof g_apk_copy, "%s/app.apk", g_moddir);
-    if (apk_ok(g_apk_copy)) { snprintf(out, cap, "%s", g_apk_copy); return true; }
+    if (apk_ok(g_apk_copy)) { snprintf(out, cap, "%s", g_apk_copy); pthread_mutex_unlock(&g_apk_mu); return true; }
     FILE *f = popen("/system/bin/pm path " APP_PACKAGE " 2>/dev/null", "r");
-    if (!f) return false;
+    if (!f) { pthread_mutex_unlock(&g_apk_mu); return false; }
     char line[512];
     bool ok = false;
     while (fgets(line, sizeof line, f)) {
@@ -68,6 +70,7 @@ bool find_apk(char *out, size_t cap)
     }
     pclose(f);
     if (ok) snprintf(out, cap, "%s", g_apk_copy);
+    pthread_mutex_unlock(&g_apk_mu);
     return ok;
 }
 
@@ -140,7 +143,8 @@ int dns_refresh_run(void)
 
     char cur_if[64] = "";
     if (get_active_interface(cur_if, sizeof cur_if) < 0) cur_if[0] = 0;
-    bool pins_changed = !(ok && !strcmp(res, "unchanged"));      /* failure counts as "changed": keep the old behaviour */
+    bool unchanged = ok && (!strcmp(res, "unchanged") || !strncmp(res, "skipped: ", 9));
+    bool pins_changed = !unchanged;                               /* failure counts as "changed": keep the old behaviour */
     bool same_iface = g_last_iface[0] && cur_if[0] && !strcmp(cur_if, g_last_iface);
 
     if (proc_running("xray")) {

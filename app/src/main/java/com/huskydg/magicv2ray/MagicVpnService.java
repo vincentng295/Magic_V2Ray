@@ -588,6 +588,13 @@ public class MagicVpnService extends VpnService {
         } catch (IOException | RuntimeException ignored) {    // not fatal: such rules just do not match
         }
         final UidLookupServer uid = uidSrv;
+        // answers xray's dynamic localdns queries over MV_DNS_SYSTEM_FD
+        SystemDnsServer dnsSrvObj = null;
+        try {
+            dnsSrvObj = new SystemDnsServer(this);
+        } catch (IOException | RuntimeException ignored) {
+        }
+        final SystemDnsServer dnsSrv = dnsSrvObj;
         final Process p;
         try {
             ProcessBuilder pb = new ProcessBuilder(
@@ -602,16 +609,20 @@ public class MagicVpnService extends VpnService {
         } catch (IOException e) {
             server.close();
             if (uid != null) uid.close();
+            if (dnsSrv != null) dnsSrv.close();
             throw e;
         }
 
-        // hand the tun fd to the helper as soon as it connects
+        // hand the tun fd (and system DNS fd) to the helper as soon as it connects
         final CountDownLatch sent = new CountDownLatch(1);
         final AtomicBoolean ok = new AtomicBoolean();
         final FileDescriptor fd = tun.getFileDescriptor();
+        final FileDescriptor dnsChild = dnsSrv != null ? dnsSrv.childFd() : null;
         Thread t = new Thread(() -> {
             try (LocalSocket s = server.accept()) {
-                s.setFileDescriptorsForSend(new FileDescriptor[]{fd});
+                s.setFileDescriptorsForSend(dnsChild != null
+                        ? new FileDescriptor[]{fd, dnsChild}
+                        : new FileDescriptor[]{fd});
                 OutputStream o = s.getOutputStream();
                 o.write(0);
                 o.flush();
@@ -632,9 +643,11 @@ public class MagicVpnService extends VpnService {
             server.close();
         } catch (IOException ignored) {
         }
+        if (dnsSrv != null) dnsSrv.closeChildFd();
         if (!done || !ok.get()) {
             p.destroyForcibly();
             if (uid != null) uid.close();
+            if (dnsSrv != null) dnsSrv.close();
             throw new IOException("could not hand the VPN interface to xray");
         }
 
@@ -647,6 +660,7 @@ public class MagicVpnService extends VpnService {
                 return;
             } finally {
                 if (uid != null) uid.close();               // the lookup server lives as long as this xray process
+                if (dnsSrv != null) dnsSrv.close();
             }
             if (xray == p && !closing) {            // not a stop / reload we asked for
                 VpnController.setFailed("xray exited (code " + p.exitValue() + "), see the log tab");

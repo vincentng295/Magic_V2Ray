@@ -55,6 +55,10 @@ void root_direct_window(bool on);   /* soft restart: let uid 0 bypass the tun bl
 int  dns_refresh_run(void);       /* network changed while xray runs: refresh + restart xray */
 void dns_refresh_prepare(void);   /* before xray starts: refresh only, no restart */
 
+/* sysdns.c - dynamic localdns bridge (MV_DNS_SYSTEM_FD <-> SystemDnsMain app_process) */
+void sysdns_attach(int xray_fd);
+void sysdns_detach(bool stop_app);
+
 /* latency.c */
 void latency_monitor_start(void);
 void latency_monitor_stop(void);

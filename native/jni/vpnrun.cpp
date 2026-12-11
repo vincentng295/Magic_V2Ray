@@ -53,7 +53,7 @@ int run_vpnrun(int argc, char* argv[]) {
 
     char byte;
     iovec iov = { &byte, 1 };
-    alignas(cmsghdr) char ctl[CMSG_SPACE(sizeof(int))];
+    alignas(cmsghdr) char ctl[CMSG_SPACE(sizeof(int) * 2)];
     msghdr msg;
     memset(&msg, 0, sizeof msg);
     msg.msg_iov = &iov;
@@ -64,10 +64,16 @@ int run_vpnrun(int argc, char* argv[]) {
     while ((r = recvmsg(s, &msg, MSG_CMSG_CLOEXEC)) < 0 && errno == EINTR) {}
     if (r < 0) { perror("vpnrun: recvmsg"); return 1; }
 
-    int fd = -1;
+    int fd = -1, dns_fd = -1;
     for (cmsghdr* c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
         if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS && c->cmsg_len >= CMSG_LEN(sizeof(int))) {
-            memcpy(&fd, CMSG_DATA(c), sizeof(int));
+            size_t nbytes = c->cmsg_len - CMSG_LEN(0);
+            size_t nfds = nbytes / sizeof(int);
+            int fds[2] = { -1, -1 };
+            if (nfds > 2) nfds = 2;
+            memcpy(fds, CMSG_DATA(c), nfds * sizeof(int));
+            fd = fds[0];
+            if (nfds >= 2) dns_fd = fds[1];
             break;
         }
     }
@@ -75,10 +81,19 @@ int run_vpnrun(int argc, char* argv[]) {
     close(s);
 
     int fl = fcntl(fd, F_GETFD);
-    if (fl >= 0) fcntl(fd, F_SETFD, fl & ~FD_CLOEXEC);          // the one fd the program must inherit
+    if (fl >= 0) fcntl(fd, F_SETFD, fl & ~FD_CLOEXEC);          // the tun fd the program must inherit
     char env[32];
     snprintf(env, sizeof env, "%d", fd);
     setenv("XRAY_TUN_FD", env, 1);
+    if (dns_fd >= 0) {
+        int dfl = fcntl(dns_fd, F_GETFD);
+        if (dfl >= 0) fcntl(dns_fd, F_SETFD, dfl & ~FD_CLOEXEC);
+        char denv[32];
+        snprintf(denv, sizeof denv, "%d", dns_fd);
+        setenv("MV_DNS_SYSTEM_FD", denv, 1);
+    } else {
+        unsetenv("MV_DNS_SYSTEM_FD");
+    }
     execv(program, argv + 2);
     perror("vpnrun: exec");
     return 127;

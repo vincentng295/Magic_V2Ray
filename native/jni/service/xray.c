@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
@@ -269,9 +270,10 @@ static int location_assets_open(void)
 /* Everything async-unsafe happens BEFORE fork; the child only dup2()s, drops privileges (system calls
  * only) and execs. If the drop (or the exec) fails, the child tells the parent through a CLOEXEC pipe:
  * a successful exec closes it, so EOF there means "xray is running". */
-static pid_t spawn_xray(void)
+static pid_t spawn_xray(int *dns_fd_out)
 {
-    char xray[300], cfg[300], envfd[32], envasset[64];
+    char xray[300], cfg[300], envfd[32], envasset[64], envdns[32];
+    *dns_fd_out = -1;
     bin(xray, sizeof xray, "xray");
     {   /* only the xray-core this helper was built with may run */
         char resolved[300], why[512];
@@ -283,17 +285,28 @@ static pid_t spawn_xray(void)
     int cfgfd = config_to_fd(cfg);
     if (cfgfd < 0) { close(tun); return -1; }
     int assetfd = location_assets_open();            /* -1: xray falls back to the bundled databases next to its binary */
+    int dns_sv[2] = { -1, -1 };
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, dns_sv) < 0) {
+        log_msg("socketpair for system dns failed: %s", strerror(errno));
+        dns_sv[0] = dns_sv[1] = -1;
+    } else {
+        int hi = fcntl(dns_sv[1], F_DUPFD_CLOEXEC, 10);
+        if (hi >= 0) { close(dns_sv[1]); dns_sv[1] = hi; }
+    }
     snprintf(envfd, sizeof envfd, "XRAY_TUN_FD=%d", tun);
     snprintf(envasset, sizeof envasset, "XRAY_LOCATION_ASSET=/proc/self/fd/%d", assetfd);
+    if (dns_sv[1] >= 0) snprintf(envdns, sizeof envdns, "MV_DNS_SYSTEM_FD=%d", dns_sv[1]);
     int n = 0; while (environ[n]) n++;
-    char **env = malloc((n + 3) * sizeof *env);
+    char **env = malloc((n + 4) * sizeof *env);
     int m = 0;
     for (int i = 0; i < n; i++) {
-        if (!strncmp(environ[i], "XRAY_LOCATION_ASSET=", 20) || !strncmp(environ[i], "XRAY_TUN_FD=", 12)) continue;
+        if (!strncmp(environ[i], "XRAY_LOCATION_ASSET=", 20) || !strncmp(environ[i], "XRAY_TUN_FD=", 12) ||
+            !strncmp(environ[i], "MV_DNS_SYSTEM_FD=", 17)) continue;
         env[m++] = environ[i];
     }
     env[m++] = envfd;
     if (assetfd >= 0) env[m++] = envasset;
+    if (dns_sv[1] >= 0) env[m++] = envdns;
     env[m] = NULL;
     char *argv[] = { xray, "run", "-c", "stdin:", "-format", "json", NULL };
     int out = log_fd();
@@ -305,7 +318,10 @@ static pid_t spawn_xray(void)
     int ep[2];
     if (pipe2(ep, O_CLOEXEC) < 0) {
         log_msg("pipe2 failed: %s", strerror(errno));
-        close(tun); close(cfgfd); if (assetfd >= 0) close(assetfd); free(env);
+        close(tun); close(cfgfd); if (assetfd >= 0) close(assetfd);
+        if (dns_sv[0] >= 0) close(dns_sv[0]);
+        if (dns_sv[1] >= 0) close(dns_sv[1]);
+        free(env);
         return -1;
     }
 
@@ -314,7 +330,8 @@ static pid_t spawn_xray(void)
         int rec[2];
         setsid();
         fcntl(tun, F_SETFD, 0);                      /* the fds xray must inherit: the tun ... */
-        if (assetfd >= 0) fcntl(assetfd, F_SETFD, 0);/* ... and the geo database directory */
+        if (assetfd >= 0) fcntl(assetfd, F_SETFD, 0);/* ... the geo database directory ... */
+        if (dns_sv[1] >= 0) fcntl(dns_sv[1], F_SETFD, 0); /* ... and the system DNS socket */
         dup2(cfgfd, 0);                              /* config; dup2 clears CLOEXEC on the copy */
         if (out >= 0) { dup2(out, 1); dup2(out, 2); }
         (void)mv_oom_protect(0);                     /* oom_score_adj -1000, needs root: before the drop; verified below */
@@ -331,8 +348,15 @@ static pid_t spawn_xray(void)
         (void)!write(ep[1], rec, sizeof rec);
         _exit(127);
     }
-    close(ep[1]); close(tun); close(cfgfd); if (assetfd >= 0) close(assetfd); free(env);   /* only xray keeps the tun alive */
-    if (pid < 0) { log_msg("fork failed: %s", strerror(errno)); close(ep[0]); return -1; }
+    close(ep[1]); close(tun); close(cfgfd); if (assetfd >= 0) close(assetfd);
+    if (dns_sv[1] >= 0) close(dns_sv[1]);
+    free(env);   /* only xray keeps the tun / dns child end alive */
+    if (pid < 0) {
+        log_msg("fork failed: %s", strerror(errno));
+        close(ep[0]);
+        if (dns_sv[0] >= 0) close(dns_sv[0]);
+        return -1;
+    }
 
     int rec[2] = { 0, 0 };
     ssize_t r;
@@ -340,6 +364,7 @@ static pid_t spawn_xray(void)
     close(ep[0]);
     if (r == (ssize_t)sizeof rec) {
         int st; waitpid(pid, &st, 0);
+        if (dns_sv[0] >= 0) close(dns_sv[0]);
         if (rec[0] < 0) log_msg("cannot execute %s: %s", xray, strerror(rec[1]));
         else log_msg("cannot drop xray to uid %d gid %d: %s failed: %s", (int)MV_XRAY_UID, (int)MV_XRAY_GID,
                      mv_priv_step_name(rec[0]), strerror(rec[1]));
@@ -350,9 +375,11 @@ static pid_t spawn_xray(void)
     if (proc_track_pid(pid, "xray", xray_exited) != 0) {
         /* without a tracked pid + reaper we could neither tell its state nor clear its zombie */
         log_msg("cannot track xray pid %d (no reaper thread): killing it", (int)pid);
+        if (dns_sv[0] >= 0) close(dns_sv[0]);
         int st; kill(pid, SIGKILL); waitpid(pid, &st, 0);
         return -1;
     }
+    *dns_fd_out = dns_sv[0];
     return pid;
 }
 
@@ -409,8 +436,10 @@ int start_xray(void)
     if (proc_running("xray")) { log_msg("xray already running (pid %d)", (int)g_xray); return 0; }
     if (!config_ok()) { log_msg("refusing to start: %s missing or empty", CONFIG_NAME); return -1; }
     xlog_flush();
-    g_xray = spawn_xray();
-    if (g_xray <= 0) { g_xray = 0; return -1; }
+    int dns_fd = -1;
+    g_xray = spawn_xray(&dns_fd);
+    if (g_xray <= 0) { g_xray = 0; sysdns_detach(true); return -1; }
+    sysdns_attach(dns_fd);
     u_writef(PIDFILE, "%d\n", (int)g_xray);
     log_msg("xray (tun=%s) started with pid %d", TUN_NAME, (int)g_xray);
     apply_routing_rules();
@@ -429,6 +458,7 @@ int stop_xray(void)
     clear_routing_rules();
     kill_tracked_xray();
     kill_stale_pidfile();
+    sysdns_detach(true);
     unlink(PIDFILE);
     g_xray = 0;
     enabled_set(false);
@@ -448,10 +478,13 @@ int restart_xray(void)
     install_tun_blackhole();                    /* fail closed for everyone else while the tun is gone */
     kill_tracked_xray();
     kill_stale_pidfile();
+    sysdns_detach(false);
     xlog_save(XRAY_LOG_FILE);
     xlog_flush();
-    g_xray = spawn_xray();
-    if (g_xray <= 0) { g_xray = 0; root_direct_window(false); return -1; }
+    int dns_fd = -1;
+    g_xray = spawn_xray(&dns_fd);
+    if (g_xray <= 0) { g_xray = 0; sysdns_detach(true); root_direct_window(false); return -1; }
+    sysdns_attach(dns_fd);
     u_writef(PIDFILE, "%d\n", (int)g_xray);
     log_msg("xray reloaded with pid %d (tun=%s re-created, firewall/ip-rule left untouched)", (int)g_xray, TUN_NAME);
     int rc = configure_tun_iface();
