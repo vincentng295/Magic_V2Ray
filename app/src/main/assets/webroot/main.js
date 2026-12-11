@@ -6401,6 +6401,9 @@ async function _resolveDialHosts(baseCfgStr, target) {
         if (ips.length) return ips.join(',');
         if (typeof h[0] === 'string' && h[0].includes('.')) name = h[0];   // hosts alias to another domain
     } catch (e) { /* resolve the name below */ }
+    // Remote WebUI: the browser has no dnsjson and no system DNS list. /api/tcping resolves names on
+    // the device (root: DnsRefresh.resolveForTcping, non-root: InetAddress), so hand it the name.
+    if (window.MV_REMOTE) return name;
     let servers = _getOutboundResolverServers();
     if (!servers.length) servers = _getSystemDnsServers();
     const timeout = new Promise(r => setTimeout(() => r([]), SYSDNS_PROBE_TIMEOUT_MS));
