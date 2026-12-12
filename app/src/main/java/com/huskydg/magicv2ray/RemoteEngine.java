@@ -69,6 +69,16 @@ interface RemoteEngine {
      * host names / IP literals). {@code out} is the time in ms (>= 1), or -1 when nothing connected. The default
      * uses plain sockets, which is right where the process is outside the proxy anyway (non-root mode).
      */
+    default Result resolve(String host) {
+        try {
+            java.util.LinkedHashSet<String> ips = new java.util.LinkedHashSet<>();
+            for (java.net.InetAddress a : java.net.InetAddress.getAllByName(host)) ips.add(a.getHostAddress());
+            return new Result(0, String.join(",", ips), "");
+        } catch (java.io.IOException | RuntimeException e) {
+            return new Result(1, "", String.valueOf(e.getMessage()));
+        }
+    }
+
     default Result tcping(String hosts, int port, int timeoutMs) {
         long deadline = System.nanoTime() + timeoutMs * 1_000_000L;
         for (String h : hosts.split(",")) {

@@ -44,6 +44,14 @@ final class RemoteRootEngine implements RemoteEngine {
     @Override public String socksLoopback() { return "127.17.1.3:808"; }
 
     @Override
+    public Result resolve(String host) {
+        File helper = new File(moddir, "bin/xhuskydg_helper");
+        Object r = RemoteReflect.call("DnsRefresh", "resolveForTcping", new Class<?>[]{File.class, String.class}, helper, host);
+        String ips = r instanceof String ? (String) r : "";
+        return new Result(ips.isEmpty() ? 1 : 0, ips, "");
+    }
+
+    @Override
     public Result tcping(String hosts, int port, int timeoutMs) {
         // The helper marks its socket with the FWMARK of xray's own outbound sockets, so the probe leaves through the
         // real interface and does not measure the tunnel. Arguments are already validated; there is no shell.

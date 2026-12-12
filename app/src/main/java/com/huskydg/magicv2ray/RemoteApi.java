@@ -161,6 +161,7 @@ final class RemoteApi {
                 return Resp.json(200, MiniJson.obj("ok", true, "text", engine.addrInfo()));
             }
             if ("/api/tcping".equals(path) && "POST".equals(r.method)) return tcping(r);
+            if ("/api/resolve".equals(path) && "POST".equals(r.method)) return resolve(r);
             if ("/api/http".equals(path) && "POST".equals(r.method)) return http(r);
             if (path.startsWith("/api/probe/") && "POST".equals(r.method)) return probe(r, path.substring("/api/probe/".length()));
             if ((path.equals("/api/geo") && "GET".equals(r.method)) || (path.startsWith("/api/geo/") && "POST".equals(r.method))) {
@@ -411,6 +412,22 @@ final class RemoteApi {
                 ms = -1;
             }
             return Resp.json(200, MiniJson.obj("ok", ms >= 0, "ms", ms));
+        } finally {
+            tcpSlots.release();
+        }
+    }
+
+    /** A server domain -> its IPs, looked up on the device (the page has no dnsjson remotely); used to pin probe configs. */
+    private Resp resolve(Req r) throws MiniJson.ParseException {
+        Map<String, Object> b = MiniJson.parseObject(r.body);
+        String host = b.get("host") instanceof String ? ((String) b.get("host")).trim() : "";
+        if (host.isEmpty() || host.length() > 253 || !HOST_RE.matcher(host).matches()) return Resp.error(400, "bad host");
+        if (!acquire(tcpSlots)) return Resp.error(429, "too many network tests at once");
+        try {
+            RemoteEngine.Result x = engine.resolve(host);
+            List<Object> ips = new ArrayList<>();
+            for (String ip : x.out.split(",")) if (!ip.trim().isEmpty() && ips.size() < 8) ips.add(ip.trim());
+            return Resp.json(200, MiniJson.obj("ok", !ips.isEmpty(), "ips", ips));
         } finally {
             tcpSlots.release();
         }

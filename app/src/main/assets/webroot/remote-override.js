@@ -19,6 +19,16 @@
     var X = window.MV_REMOTE.xhr;
     function post(path, body) { return new Promise(function (resolve) { X('POST', path, body, true, resolve); }); }
 
+    // Outbound-domain DNS pinning (Check HTTP / Check IP and the config itself): the page asks the device's `dnsjson`
+    // and system DNS list, neither exists in a browser. The device resolves instead (POST /api/resolve, through the
+    // DNS servers of the real network); the one placeholder "server" only keeps the page's own checks from giving up.
+    window._getSystemDnsServers = function () { return ['device']; };
+    window._resolveDomainViaServers = async function (domain) {
+        if (_isReservedLocalName(domain)) return [];
+        var r = await post('/api/resolve', { host: String(domain) });
+        return r && r.ok && Array.isArray(r.ips) ? r.ips.filter(function (x) { return typeof x === 'string' && x; }) : [];
+    };
+
     window._startProbeXray = async function (tmpFile, configB64) {
         var m = /\/(\d+)\.json$/.exec(String(tmpFile));
         if (!m) return '';
