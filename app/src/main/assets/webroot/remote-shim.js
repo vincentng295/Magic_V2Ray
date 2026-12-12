@@ -424,6 +424,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         var a = document.createElement('a');
         a.href = '#'; a.textContent = /^vi/i.test(navigator.language || '') ? 'Đăng xuất' : 'Log out';
+        if (info.platform === 'pc') return;                  // local token session, nothing to log out of
         a.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:99999;font:12px system-ui,sans-serif;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;text-decoration:none';
         a.addEventListener('click', function (e) {
             e.preventDefault();

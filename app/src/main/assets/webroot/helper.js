@@ -654,6 +654,8 @@ function rememberUserUid(token, uid) {
 }
 
 function _resolveProcessUids(tokens) {
+    // PC: Xray matches processes by executable name, there are no UIDs to resolve.
+    if (window.MV_REMOTE && window.MV_REMOTE.info.platform === 'pc') return Array.from(new Set(tokens));
     const out = [];
     const plain = [];         // "<pkg>": the owner's app
     const inst = [];          // "<pkg>@<user>": [{ tk, pkg, user }]

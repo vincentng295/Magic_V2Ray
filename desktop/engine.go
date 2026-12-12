@@ -1,0 +1,227 @@
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ring keeps the tail of Xray's output in memory.
+type ring struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (r *ring) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.b = append(r.b, p...)
+	if len(r.b) > 512<<10 {
+		r.b = append([]byte(nil), r.b[len(r.b)-256<<10:]...)
+	}
+	return len(p), nil
+}
+
+func (r *ring) tail(n int) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := strings.SplitAfter(string(r.b), "\n")
+	if len(l) > n+1 {
+		l = l[len(l)-n-1:]
+	}
+	return strings.Join(l, "")
+}
+
+func (r *ring) clear() { r.mu.Lock(); r.b = nil; r.mu.Unlock() }
+
+type engine struct {
+	mu    sync.Mutex
+	cmd   *exec.Cmd
+	done  chan struct{}
+	state string
+	log   ring
+}
+
+var core = &engine{state: "stopped"}
+
+func xrayCmd(config string) *exec.Cmd {
+	c := exec.Command(xrayBin, "run", "-c", config)
+	c.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+assetDir())
+	return c
+}
+
+// assetDir prefers the user's geo databases and falls back to the ones shipped next to xray.
+func assetDir() string {
+	d := filepath.Join(dataDir, "location_assets")
+	if _, err := os.Stat(filepath.Join(d, "geoip.dat")); err != nil {
+		return filepath.Dir(xrayBin)
+	}
+	return d
+}
+
+func (e *engine) status() string { e.mu.Lock(); defer e.mu.Unlock(); return e.state }
+
+func (e *engine) start() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.state == "running" {
+		return nil
+	}
+	cfg, err := buildRunConfig()
+	if err != nil {
+		return err
+	}
+	c := xrayCmd(cfg)
+	c.Stdout, c.Stderr = &e.log, &e.log
+	if err := c.Start(); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	e.cmd, e.done, e.state = c, done, "running"
+	go func() {
+		c.Wait()
+		e.mu.Lock()
+		if e.cmd == c && e.state == "running" {
+			e.state = "crashed"
+		}
+		e.mu.Unlock()
+		close(done)
+	}()
+	select { // catch a config or permission error right away
+	case <-done:
+		e.state = "crashed"
+		return errors.New("xray exited, see the Xray log")
+	case <-time.After(700 * time.Millisecond):
+		return nil
+	}
+}
+
+func (e *engine) stop() {
+	e.mu.Lock()
+	c, done := e.cmd, e.done
+	e.cmd, e.state = nil, "stopped"
+	e.mu.Unlock()
+	if c == nil {
+		return
+	}
+	// Interrupt lets Xray undo routes and DNS; Windows cannot signal it, so it is killed there.
+	if c.Process.Signal(os.Interrupt) != nil {
+		c.Process.Kill()
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		c.Process.Kill()
+		<-done
+	}
+}
+
+func readSettings() map[string]any {
+	out := map[string]any{}
+	raw, err := os.ReadFile(filepath.Join(dataDir, "settings.base64"))
+	if err != nil {
+		return out
+	}
+	if dec, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw))); err == nil {
+		json.Unmarshal(dec, &out)
+	}
+	return out
+}
+
+// buildRunConfig turns the WebUI's config (written for a TUN whose routes Android sets up)
+// into one where Xray manages the routes itself. config.v3.json is left untouched.
+func buildRunConfig() (string, error) {
+	raw, err := os.ReadFile(filepath.Join(dataDir, "config.v3.json"))
+	if err != nil {
+		return "", errors.New("no config yet: select a node first")
+	}
+	var excluded []string
+	if on, _ := readSettings()["excludeApps"].(bool); on {
+		list, _ := os.ReadFile(filepath.Join(dataDir, "excludelist.txt"))
+		excluded = strings.Fields(strings.ReplaceAll(string(list), "\r", ""))
+	}
+	out, err := patchConfig(raw, excluded)
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join(dataDir, "config.run.json")
+	return p, os.WriteFile(p, out, 0600)
+}
+
+func patchConfig(raw []byte, excluded []string) ([]byte, error) {
+	var cfg map[string]any
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if err := d.Decode(&cfg); err != nil {
+		return nil, err
+	}
+	inbounds, _ := cfg["inbounds"].([]any)
+	var tunTag string
+	for _, v := range inbounds {
+		in, _ := v.(map[string]any)
+		if in == nil || in["protocol"] != "tun" {
+			continue
+		}
+		s, _ := in["settings"].(map[string]any)
+		if s == nil {
+			s = map[string]any{}
+			in["settings"] = s
+		}
+		tunTag, _ = in["tag"].(string)
+		s["name"] = "xraytun0"
+		// Two halves instead of /0: they win over an existing default route whatever its metric.
+		gateway, routes := []string{"198.18.0.1/16"}, []string{"0.0.0.0/1", "128.0.0.0/1"}
+		if hasIPv6() { // adding v6 addresses fails on hosts with IPv6 disabled
+			gateway, routes = append(gateway, "fdfe:dcba:9876::1/64"), append(routes, "::/1", "8000::/1")
+		}
+		s["gateway"] = gateway
+		s["dns"] = []string{"1.1.1.1"} // hijacked by the config's port-53 rule
+		s["autoSystemRoutingTable"] = routes
+		s["autoOutboundsInterface"] = "auto"
+		s["autoSystemWfpBlockLeak"] = []string{"dns", "misconfigtun"} // Windows only
+	}
+	if tunTag == "" {
+		return nil, errors.New("the config has no tun inbound")
+	}
+	if len(excluded) > 0 {
+		rt, _ := cfg["routing"].(map[string]any)
+		if rt == nil {
+			rt = map[string]any{}
+			cfg["routing"] = rt
+		}
+		rules, _ := rt["rules"].([]any)
+		rule := map[string]any{"type": "field", "inboundTag": []string{tunTag}, "process": excluded, "outboundTag": "direct"}
+		// after the DNS hijack rules, so excluded apps still resolve
+		i := 0
+		for i < len(rules) {
+			if m, _ := rules[i].(map[string]any); m == nil || m["port"] == nil || !isPort53(m["port"]) {
+				break
+			}
+			i++
+		}
+		rt["rules"] = append(rules[:i:i], append([]any{rule}, rules[i:]...)...)
+	}
+	return json.MarshalIndent(cfg, "", "  ")
+}
+
+func hasIPv6() bool {
+	l, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		return false
+	}
+	l.Close()
+	return true
+}
+
+func isPort53(v any) bool {
+	s, _ := json.Marshal(v)
+	return strings.Trim(string(s), `"`) == "53"
+}
