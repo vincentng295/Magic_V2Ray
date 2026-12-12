@@ -10,5 +10,13 @@ GOOS=$os GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o "$out/magicv2ray-pc$ex
 (cd ../core/xray-core && GOOS=$os GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/xray$ext" ./main)
 cp -r ../app/src/main/assets/webroot "$out/"
 cp ../module/bin/geoip.dat ../module/bin/geosite.dat "$out/"
-[ "$os" = windows ] && echo "Put wintun.dll (amd64, https://www.wintun.net) next to xray.exe in $out"
 echo "Done: $out"
+if [ "$os" = windows ]; then
+    if [ ! -f "$out/wintun.dll" ]; then
+        echo "Put wintun.dll (amd64, https://www.wintun.net) in $out, then run this again for the installer."
+    elif command -v makensis >/dev/null; then
+        makensis -V2 -DSRC="$out" -DOUT="$PWD/dist/MagicV2Ray-Setup.exe" installer.nsi
+    else
+        echo "Install NSIS (makensis) to build the installer."
+    fi
+fi

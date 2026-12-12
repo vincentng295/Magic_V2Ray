@@ -107,6 +107,7 @@ func main() {
 	port := flag.Int("port", 8970, "WebUI port on 127.0.0.1")
 	noBrowser := flag.Bool("no-browser", false, "do not open the browser")
 	flag.Parse()
+	elevate()
 	if err := os.MkdirAll(filepath.Join(dataDir, "location_assets"), 0700); err != nil {
 		log.Fatal(err)
 	}
@@ -124,15 +125,25 @@ func main() {
 	})
 
 	ln, err := net.Listen("tcp", hostPort)
+	urlFile := filepath.Join(dataDir, "url.txt")
 	if err != nil {
+		// Most likely already running: reopen its page.
+		if old, e := os.ReadFile(urlFile); e == nil && !*noBrowser {
+			openBrowser(string(old))
+			return
+		}
 		log.Fatal(err)
 	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() { <-sig; core.stop(); os.Exit(0) }()
+	go func() { <-sig; core.stop(); os.Remove(urlFile); os.Exit(0) }()
 
 	url := "http://" + hostPort + "/?token=" + token
+	if err := os.WriteFile(urlFile, []byte(url), 0600); err != nil {
+		log.Print(err)
+	}
 	fmt.Println("Magic V2Ray PC:", url)
+	fmt.Println("Closing this window stops the proxy.")
 	fmt.Println("TUN needs Administrator / root.")
 	if !*noBrowser {
 		openBrowser(url)

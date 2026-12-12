@@ -11,3 +11,8 @@ process rules and Exclude Apps (by executable name).
 
 Not yet: Check HTTP (observatory), latency monitor, traffic monitor, geo database management,
 automatic subscription update, tray/service.
+
+## Windows installer
+
+With NSIS installed and `wintun.dll` (also inside the official Xray-windows-64.zip) in `desktop/dist/windows-amd64/`, `build.sh windows` also writes
+`desktop/dist/MagicV2Ray-Setup.exe`. Uninstall from Settings > Apps; saved data is kept unless you say otherwise.
