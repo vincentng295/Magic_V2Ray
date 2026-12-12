@@ -4,7 +4,9 @@
     desktop/build.sh windows     # or linux
 
 Run `magicv2ray-pc` as Administrator / root. On Windows put `wintun.dll` next to `xray.exe`.
-The WebUI opens at the printed URL (127.0.0.1 only, one-time token per run).
+On Windows the WebUI runs in its own WebView2 window and opens no UI port; closing the window stops the proxy.
+On Linux it is still served on 127.0.0.1 with a one-time token.
+After changing `app.ico` or `app.manifest`: `x86_64-w64-mingw32-windres --preprocessor=cat -O coff -i app.rc -o rsrc_windows_amd64.syso`.
 
 Works: nodes, settings, start/stop, Xray log, TCPing, Check IP, subscription download,
 process rules and Exclude Apps (by executable name).

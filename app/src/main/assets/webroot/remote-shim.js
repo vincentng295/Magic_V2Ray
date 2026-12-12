@@ -366,7 +366,11 @@
         getAppSettings: function () { try { return store ? (store.getItem('mv_app_settings') || '') : ''; } catch (e) { return ''; } },
         setAppSettings: function (j) { try { if (store) store.setItem('mv_app_settings', String(j)); } catch (e) { /* ignore */ } },
         toast: function () { },
-        openUrl: function (u) { if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener'); }
+        openUrl: function (u) {
+            if (!/^https?:\/\//i.test(u)) return;
+            if (info.platform === 'pc') xhr('POST', '/api/open', { url: u }, true);   // the real browser
+            else window.open(u, '_blank', 'noopener');
+        }
     };
     window.MV_REMOTE = { xhr: xhr, fileKey: fileKey, info: info };
 

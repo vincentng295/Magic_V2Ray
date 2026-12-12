@@ -6,18 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 )
 
 var (
@@ -39,7 +35,7 @@ func reply(w http.ResponseWriter, code int, v map[string]any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// guard: the backend runs elevated, so every request needs the right Host (DNS rebinding),
+// guard: used by the browser mode. The backend runs elevated, so every request needs the right Host (DNS rebinding),
 // the session cookie, and for anything but GET the CSRF header.
 func guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,12 +81,27 @@ func serveIndex(w http.ResponseWriter) {
 func openBrowser(url string) {
 	var c *exec.Cmd
 	switch runtime.GOOS {
-	case "windows":
-		c = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "windows": // explorer drops the Administrator token
+		c = exec.Command("explorer.exe", url)
 	default:
 		c = exec.Command("xdg-open", url)
 	}
 	_ = c.Start()
+}
+
+// appHandler serves the WebUI and the API, without any authentication of its own.
+func appHandler() http.Handler {
+	mux := http.NewServeMux()
+	routes(mux)
+	files := http.FileServer(http.Dir(webroot))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/index.html" || r.URL.Path == "/" {
+			serveIndex(w)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	return mux
 }
 
 func main() {
@@ -104,49 +115,12 @@ func main() {
 	flag.StringVar(&webroot, "webroot", filepath.Join(base, "webroot"), "WebUI directory")
 	flag.StringVar(&dataDir, "data", filepath.Join(cfgDir, "magic_v2ray"), "data directory")
 	flag.StringVar(&xrayBin, "xray", filepath.Join(base, xn), "Xray binary (wintun.dll next to it on Windows)")
-	port := flag.Int("port", 8970, "WebUI port on 127.0.0.1")
-	noBrowser := flag.Bool("no-browser", false, "do not open the browser")
+	frontFlags()
 	flag.Parse()
 	elevate()
 	if err := os.MkdirAll(filepath.Join(dataDir, "location_assets"), 0700); err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
-	token, csrf, hostPort = randHex(), randHex(), fmt.Sprintf("127.0.0.1:%d", *port)
-
-	mux := http.NewServeMux()
-	routes(mux)
-	files := http.FileServer(http.Dir(webroot))
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/index.html" || r.URL.Path == "/" {
-			serveIndex(w)
-			return
-		}
-		files.ServeHTTP(w, r)
-	})
-
-	ln, err := net.Listen("tcp", hostPort)
-	urlFile := filepath.Join(dataDir, "url.txt")
-	if err != nil {
-		// Most likely already running: reopen its page.
-		if old, e := os.ReadFile(urlFile); e == nil && !*noBrowser {
-			openBrowser(string(old))
-			return
-		}
-		log.Fatal(err)
-	}
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() { <-sig; core.stop(); os.Remove(urlFile); os.Exit(0) }()
-
-	url := "http://" + hostPort + "/?token=" + token
-	if err := os.WriteFile(urlFile, []byte(url), 0600); err != nil {
-		log.Print(err)
-	}
-	fmt.Println("Magic V2Ray PC:", url)
-	fmt.Println("Closing this window stops the proxy.")
-	fmt.Println("TUN needs Administrator / root.")
-	if !*noBrowser {
-		openBrowser(url)
-	}
-	log.Fatal(http.Serve(ln, guard(mux)))
+	csrf = randHex()
+	run()
 }

@@ -166,6 +166,16 @@ func routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/http", httpFetch)
 
+	mux.HandleFunc("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
+		u, err := url.Parse(str(body(r), "url"))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			reply(w, 400, map[string]any{"ok": false})
+			return
+		}
+		openBrowser(u.String())
+		ok(w, map[string]any{})
+	})
+
 	mux.HandleFunc("GET /api/apps", func(w http.ResponseWriter, r *http.Request) {
 		apps := []map[string]any{}
 		for _, n := range processNames() {
