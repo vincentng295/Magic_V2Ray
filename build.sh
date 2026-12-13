@@ -603,7 +603,7 @@ verify_flashable() {
         *)             abis="arm64-v8a armeabi-v7a x86_64 x86" ;;
     esac
     for abi in $abis; do
-        for lib in libxray.so libxhuskydg_helper.so libbusybox.so; do
+        for lib in libxray.so libxhuskydg_helper.so libbusybox.so libbpf2socks.so; do
             grep -q " lib/${abi}/${lib}\$" <<<"$list" || { echo "!! $f is missing lib/${abi}/${lib}" >&2; exit 1; }
         done
         # the xray in the APK must be the one whose digest this ABI's helper has compiled in

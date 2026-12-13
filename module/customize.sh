@@ -69,7 +69,7 @@ unzip -j -o "$ZIPFILE" "module.prop"      -d "$MODPATH" >&2 || abort "! Failed t
 #    silently at boot with no indication of why.
 # ---------------------------------------------------------------------------
 ui_print "- Verifying payload..."
-for f in bin/xray bin/xhuskydg_helper bin/geoip.dat bin/geosite.dat \
+for f in bin/xray bin/xhuskydg_helper bin/bpf2socks bin/geoip.dat bin/geosite.dat \
          service.sh uninstall.sh action.sh; do
     [ -s "$MODPATH/$f" ] || abort "! Missing or empty after extraction: $f"
 done
