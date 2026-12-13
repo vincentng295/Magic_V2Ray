@@ -169,6 +169,9 @@ done
 ip -6 rule del pref 900 2>/dev/null
 ip -6 route flush table 909999 2>/dev/null
 
+# local route for the bpf2socks IPv6 token prefix
+ip -6 route del local fd7a:7374:6572:6973::/64 dev lo table local 2>/dev/null
+
 # --- 6. Runtime state ------------------------------------------------------
 rm -rf "$STUB_DIR" 2>/dev/null
 # leftovers of an older build (it bind-mounted /proc/<pid> entries under proc/ and mounted a tmpfs on the dir)

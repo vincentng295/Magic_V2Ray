@@ -6,7 +6,7 @@
  *   - clsact + a cls_bpf filter on ingress (client -> phone: the destination is rewritten to a token address and the
  *     bridge port) and on egress (bridge -> client: the source is put back), in our own fixed slot;
  *   - route_localnet / loose rp_filter on the interface, because the token addresses live in 127.128.0.0/9;
- *   - a local route for the IPv6 token prefix, and a policy rule + connected routes so the bridge's replies (source:
+ *   - a policy rule + connected routes so the bridge's replies (source:
  *     the token address) leave through the hotspot interface instead of following Android's default network;
  *   - the FORWARD guard: forwarded traffic is rejected except through interfaces that carry our filters, so a
  *     hotspot that is not covered (name not recognised, attach failed, restart in progress) fails closed.
@@ -404,11 +404,6 @@ static void reply_rule(int fam, bool on)
 static void env_up(void)
 {
     if (g_env_up) return;
-    uint8_t t6[16];
-    if (inet_pton(AF_INET6, TOKEN6, t6) == 1) {
-        int rc = nl_route_add_local(AF_INET6, t6, TOKEN6_LEN);
-        if (rc < 0) log_msg("tether: local route for the IPv6 token prefix failed: %s", strerror(-rc));
-    }
     reply_rule(AF_INET, true);
     reply_rule(AF_INET6, true);
     g_env_up = true;
@@ -416,12 +411,10 @@ static void env_up(void)
 
 static void env_down(void)
 {
-    uint8_t t6[16];
     nl_route_flush_table(AF_INET, REPLY_TABLE);
     nl_route_flush_table(AF_INET6, REPLY_TABLE);
     reply_rule(AF_INET, false);
     reply_rule(AF_INET6, false);
-    if (inet_pton(AF_INET6, TOKEN6, t6) == 1) (void)nl_route_del_local(AF_INET6, t6, TOKEN6_LEN);
     g_nrt = 0;
     memset(g_rt, 0, sizeof g_rt);
     g_env_up = false;
