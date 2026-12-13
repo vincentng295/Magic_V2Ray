@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"flag"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/wailsapp/go-webview2/pkg/edge"
@@ -76,7 +78,9 @@ func messageBox(s string) {
 	pMessageBox.Call(0, uintptr(unsafe.Pointer(utf16(s))), uintptr(unsafe.Pointer(utf16(title))), 0x10)
 }
 
-func frontFlags() {}
+var startInTray *bool
+
+func frontFlags() { startInTray = flag.Bool("tray", false, "start hidden in the tray and reconnect") }
 
 func fatal(v any) {
 	if err, ok := v.(error); ok {
@@ -109,13 +113,27 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			f()
 		}
 		return 0
-	case wmClose:
-		core.stop()
-		pDestroy.Call(h)
+	case wmClose: // keep running in the tray
+		pShow.Call(h, 0)
 		return 0
+	case wmTray:
+		switch l {
+		case 0x0202: // left button up
+			showMainWindow()
+		case 0x0205: // right button up
+			trayMenu()
+		}
+		return 0
+	case wmEndSession:
+		if w != 0 {
+			core.stop()
+		}
 	case wmDestroy:
 		pQuit.Call(0)
 		return 0
+	}
+	if taskbarCreated != 0 && uintptr(m) == taskbarCreated {
+		tray(0) // Explorer restarted
 	}
 	r, _, _ := pDefProc.Call(h, m, w, l)
 	return r
@@ -182,7 +200,8 @@ func run() {
 	// the third result of Call is GetLastError
 	if _, _, e := pCreateMutex.Call(0, 0, uintptr(unsafe.Pointer(utf16("Local\\MagicV2RayPC")))); e == syscall.ERROR_ALREADY_EXISTS {
 		if other, _, _ := pFind.Call(uintptr(unsafe.Pointer(utf16(title))), uintptr(unsafe.Pointer(utf16(title)))); other != 0 {
-			pShow.Call(other, 9) // SW_RESTORE
+			pShow.Call(other, 5) // it may be hidden in the tray
+			pShow.Call(other, 9)
 			pForeground.Call(other)
 			return
 		}
@@ -208,7 +227,25 @@ func run() {
 		messageBox("Cannot create the window.")
 		return
 	}
-	pShow.Call(hwnd, 5)
+	trayIcon = icon
+	taskbarCreated, _, _ = pRegisterMsg.Call(uintptr(unsafe.Pointer(utf16("TaskbarCreated"))))
+	tray(0)
+	defer tray(2)
+	if *startInTray {
+		if _, err := os.Stat(marker()); err == nil {
+			go func() {
+				// the network may not be ready right after logon
+				for i := 0; i < 12 && physicalIface() == ""; i++ {
+					time.Sleep(5 * time.Second)
+				}
+				if err := startByUser(); err != nil {
+					messageBox(err.Error())
+				}
+			}()
+		}
+	} else {
+		pShow.Call(hwnd, 5)
+	}
 
 	handler := appHandler()
 	view = edge.NewChromium()

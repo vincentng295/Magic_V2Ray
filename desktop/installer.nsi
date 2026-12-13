@@ -74,6 +74,8 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro StopApp
+  nsExec::Exec 'schtasks /delete /tn MagicV2Ray /f'
+  Pop $0
   SetShellVarContext all
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"

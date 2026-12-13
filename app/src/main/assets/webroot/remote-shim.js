@@ -361,6 +361,11 @@
         overrideDir: function () { return DATA.replace(/\/[^\/]*$/, '') + '/override'; },
         socksLoopback: function () { return info.socks; },
         sdk: function () { return 0; },
+        // PC: the Traffic tab reads the TUN's own counters.
+        trafficStats: info.platform !== 'pc' ? undefined : function () {
+            var r = xhr('GET', '/api/traffic/host', null, false);
+            return JSON.stringify(r && r.ok ? r : null);
+        },
         listPackages: listPackages,
         getPackagesInfo: getPackagesInfo,
         getAppSettings: function () { try { return store ? (store.getItem('mv_app_settings') || '') : ''; } catch (e) { return ''; } },

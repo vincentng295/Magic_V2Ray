@@ -63,12 +63,12 @@ func routes(mux *http.ServeMux) {
 		var err error
 		switch verb {
 		case "start":
-			err = core.start()
+			err = startByUser()
 		case "stop":
-			core.stop()
+			stopByUser()
 		case "restart", "reload":
 			core.stop()
-			err = core.start()
+			err = startByUser()
 		case "reapply":
 			if core.status() == "running" {
 				core.stop()
@@ -190,6 +190,9 @@ func routes(mux *http.ServeMux) {
 		cfg, err := base64.StdEncoding.DecodeString(str(b, "config"))
 		h := "p" + strconv.Itoa(int(num(b, "slot")))
 		p := filepath.Join(dataDir, "probe-"+h+".json")
+		if err == nil && core.status() == "running" {
+			cfg = bindOutbounds(cfg, core.physical())
+		}
 		if err == nil {
 			err = os.WriteFile(p, cfg, 0600)
 		}
@@ -223,6 +226,53 @@ func routes(mux *http.ServeMux) {
 		ok(w, map[string]any{})
 	})
 
+	mux.HandleFunc("POST /api/probe/obs", func(w http.ResponseWriter, r *http.Request) {
+		b := body(r)
+		cfg, err := base64.StdEncoding.DecodeString(str(b, "config"))
+		var parsed struct {
+			API struct{ Listen string } `json:"api"`
+		}
+		if err != nil || json.Unmarshal(cfg, &parsed) != nil {
+			reply(w, 400, map[string]any{"ok": false, "error": "bad config"})
+			return
+		}
+		host, _, err := net.SplitHostPort(parsed.API.Listen)
+		if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
+			reply(w, 400, map[string]any{"ok": false, "error": "api must listen on loopback"})
+			return
+		}
+		if core.status() == "running" {
+			cfg = bindOutbounds(cfg, core.physical())
+		}
+		p := filepath.Join(dataDir, "obs-"+randHex()[:12]+".json")
+		if err := os.WriteFile(p, cfg, 0600); err != nil {
+			reply(w, 500, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		defer os.Remove(p)
+		c := xrayCmd(p)
+		if err := c.Start(); err != nil {
+			reply(w, 500, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		defer func() { c.Process.Kill(); c.Wait() }()
+		wait := time.Duration(max(1000, min(30000, num(b, "waitMs")))) * time.Millisecond
+		ok(w, map[string]any{"out": waitObservatory(r.Context(), parsed.API.Listen, wait)})
+	})
+
+	// The latency tab measures through /api/http; this only feeds its interface addresses.
+	mux.HandleFunc("GET /api/latency", func(w http.ResponseWriter, r *http.Request) {
+		ok(w, map[string]any{"running": false, "time": "", "addr": addrText()})
+	})
+	mux.HandleFunc("GET /api/net/addr", func(w http.ResponseWriter, r *http.Request) {
+		ok(w, map[string]any{"text": addrText()})
+	})
+	mux.HandleFunc("GET /api/traffic/host", func(w http.ResponseWriter, r *http.Request) {
+		tx, rx, up := tunCounters()
+		reply(w, 200, map[string]any{"ok": up, "iface": tunName, "tx": tx, "rx": rx})
+	})
+	geoRoutes(mux)
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 501, map[string]any{"ok": false, "error": "not available on PC yet"})
 	})
@@ -231,7 +281,9 @@ func routes(mux *http.ServeMux) {
 func processNames() []string {
 	set := map[string]bool{}
 	if runtime.GOOS == "windows" {
-		out, _ := exec.Command("tasklist", "/fo", "csv", "/nh").Output()
+		c := exec.Command("tasklist", "/fo", "csv", "/nh")
+		hideWindow(c)
+		out, _ := c.Output()
 		for _, l := range strings.Split(string(out), "\n") {
 			if f := strings.SplitN(l, `","`, 2); len(f) == 2 {
 				set[strings.TrimPrefix(f[0], `"`)] = true
@@ -258,6 +310,7 @@ func processNames() []string {
 func httpFetch(w http.ResponseWriter, r *http.Request) {
 	o := body(r)
 	start := time.Now()
+	var ttfb int64
 	fail := func(msg string) {
 		m, _ := json.Marshal(map[string]any{"ok": false, "error": msg})
 		reply(w, 200, map[string]any{"code": 1, "body": "", "meta": string(m)})
@@ -327,6 +380,7 @@ func httpFetch(w http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
+	ttfb = max(1, time.Since(start).Milliseconds())
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
@@ -338,7 +392,7 @@ func httpFetch(w http.ResponseWriter, r *http.Request) {
 		headers[strings.ToLower(k)] = res.Header.Get(k)
 	}
 	meta, _ := json.Marshal(map[string]any{"ok": true, "status": res.StatusCode, "url": res.Request.URL.String(),
-		"finalUrl": res.Request.URL.String(), "userinfo": res.Header.Get("Subscription-Userinfo"), "headers": headers, "size": len(data), "totalMs": time.Since(start).Milliseconds()})
+		"finalUrl": res.Request.URL.String(), "userinfo": res.Header.Get("Subscription-Userinfo"), "headers": headers, "size": len(data), "ttfbMs": ttfb, "totalMs": time.Since(start).Milliseconds()})
 	text := string(data)
 	if str(o, "encoding") == "base64" {
 		text = base64.StdEncoding.EncodeToString(data)

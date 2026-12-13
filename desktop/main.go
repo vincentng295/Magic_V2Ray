@@ -117,10 +117,11 @@ func main() {
 	flag.StringVar(&xrayBin, "xray", filepath.Join(base, xn), "Xray binary (wintun.dll next to it on Windows)")
 	frontFlags()
 	flag.Parse()
-	elevate()
 	if err := os.MkdirAll(filepath.Join(dataDir, "location_assets"), 0700); err != nil {
 		fatal(err)
 	}
 	csrf = randHex()
+	seedGeo()
+	go subLoop()
 	run()
 }

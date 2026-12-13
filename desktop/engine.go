@@ -44,6 +44,7 @@ func (r *ring) clear() { r.mu.Lock(); r.b = nil; r.mu.Unlock() }
 
 type engine struct {
 	mu    sync.Mutex
+	iface string // real interface, noted before the TUN takes the default route
 	cmd   *exec.Cmd
 	done  chan struct{}
 	state string
@@ -54,18 +55,12 @@ var core = &engine{state: "stopped"}
 
 func xrayCmd(config string) *exec.Cmd {
 	c := exec.Command(xrayBin, "run", "-c", config)
-	c.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+assetDir())
+	c.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+geoDir())
+	hideWindow(c)
 	return c
 }
 
-// assetDir prefers the user's geo databases and falls back to the ones shipped next to xray.
-func assetDir() string {
-	d := filepath.Join(dataDir, "location_assets")
-	if _, err := os.Stat(filepath.Join(d, "geoip.dat")); err != nil {
-		return filepath.Dir(xrayBin)
-	}
-	return d
-}
+func (e *engine) physical() string { e.mu.Lock(); defer e.mu.Unlock(); return e.iface }
 
 func (e *engine) status() string { e.mu.Lock(); defer e.mu.Unlock(); return e.state }
 
@@ -79,6 +74,7 @@ func (e *engine) start() error {
 	if err != nil {
 		return err
 	}
+	e.iface = physicalIface()
 	c := xrayCmd(cfg)
 	c.Stdout, c.Stderr = &e.log, &e.log
 	if err := c.Start(); err != nil {
@@ -176,7 +172,7 @@ func patchConfig(raw []byte, excluded []string) ([]byte, error) {
 			in["settings"] = s
 		}
 		tunTag, _ = in["tag"].(string)
-		s["name"] = "xraytun0"
+		s["name"] = tunName
 		// Two halves instead of /0: they win over an existing default route whatever its metric.
 		gateway, routes := []string{"198.18.0.1/16"}, []string{"0.0.0.0/1", "128.0.0.0/1"}
 		if hasIPv6() { // adding v6 addresses fails on hosts with IPv6 disabled
@@ -224,4 +220,20 @@ func hasIPv6() bool {
 func isPort53(v any) bool {
 	s, _ := json.Marshal(v)
 	return strings.Trim(string(s), `"`) == "53"
+}
+
+// The marker makes a start with Windows (-tray) reconnect only if the user had not stopped the proxy.
+func marker() string { return filepath.Join(dataDir, "autoconnect") }
+
+func startByUser() error {
+	err := core.start()
+	if err == nil {
+		os.WriteFile(marker(), nil, 0600)
+	}
+	return err
+}
+
+func stopByUser() {
+	os.Remove(marker())
+	core.stop()
 }

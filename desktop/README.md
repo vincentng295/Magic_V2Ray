@@ -4,15 +4,15 @@
     desktop/build.sh windows     # or linux
 
 Run `magicv2ray-pc` as Administrator / root. On Windows put `wintun.dll` next to `xray.exe`.
-On Windows the WebUI runs in its own WebView2 window and opens no UI port; closing the window stops the proxy.
+On Windows the WebUI runs in its own WebView2 window and opens no UI port.
 On Linux it is still served on 127.0.0.1 with a one-time token.
 After changing `app.ico` or `app.manifest`: `x86_64-w64-mingw32-windres --preprocessor=cat -O coff -i app.rc -o rsrc_windows_amd64.syso`.
 
-Works: nodes, settings, start/stop, Xray log, TCPing, Check IP, subscription download,
-process rules and Exclude Apps (by executable name).
+Works: nodes, subscriptions (with hourly auto update), start/stop, Xray log, TCPing, Check HTTP, Check IP,
+latency and traffic tabs, geo databases, process rules and Exclude Apps (by executable name).
+On Windows closing the window keeps the app in the tray; the tray menu has Start/Stop, Start with Windows and Exit.
 
-Not yet: Check HTTP (observatory), latency monitor, traffic monitor, geo database management,
-automatic subscription update, tray/service.
+Not available: per-device traffic limits, hotspot, mobile network tools, importing a local geo file, Windows service.
 
 ## Windows installer
 
