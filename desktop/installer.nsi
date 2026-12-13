@@ -3,6 +3,9 @@ Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
 !define NAME "Magic V2Ray"
+!ifndef VERSION
+  !define VERSION "0.1"
+!endif
 !define EXE "magicv2ray-pc.exe"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MagicV2Ray"
 !define MUI_ICON "app.ico"
@@ -52,7 +55,7 @@ Section "${NAME}" SecMain
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKLM "${UNKEY}" "DisplayName" "${NAME}"
   WriteRegStr HKLM "${UNKEY}" "DisplayIcon" "$INSTDIR\${EXE}"
-  WriteRegStr HKLM "${UNKEY}" "DisplayVersion" "0.1"
+  WriteRegStr HKLM "${UNKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNKEY}" "Publisher" "HuskyDG"
   WriteRegStr HKLM "${UNKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'

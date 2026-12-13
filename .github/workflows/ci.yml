@@ -343,10 +343,65 @@ jobs:
           path: dist/*-universal.apk
           if-no-files-found: error
 
+  # Experimental desktop client (desktop/): Windows installer built with Go + NSIS.
+  # Only core/xray-core is needed, so the Android submodules are not fetched.
+  windows:
+    name: Build Windows installer (.exe)
+    runs-on: ubuntu-latest
+    needs: [webui]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch xray-core submodule only
+        run: git submodule update --init --depth 1 core/xray-core
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/xray-core/go.mod
+          cache-dependency-path: |
+            core/xray-core/go.sum
+            desktop/go.sum
+
+      - name: Install NSIS
+        run: sudo apt-get update && sudo apt-get install -y nsis
+
+      - name: Desktop unit tests
+        run: cd desktop && go vet ./... && go test ./...
+
+      # wintun.dll is not in this repo; take it from the official Xray release
+      # (same file Xray-windows-64.zip ships) and pin its SHA-256.
+      - name: Fetch wintun.dll
+        run: |
+          set -e
+          mkdir -p desktop/dist/windows-amd64 "$RUNNER_TEMP/xw"
+          curl -fsSL -o "$RUNNER_TEMP/xw/x.zip" \
+            https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip
+          echo "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d  $RUNNER_TEMP/xw/x.zip" | sha256sum -c -
+          unzip -o -j "$RUNNER_TEMP/xw/x.zip" wintun.dll -d desktop/dist/windows-amd64
+          echo "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce  desktop/dist/windows-amd64/wintun.dll" | sha256sum -c -
+
+      - name: Build installer
+        run: |
+          set -e
+          ver=$(sed -n 's/^version=//p' module/module.prop | head -n 1 | tr -d '\r')
+          if [ "$GITHUB_REF" = "refs/heads/alpha" ]; then ver="x-alpha-build-${GITHUB_SHA::8}"; fi
+          file_ver=$(printf '%s' "$ver" | tr ' /&' '_')
+          MV_VERSION="$ver" sh desktop/build.sh windows
+          mkdir -p dist
+          cp desktop/dist/MagicV2Ray-Setup.exe "dist/magic_v2ray-${file_ver}-windows-x64-setup.exe"
+          ls -la dist
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: magic_v2ray-windows
+          path: dist/*-windows-x64-setup.exe
+          if-no-files-found: error
+
   release:
       name: Publish Release
       runs-on: ubuntu-latest
-      needs: [build]
+      needs: [build, windows]
       if: |
         github.ref == 'refs/heads/main' &&
         contains(github.event.head_commit.message, '[release]')
@@ -409,6 +464,7 @@ jobs:
             files: |
               dist/*.apk
               dist/*-stub.zip
+              dist/*-windows-x64-setup.exe
 
         - name: Publish release
           env:
@@ -423,7 +479,7 @@ jobs:
   release_alpha:
       name: Publish Alpha Build (alpha-build branch)
       runs-on: ubuntu-latest
-      needs: [build]
+      needs: [build, windows]
       if: github.ref == 'refs/heads/alpha'
       permissions:
         contents: write
@@ -498,6 +554,7 @@ jobs:
             pub="$RUNNER_TEMP/alpha-build"
             rm -rf "$pub" && mkdir -p "$pub"
             cp dist/magic_v2ray-alpha-*.apk dist/update.json dist/changelog.md "$pub/"
+            cp dist/*-windows-x64-setup.exe "$pub/magic_v2ray-alpha-windows-x64-setup.exe"
             # APKs are binary: never let git touch line endings.
             printf '* -text\n' > "$pub/.gitattributes"
             cd "$pub"

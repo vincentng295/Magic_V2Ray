@@ -17,7 +17,7 @@ if [ "$os" = windows ]; then
     if [ ! -f "$out/wintun.dll" ]; then
         echo "Put wintun.dll (amd64, https://www.wintun.net) in $out, then run this again for the installer."
     elif command -v makensis >/dev/null; then
-        makensis -V2 -DSRC="$out" -DOUT="$PWD/dist/MagicV2Ray-Setup.exe" installer.nsi
+        makensis -V2 -DVERSION="${MV_VERSION:-0.1}" -DSRC="$out" -DOUT="$PWD/dist/MagicV2Ray-Setup.exe" installer.nsi
     else
         echo "Install NSIS (makensis) to build the installer."
     fi
