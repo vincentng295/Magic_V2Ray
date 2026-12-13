@@ -41,16 +41,24 @@ long self_app_uid(int tries);          /* uid of the Magic V2Ray app, -1 if unkn
 
 /* bpf.c - the "bpf2socks" root engine */
 #define BPF_SOCKS_PORT 809          /* xray's flow-metadata inbound on TUN_ADDR (helper.js) */
+#define BPF_PIN_DIR    "/sys/fs/bpf/magicv2ray"   /* bpf2socks' pinned objects (the tc programs for tether.c too) */
 typedef struct {
     const char *const *ifaces; int n_ifaces;           /* outgoing interfaces left alone */
     const char *const *skip4; int n4;
     const char *const *skip6; int n6;
+    const char *const *hotspot; int n_hotspot;         /* hotspotInterfaces: the bridge probes tc support when non-empty */
 } bpf_policy;
 bool bpf_config_token(char out[33]);                   /* true: the active config wants bpf2socks */
 bool bpf_running_with(const char *token);
 int  bpf_start(const char *token, const bpf_policy *p);
 void bpf_stop(void);
 int  exclude_uids(uint32_t *out, int max);             /* exclude.c */
+
+/* tether.c - hotspot clients under the bpf2socks engine: tc filters, reply routes, forward guard */
+const char *const *tether_selectors(int *n);   /* interface names/prefixes ("ap+") treated as hotspot interfaces */
+void tether_guard(bool on);                    /* reject forwarded traffic except through attached hotspot interfaces */
+int  tether_start(void);                       /* after the bridge is up; 0, or -1 when its tc programs are missing */
+void tether_stop(void);                        /* detach everything; the guard stays until tether_guard(false) */
 
 /* routing.c */
 int  apply_routing_rules(void);

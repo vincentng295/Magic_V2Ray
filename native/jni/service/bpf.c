@@ -14,7 +14,6 @@
 
 #define BPF_CONFIG   RUN_DIR "/bpf2socks.json"
 #define BPF_PIDFILE  RUN_DIR "/bpf2socks.pid"
-#define BPF_PIN_DIR  "/sys/fs/bpf/magicv2ray"
 #define BPF_PORT     65532
 #define BPF_GID      MV_XRAY_UID   /* the bridge bypasses its own gid: it must not be 0, or every gid 0 process would */
 #define BPF_MAX_UIDS 1024
@@ -69,6 +68,7 @@ static bool write_config(const char *token, const bpf_policy *p)
     json_list(f, "ignoredInterfaces", p->ifaces, p->n_ifaces);
     json_list(f, "bypassPrivateCidrsV4", p->skip4, p->n4);
     json_list(f, "bypassPrivateCidrsV6", p->skip6, p->n6);
+    if (p->n_hotspot > 0) json_list(f, "hotspotInterfaces", p->hotspot, p->n_hotspot);
     /* xray (the loop guard), root and radio, then Exclude apps */
     fprintf(f, "  \"policy\": { \"mode\": 2, \"bypassUids\": [%u,0,1001", (unsigned)MV_XRAY_UID);
     static uint32_t uids[BPF_MAX_UIDS];
@@ -97,6 +97,7 @@ static void cleanup_run(void)
 
 void bpf_stop(void)
 {
+    tether_stop();                                /* the hotspot filters go first; the forward guard keeps clients rejected */
     pid_t pid = proc_pid("bpf2socks");
     g_stopping = 1;
     if (pid > 1 && proc_running("bpf2socks")) {

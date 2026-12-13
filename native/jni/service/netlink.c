@@ -184,6 +184,22 @@ int nl_route_blackhole(int family, uint32_t table, uint32_t metric)
     return route_msg(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_REPLACE, family, table, RTN_BLACKHOLE,
                      RT_SCOPE_UNIVERSE, NULL, NULL, 0, NULL, metric);
 }
+/* Unicast route to a connected network in `table` (replaces an existing one), and its removal. */
+int nl_route_add_net(int family, uint32_t table, const char *dev, const void *dst, int plen)
+{
+    return route_msg(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_REPLACE, family, table, RTN_UNICAST,
+                     RT_SCOPE_LINK, dev, dst, plen, NULL, 0);
+}
+/* `local <dst>/<plen> dev lo` in the local table: the prefix is delivered to this host. */
+int nl_route_add_local(int family, const void *dst, int plen)
+{
+    return route_msg(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_REPLACE, family, RT_TABLE_LOCAL, RTN_LOCAL,
+                     RT_SCOPE_HOST, "lo", dst, plen, NULL, 0);
+}
+int nl_route_del_local(int family, const void *dst, int plen)
+{
+    return route_msg(RTM_DELROUTE, 0, family, RT_TABLE_LOCAL, RTN_LOCAL, RT_SCOPE_NOWHERE, "lo", dst, plen, NULL, 0);
+}
 int nl_route_del_dev(int family, const void *dst, int plen, const char *dev)
 {
     return route_msg(RTM_DELROUTE, 0, family, RT_TABLE_MAIN, RTN_UNICAST, RT_SCOPE_NOWHERE,
