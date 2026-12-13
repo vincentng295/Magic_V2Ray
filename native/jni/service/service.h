@@ -20,6 +20,7 @@ int  refresh_uid_rule(void);
 int  get_routed_interface(char *out, size_t cap);
 void real_iface_refresh(void);                          /* "auto_workaround": ask Java; call WITHOUT g_lock */
 void remove_uid_rule(void);                            /* v4 + v6 (and the legacy fwmark 255 rule) */
+void remove_backup_rule(void);                         /* pref RULE_BACKUP_PRIORITY, v4 + v6 */
 void print_netinfo(void);
 void iface_monitor_start(void);
 void iface_monitor_stop(void);

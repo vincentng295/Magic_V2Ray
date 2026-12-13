@@ -51,6 +51,8 @@
 
 /* pref of the `uidrange MV_XRAY_UID lookup <upstream table>` rule (only present while an upstream interface is pinned) */
 #define RULE_PRIORITY  1000
+/* backup `uidrange MV_XRAY_UID lookup <iface table>`: after netd's default rule (31000), before unreachable (32000) */
+#define RULE_BACKUP_PRIORITY 31500
 /* Mark that sends a packet into the tun (ip rule pref 1010 -> table 100).
  * It is a single DEDICATED BIT, set with --set-xmark PROXY_MARK/PROXY_MARK and matched with
  * fwmark PROXY_MARK/PROXY_MARK, so every other bit of the mark survives: the netId, the

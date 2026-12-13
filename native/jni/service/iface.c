@@ -197,7 +197,9 @@ static bool is_workaround(void)
 void real_iface_refresh(void)
 {
     char apk[512], res[64] = "";
-    if (!is_workaround()) return;
+    char act[64];
+    /* normal mode only needs Java for the backup rule, once netd offers nothing */
+    if (!is_workaround() && (get_active_interface(act, sizeof act) == 0 || fallback_upstream(act, sizeof act) == 0)) return;
     bool ok = find_apk(apk, sizeof apk) &&
               run_app_main(apk, "com.huskydg.magicv2ray.GetRealInterface", NULL, NULL, 8000, res, sizeof res);
     u_trim(res);
@@ -228,6 +230,40 @@ static void real_iface_poll(bool event)
     bool stale = event || !g_real_at || age > (g_real[0] ? 60000 : 5000);
     pthread_mutex_unlock(&g_real_mu);
     if (stale) real_iface_refresh();
+}
+
+/* ---- backup rule: only reached when nothing before it routed xray (netd's default rule missing) ---- */
+static nl_rule backup_rule(int fam)
+{
+    nl_rule r = NL_RULE(fam);
+    r.has_uid = true; r.uid_lo = r.uid_hi = MV_XRAY_UID;
+    r.pref = RULE_BACKUP_PRIORITY;
+    return r;
+}
+
+void remove_backup_rule(void)
+{
+    nl_rule r4 = backup_rule(AF_INET), r6 = backup_rule(AF_INET6);
+    nl_rule_del_all(&r4); nl_rule_del_all(&r6);
+}
+
+/* default network, else what netd or Java still knows. With no answer the old rule is kept. */
+static void apply_backup_rule(void)
+{
+    char ifn[64] = "";
+    if (get_active_interface(ifn, sizeof ifn) < 0 && workaround_upstream(ifn, sizeof ifn) < 0) return;
+    int idx = !strcmp(ifn, TUN_NAME) ? -1 : table_for_iface(ifn);
+    if (idx < 0) return;
+    int fams[] = { AF_INET, AF_INET6 };
+    for (int i = 0; i < 2; i++) {
+        if (nl_uid_rule_exists(fams[i], RULE_BACKUP_PRIORITY, MV_XRAY_UID, idx)) continue;
+        nl_rule r = backup_rule(fams[i]);
+        nl_rule_del_all(&r);
+        r.table = idx;
+        int rc = nl_rule_add(&r);
+        if (rc < 0 && rc != -EEXIST) log_msg("backup uid rule (table %d) add failed: %s", idx, strerror(-rc));
+        else log_msg("backup rule: pref %d uid %u -> %s", RULE_BACKUP_PRIORITY, (unsigned)MV_XRAY_UID, ifn);
+    }
 }
 
 int get_upstream_interface(char *out, size_t cap);
@@ -307,6 +343,7 @@ static int rule_target(char *out, size_t cap)
 
 int refresh_uid_rule(void)
 {
+    apply_backup_rule();
     char up[64];
     if (rule_target(up, sizeof up) < 0) { log_msg("no network to apply"); return -1; }
     return apply_uid_rule(up);
@@ -397,6 +434,7 @@ static unsigned long net_sig(const char *act)
 static void on_event(char *cur_act, char *cur_up, size_t cap)
 {
     on_event_inner(cur_act, cur_up, cap);
+    apply_backup_rule();
     unsigned long sig = net_sig(cur_act);
     if (!g_net_sig_set) { g_net_sig = sig; g_net_sig_set = true; return; }
     if (sig == g_net_sig) return;
@@ -424,6 +462,7 @@ static void monitor_main(int stop_fd)
 
     real_iface_refresh();
     pthread_mutex_lock(&g_lock);
+    apply_backup_rule();
     if (get_active_interface(cur_act, sizeof cur_act) < 0) cur_act[0] = 0;
     if (rule_target(cur_up, sizeof cur_up) < 0) cur_up[0] = 0;
     if (is_workaround() && cur_up[0]) snprintf(cur_act, sizeof cur_act, "%s", cur_up);
