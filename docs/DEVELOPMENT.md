@@ -197,7 +197,11 @@ Important points:
 * **`PROXY_MARK` is a single dedicated bit (bit 30).** It is set with `--set-xmark BIT/BIT` and matched with `fwmark BIT/BIT`, so netd's own mark bits (netId, "explicitly selected", permission bits) survive. Do not replace it with a plain `mark 1`: apps that bind to a `Network` (GMS, Play Store) break.
 * **No fwmark 255 any more** (removed in v7.0). The old `sockopt.mark = 255` is stripped from configs (`config.v2.json` → `config.v3.json`); leftover marks in a Professional-mode config are reported and removed on save.
 * **Xray bypass = uid `999909999`.** Because that uid never exists as an app, no VPN (`tun0`, Tailscale, …) has a `uidrange` rule covering it, so Xray's sockets cannot be looped into another VPN. `runas` runs node probes under the same uid.
-* **Other ip rules** (pref): `1000` uid→upstream table (only when an upstream interface is pinned), `1010` fwmark → table 100, `5000` `iif lo` goto `6000`, `5010` `iif xraytun0` lookup main (suppress prefix length 0), `5020` `iif xraytun0` goto `6000`, `5025` bypass destinations → main, `5030` LAN source ranges → table 100 (tethering), `6000` no-op landing point. IPv6 mirrors the same prefs when enabled; otherwise IPv6 is made unreachable/dropped.
+* **Auto (Workaround)** (`upstreamIface = auto_workaround`): for custom ROMs that don't set up netd's default-network rule correctly (`fwmark 0x0/0xffff iif lo`), leaving Xray with no route or on the wrong interface. The daemon asks `GetRealInterface` (app_process) for the physical interface and **always** installs the pref `1000` uid rule to it.
+  * `GetRealInterface` skips VPN, restricted and non-INTERNET networks, then scores: validated > active > Ethernet > Wi-Fi > cellular. It prints the interface name, or an empty line.
+  * `iface.c` calls it outside `g_lock` and caches the answer: refreshed on route/rule events and `reapply`; on idle ticks after 60 s (5 s while empty).
+  * If the cached interface has no default route (or Java fails), `fallback_upstream()` picks one from netd's tables.
+* **Other ip rules** (pref): `1000` uid→upstream table (only when an upstream interface is pinned or Auto (Workaround) is selected), `1010` fwmark → table 100, `5000` `iif lo` goto `6000`, `5010` `iif xraytun0` lookup main (suppress prefix length 0), `5020` `iif xraytun0` goto `6000`, `5025` bypass destinations → main, `5030` LAN source ranges → table 100 (tethering), `6000` no-op landing point. IPv6 mirrors the same prefs when enabled; otherwise IPv6 is made unreachable/dropped.
 * **Hotspot / tethering:** `HOTSPOT_PREROUTING` marks forwarded traffic that did not come from `xraytun0` (TCP/UDP/ICMP for v4); `5030` rules route tethered LAN sources to table 100; a `nat PREROUTING` rule DNATs tethered DNS (port 53) to `1.1.1.1` so it enters the tun and is hijacked by Xray; TCP MSS is clamped on `-o xraytun0`.
 * **Filter table:** `FORWARD` accepts anything entering/leaving the tun; `OUTPUT` REJECTs (tcp-reset) apps with uid ≥ `HIDE_UID_LO` (except Xray and the app itself) from reaching the proxy inbound `127.17.1.3:808` and the plain pool `127.18.0.0/16:80`; `XRAY_EXCLUDE_TUN` drops excluded uids bound to `xraytun0` (`SO_BINDTODEVICE` leak).
 * **Hold/release:** `XRAY_HOLD` / `XRAY_HOLD_OUT` rules reject traffic during restarts (fail-closed). `root_direct_window()` temporarily lets uid 0 bypass the blackhole so `dnsjson` can resolve outbound domains while the tun is down.
@@ -262,7 +266,7 @@ hotspot client ─► tc ingress/egress ─► bpf2socks bridge ─► (same)
 | **External API** | `ExternalApi` (info + state events, `API_LEVEL = 4`), `ExternalSession` (connect/disconnect, caller identity, trust), `ExternalNodes`, `ExternalAssets` (`.dat` override staging), `ExternalAppLog`, `ExternalApiProvider` (ContentProvider), `ExternalControlReceiver`, `ExternalHeadless[Service]`, `ExternalPromptActivity`, `ExternalNodeAccessActivity` |
 | **Remote WebUI** | `RemoteWebServer` (plain HTTP/1.1, no libs), `RemoteApi` (typed REST endpoints), `RemoteAuth` (PBKDF2 hash, sessions, CSRF), `RemoteConfig`, `RemoteEngine`/`RemoteRootEngine`, `RemoteWebMain` (root: runs in bare `app_process`), `RemoteWebService`, `RemoteWebSettings`, `RemotePackages`, `RemoteProbes`, `RemoteReflect` |
 | **Hotspot without root** | `ShizukuHotspot` (app side), `HotspotService` + `IHotspotService.aidl` (privileged side), `HotspotMain`, `HotspotBinder*`, `AdbBridge/AdbHelper/AdbPair*/AdbPorts` (app's own ADB identity for pairing) |
-| **DNS / logs / updates** | `DnsRefresh` + `DnsRefreshMain` (re-pin `dns.hosts` after a network change, replaying metadata the WebUI stored), `LogExporter`, `UpdateChecker` + `UpdateJobService`, `ApkInstaller`, `GeoAssets` |
+| **DNS / logs / updates** | `GetRealInterface` (app_process: physical interface for Auto (Workaround)), `DnsRefresh` + `DnsRefreshMain` (re-pin `dns.hosts` after a network change, replaying metadata the WebUI stored), `LogExporter`, `UpdateChecker` + `UpdateJobService`, `ApkInstaller`, `GeoAssets` |
 | **Utilities** | `RunMode` (root vs nonroot pref), `AppPrefs`, `MiniJson` (dependency-free JSON, shared by app and `app_process` daemon), `NetInfo`, `BatteryOpt`, `Terms`, `SystemUi`, `HiddenApi` |
 
 **Run-mode switch:** `RunMode.get()` → `root` / `nonroot`. The WebUI asks `ksu.mode()`; in non-root mode `KsuBridge` routes `proxy_control` commands to `VpnController.intercept()` instead of a shell.
@@ -314,7 +318,7 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 | LAN bypass | `routing.c` (`LAN_V4/LAN_V6` lists) | `excludeRoute` (Android 13+) |
 | IPv6 off | ip6tables drop | leading `::/0 → block` Xray rule |
 | DNS hijack | Xray `dns-out` rule for port 53 from `tun-in` | same config |
-| Upstream interface | uid rule (`iface.c`) | greyed out |
+| Upstream interface | uid rule (`iface.c`); Auto (Workaround) adds `GetRealInterface` | greyed out |
 | Traffic Monitor | `traffic.c` (per-client counters at hotspot interface; block/limit by MAC) | tunnel totals via `TrafficMeter` only |
 | `process` routing rules | Xray fork reads `/proc/net/*` and matches the socket's owner **UID** (§6.4) | `UidLookupServer` over abstract socket `MV_UID_SOCK` (`getConnectionOwnerUid`) |
 | Subscription auto-update | `subupdate.c` (hourly worker) | WebUI/Java (`UpdateChecker` is for the app itself) |
@@ -445,7 +449,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 | `enableIPv6ULA` | `false` | **Native.** ULA decoy address on the active interface (`ula.c`) |
 | `networkMode` | `0` | **Native.** `0` all networks, `1` Wi-Fi/Ethernet only, `2` mobile only (non-root: re-establishes tunnel per network) |
 | `allowTether` | `true` | **Native.** Enables `HOTSPOT_PREROUTING` marking, `5030` rules, tethered-DNS DNAT |
-| `upstreamIface` | `"auto"` | **Native.** Pins Xray's egress via uid rule (`1000`); `auto` follows the default network |
+| `upstreamIface` | `"auto"` | **Native.** Pins Xray's egress via uid rule (`1000`); `auto` follows the default network; `auto_workaround` always pins the interface reported by `GetRealInterface` |
 | `lanProxyCidrs` | `""` | **Native.** Space-separated LAN ranges the user *unticked* (sent into Xray); empty = all of `LAN_BYPASS_CIDRS` bypassed. Replaces legacy `includeLan` (migrated by `migrateLanBypassSetting`) |
 | `bypassVpnService` | `true` | Adds `tun+` to the bypass-interface list (`bypassIface.txt`) |
 | `shizukuShareWifi`, `shizukuShareUsb`, `shizukuShareAuto` | `true`, `false`, `false` | Non-root hotspot sharing via Shizuku |
@@ -532,6 +536,9 @@ sequenceDiagram
     participant DR as DnsRefresh (app_process)
     participant X as xray
     NL->>S: default network changed
+    opt upstreamIface = auto_workaround
+        S->>S: GetRealInterface (app_process), cache result
+    end
     S->>S: re-pin uid rule (if upstream = auto), reapply ULA
     S->>DR: dns_refresh_run()
     DR->>DR: replay saved dns meta (localdns, gateway.local, outbound domains)
