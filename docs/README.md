@@ -117,6 +117,7 @@ The Web UI assets are located at `app/src/main/assets/webroot`. The app exposes 
 
 * **[Xray-core](https://github.com/XTLS/Xray-core):** The underlying engine handling next-generation proxy protocols.
 * **[curl-android](https://github.com/vvb2060/curl-android):** Pre-built `curl` command-line tool and `libcurl` static library prefab.
+* **[bpf2socks](https://github.com/Asterisk4Magisk/bpf2socks): ** The eBPF-to-SOCKS bridge behind the experimental `bpf2socks` root engine.
 
 ---
 

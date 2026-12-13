@@ -116,6 +116,7 @@ Web UI 資源位於 `app/src/main/assets/webroot`。應用程式提供了相容 
 
 * **[Xray-core](https://github.com/XTLS/Xray-core)：** 負責處理新一代代理協定（VLESS、VMess、Trojan 等）的底層引擎。
 * **[curl-android](https://github.com/vvb2060/curl-android)：** 為 Android 預先編譯的 `curl` 命令列工具與 `libcurl` 靜態程式庫 prefab。
+* **[bpf2socks](https://github.com/Asterisk4Magisk/bpf2socks)：** 實驗性 `bpf2socks` Root 引擎所使用的 eBPF 轉 SOCKS 橋接程式。
 
 ---
 

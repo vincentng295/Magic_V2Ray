@@ -116,6 +116,7 @@ Mã nguồn Web UI nằm tại `app/src/main/assets/webroot`. Ứng dụng cung 
 
 * **[Xray-core](https://github.com/XTLS/Xray-core):** Lõi xử lý proxy thế hệ mới (VLESS, VMess, Trojan, v.v.).
 * **[curl-android](https://github.com/vvb2060/curl-android):** Công cụ `curl` và thư viện tĩnh `libcurl` biên dịch cho Android.
+* **[bpf2socks](https://github.com/Asterisk4Magisk/bpf2socks): ** Cầu nối eBPF sang SOCKS của root engine `bpf2socks` (thử nghiệm).
 
 ---
 
