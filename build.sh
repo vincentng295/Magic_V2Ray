@@ -243,7 +243,7 @@ xray_sha256() { sha256sum "module/bin/$1/xray" | cut -d' ' -f1; }
 helper_src_hash() {
     local arch="$1"
     { find native -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' \) -not -path 'native/tests/*' \
-            -not -path 'native/curl/*' -not -path 'native/busybox*' -not -path 'native/.build-busybox/*' -print0 | sort -z | xargs -0 sha256sum
+            -not -path 'native/curl/*' -not -path 'native/bpf2socks/*' -not -path 'native/busybox*' -not -path 'native/.build-busybox/*' -print0 | sort -z | xargs -0 sha256sum
       echo "xtables_lock=${MV_XTABLES_LOCK}"
       echo "curl=$(curl_src_hash)"
       echo "ldflag=${PAGE_LDFLAG}"
@@ -305,6 +305,19 @@ build_helper() {
     echo -n "$hash" > "$vfile"
     rm -rf "$obj"
     echo "    built ${dest}/xhuskydg_helper ($(du -h "${dest}/xhuskydg_helper" | cut -f1))"
+}
+
+# bpf2socks (native/bpf2socks): the eBPF-to-SOCKS bridge of the root bpf2socks mode. Its own
+# Makefile tracks dependencies, including the BPF object it embeds.
+build_bpf2socks() {
+    local arch="$1" dest="module/bin/$1" ndk
+    [[ -f native/bpf2socks/Makefile ]] || { echo "native/bpf2socks is missing (run: git submodule update --init)" >&2; exit 1; }
+    ndk=$(realpath "$(find_ndk)")   # make -C changes directory
+    echo "==> building bpf2socks for ${arch}"
+    ANDROID_NDK_HOME="$ndk" make -C native/bpf2socks android ABI="$arch" ANDROID_API=26 \
+        ANDROID_LDFLAGS="$PAGE_LDFLAG"
+    mkdir -p "$dest"
+    install -m 0755 "native/bpf2socks/build/android/${arch}/libbpf2socks.so" "${dest}/bpf2socks"
 }
 
 # BusyBox for the non-root app (its applets are symlinked into files/module/bin at runtime, NonRootEnv),
@@ -603,7 +616,7 @@ verify_flashable() {
 build_apk() {
     local a f name
     for a in arm64-v8a armeabi-v7a x86_64 x86; do
-        build_xray "$a"; build_helper "$a"; build_busybox "$a"; stage_jnilibs "$a"
+        build_xray "$a"; build_helper "$a"; build_bpf2socks "$a"; build_busybox "$a"; stage_jnilibs "$a"
     done
     echo "==> ${GRADLE_CMD} assembleRelease"
     rm -f app/build/outputs/apk/release/*.apk

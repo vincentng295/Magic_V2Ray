@@ -14,3 +14,6 @@
 [submodule "native/busybox"]
 	path = native/busybox
 	url = https://github.com/topjohnwu/ndk-busybox
+[submodule "native/bpf2socks"]
+	path = native/bpf2socks
+	url = https://github.com/Asterisk4Magisk/bpf2socks
