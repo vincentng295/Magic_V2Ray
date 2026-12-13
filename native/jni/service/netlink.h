@@ -47,6 +47,8 @@ int  nl_route_flush_table(int family, uint32_t table);
 int  nl_route_add_net(int family, uint32_t table, const char *dev, const void *dst, int plen);
 int  nl_route_add_local(int family, const void *dst, int plen);   /* local <dst>/<plen> dev lo, local table */
 int  nl_route_del_local(int family, const void *dst, int plen);
+/* `local default dev lo` in `table`: whatever a rule sends there is delivered to this host */
+int  nl_route_add_local_default(int family, uint32_t table);
 /* true when the table has a unicast default route through a device (v4 or v6 per family) */
 bool nl_table_has_default(int family, uint32_t table);
 

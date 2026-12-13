@@ -160,6 +160,15 @@ else
     log "no sysctl snapshot; leaving kernel values untouched"
 fi
 
+# fake ICMP echo (bpf2socks engine)
+for c in "$iptables -t nat" "$ip6tables -t mangle" "$ip6tables -t filter"; do
+  $c -D OUTPUT -j XRAY_FAKE_ICMP 2>/dev/null
+  $c -D PREROUTING -j XRAY_FAKE_ICMP_HS 2>/dev/null
+  for n in XRAY_FAKE_ICMP XRAY_FAKE_ICMP_HS; do $c -F $n 2>/dev/null; $c -X $n 2>/dev/null; done
+done
+ip -6 rule del pref 900 2>/dev/null
+ip -6 route flush table 909999 2>/dev/null
+
 # --- 6. Runtime state ------------------------------------------------------
 rm -rf "$STUB_DIR" 2>/dev/null
 # leftovers of an older build (it bind-mounted /proc/<pid> entries under proc/ and mounted a tmpfs on the dir)

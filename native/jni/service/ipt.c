@@ -638,6 +638,13 @@ static int build_rule(ipt_tx *t, const ipt_spec *s, xrule *out)
             if ((rc = add_match(&b, "udp", 0, &d, sizeof d)) < 0) goto fail;
         } else { rc = -EINVAL; goto fail; }
     }
+    if (s->icmp) {
+        /* struct ipt_icmp and ip6t_icmp share this layout */
+        struct { uint8_t type, code[2], invflags; } d = { s->icmp_type, { 0, 0xff }, 0 };
+        bool v4 = f->family == AF_INET;
+        if (s->proto != (v4 ? IPPROTO_ICMP : IPPROTO_ICMPV6)) { rc = -EINVAL; goto fail; }
+        if ((rc = add_match(&b, v4 ? "icmp" : "icmp6", 0, &d, sizeof d)) < 0) goto fail;
+    }
     if (s->mark_match) {
         struct xt_mark_mtinfo1 d = { s->mark_val, s->mark_mask ? s->mark_mask : 0xffffffffu, s->mark_inv };
         if ((rc = add_match(&b, "mark", 1, &d, sizeof d)) < 0) goto fail;
@@ -696,6 +703,12 @@ static int build_rule(ipt_tx *t, const ipt_spec *s, xrule *out)
         if (inet_pton(AF_INET, s->dnat_to, &d.r.min_ip) != 1) { rc = -EINVAL; goto fail; }
         d.r.max_ip = d.r.min_ip;
         rc = add_target(&b, "DNAT", 0, &d, sizeof d); break; }
+    case MVT_REDIRECT: {
+        if (f->family != AF_INET) { rc = -EINVAL; goto fail; }
+        struct { uint32_t rangesize; struct { uint32_t flags; uint32_t min_ip, max_ip; uint16_t min, max; } r; } d;
+        memset(&d, 0, sizeof d);
+        d.rangesize = 1;
+        rc = add_target(&b, "REDIRECT", 0, &d, sizeof d); break; }
     default: rc = -EINVAL;
     }
     if (rc < 0) goto fail;

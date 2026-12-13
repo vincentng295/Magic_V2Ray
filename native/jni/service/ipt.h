@@ -9,7 +9,7 @@
 #include <stddef.h>
 
 typedef enum { MVT_ACCEPT = 1, MVT_DROP, MVT_RETURN, MVT_JUMP, MVT_MARK, MVT_REJECT,
-               MVT_TCPMSS, MVT_DNAT,
+               MVT_TCPMSS, MVT_DNAT, MVT_REDIRECT /* IPv4 nat only */,
                MVT_COUNT /* no target: counter-only rule, the packet keeps walking the chain */ } mv_target_t;
 enum { MVR_DEFAULT = 0, MVR_TCP_RESET, MVR_6_NO_ROUTE };
 
@@ -26,6 +26,7 @@ typedef struct ipt_spec {
     bool owner, owner_inv; uint32_t uid_lo, uid_hi;            /* -m owner --uid-owner lo[-hi] */
     const char *mac; bool mac_inv;       /* -m mac --mac-source aa:bb:cc:dd:ee:ff (PREROUTING / FORWARD / INPUT only) */
     bool quota_on; uint64_t quota;       /* -m quota --quota N: matches while bytes are left, then stops matching */
+    bool icmp; uint8_t icmp_type;        /* -p icmp|ipv6-icmp --icmp(v6)-type N (needs proto) */
     mv_target_t target;
     const char *jump_chain;              /* MVT_JUMP */
     uint32_t set_mark, set_mask;         /* MVT_MARK: --set-xmark value[/mask] (mask 0 => 0xffffffff) */
