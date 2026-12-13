@@ -8,6 +8,13 @@ Một ứng dụng quản lý proxy Internet mạnh mẽ và hiện đại cho A
 
 ---
 
+## Tải về
+
+- **Bản release ổn định**: [GitHub Releases](https://github.com/vincentng295/Magic_V2Ray/releases)
+- **Bản alpha (dùng trước các tính năng)**: [alpha-build](https://github.com/vincentng295/Magic_V2Ray/tree/alpha-build)
+
+---
+
 ## Magic V2Ray là gì?
 
 **Magic V2Ray** là giải pháp mạng nâng cao dành cho Android. Được thiết kế lại thành một ứng dụng Android độc lập, ứng dụng đóng gói sẵn toàn bộ các binary và tài nguyên quản lý proxy để tạo ra trải nghiệm mượt mà nhất.

@@ -8,6 +8,13 @@
 
 ---
 
+## 下載
+
+- **穩定版**：[GitHub Releases](https://github.com/vincentng295/Magic_V2Ray/releases)
+- **Alpha 版（搶先體驗新功能）**：[alpha-build](https://github.com/vincentng295/Magic_V2Ray/tree/alpha-build)
+
+---
+
 ## 什麼是 Magic V2Ray？
 
 **Magic V2Ray** 是一款針對 Android 的進階網絡客戶端。它以獨立 Android 應用程式的形式發行，內建管理工具與代理內核，為整台裝置提供流暢的網絡連接體驗。

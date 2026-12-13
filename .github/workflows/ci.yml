@@ -473,7 +473,7 @@ jobs:
 
   # Alpha builds are no longer GitHub releases: every push to `alpha` force-pushes
   # one fresh orphan commit to the `alpha-build` branch holding the three APKs with
-  # fixed names, update.json and changelog.md. The app and module.prop read them via
+  # fixed names, update.json, changelog.md and README.md. The app and module.prop read them via
   # https://raw.githubusercontent.com/<repo>/refs/heads/alpha-build/<file>.
   # An orphan commit each time keeps the repository from growing with old APKs.
   release_alpha:
@@ -523,7 +523,8 @@ jobs:
             else
               notes=$(printf 'Changes on `alpha` since it diverged from `main`:\n\n%s' "$commits")
             fi
-            printf '%s\n' "$notes" > dist/changelog.md
+            # The alpha commits, then the release notes of CHANGELOG.md below them.
+            { printf '%s\n\n---\n\n' "$notes"; cat CHANGELOG.md; } > dist/changelog.md
 
         # Same versionCode can span many alpha builds, so the app also compares
         # "version" (x-alpha-build-<sha8>).
@@ -555,6 +556,18 @@ jobs:
             rm -rf "$pub" && mkdir -p "$pub"
             cp dist/magic_v2ray-alpha-*.apk dist/update.json dist/changelog.md "$pub/"
             cp dist/*-windows-x64-setup.exe "$pub/magic_v2ray-alpha-windows-x64-setup.exe"
+            # Front page of the branch: download links, then the same changelog the app shows.
+            repo="https://github.com/${GITHUB_REPOSITORY}"
+            {
+              printf '# Magic V2Ray Alpha (%s)\n\n' "${GITHUB_SHA::8}"
+              printf -- '- Alpha APK: [universal](magic_v2ray-alpha-universal.apk)'
+              for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+                printf ' | [%s](magic_v2ray-alpha-%s.apk)' "$abi" "$abi"
+              done
+              printf '\n- Windows: [installer](magic_v2ray-alpha-windows-x64-setup.exe)\n'
+              printf -- '- Stable release: [GitHub Releases](%s/releases)\n\n' "$repo"
+              cat dist/changelog.md
+            } > "$pub/README.md"
             # APKs are binary: never let git touch line endings.
             printf '* -text\n' > "$pub/.gitattributes"
             cd "$pub"

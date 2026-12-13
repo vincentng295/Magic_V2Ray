@@ -8,6 +8,13 @@ A powerful, modern internet proxy manager for Android devices (supporting both R
 
 ---
 
+## Download
+
+- **Stable release**: [GitHub Releases](https://github.com/vincentng295/Magic_V2Ray/releases)
+- **Alpha build (early access to new features)**: [alpha-build](https://github.com/vincentng295/Magic_V2Ray/tree/alpha-build)
+
+---
+
 ## What is Magic V2Ray?
 
 **Magic V2Ray** is an advanced network client for Android. Built as a standalone Android app, it packages management tools and proxy cores natively to create a seamless network connection across your device.
