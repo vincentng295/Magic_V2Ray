@@ -277,6 +277,7 @@ const i18n = {
         lbl_upstreamiface: "Upstream network interface",
         desc_upstreamiface: "Network interface Xray itself connects out through. Auto follows the system's active network.",
         upstream_iface_auto: "Auto",
+        upstream_iface_auto_workaround: "Auto (Workaround)",
         upstream_iface_missing: "{name} (not connected)",
         // ===== Professional mode =====
         lbl_promode: "Professional mode",
@@ -1278,6 +1279,7 @@ const i18n = {
         lbl_upstreamiface: "上游网络接口",
         desc_upstreamiface: "Xray 自身对外连接所使用的网络接口。自动＝跟随系统当前的活动网络。",
         upstream_iface_auto: "自动",
+        upstream_iface_auto_workaround: "自动（兼容模式）",
         upstream_iface_missing: "{name}（未连接）",
         // ===== 专业模式 =====
         lbl_promode: "专业模式",
@@ -2279,6 +2281,7 @@ const i18n = {
         lbl_upstreamiface: "上游網路介面",
         desc_upstreamiface: "Xray 本身對外連線所使用的網路介面。自動＝跟隨系統目前的使用中網路。",
         upstream_iface_auto: "自動",
+        upstream_iface_auto_workaround: "自動（相容模式）",
         upstream_iface_missing: "{name}（未連線）",
         // ===== 專業模式 =====
         lbl_promode: "專業模式",
@@ -3280,6 +3283,7 @@ const i18n = {
         lbl_upstreamiface: "Giao diện mạng upstream",
         desc_upstreamiface: "Giao diện mạng mà chính Xray dùng để kết nối ra ngoài. Tự động sẽ theo mạng đang hoạt động của hệ thống.",
         upstream_iface_auto: "Tự động",
+        upstream_iface_auto_workaround: "Tự động (Workaround)",
         upstream_iface_missing: "{name} (chưa kết nối)",
         // ===== Chế độ chuyên nghiệp =====
         lbl_promode: "Chế độ chuyên nghiệp",
@@ -4280,6 +4284,7 @@ const i18n = {
         lbl_upstreamiface: "Исходящий сетевой интерфейс",
         desc_upstreamiface: "Сетевой интерфейс, через который сам Xray выходит в сеть. «Авто» следует за активной сетью системы.",
         upstream_iface_auto: "Авто",
+        upstream_iface_auto_workaround: "Авто (обходной режим)",
         upstream_iface_missing: "{name} (не подключён)",
         lbl_promode: "Профессиональный режим",
         desc_promode: "Скрыть выбор узлов и писать config.json вручную",

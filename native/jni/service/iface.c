@@ -180,6 +180,56 @@ static int auto_upstream(char *out, size_t cap)
     return -1;
 }
 
+/* ---- "auto_workaround": always pin xray to the physical network Android itself reports ----
+ * For ROMs / VPN setups where netd's default rule is missing or misleading. app_process takes about a second, so
+ * it runs outside g_lock and the answer is cached. */
+static pthread_mutex_t g_real_mu = PTHREAD_MUTEX_INITIALIZER;
+static char g_real[IF_NAMESIZE];
+static int64_t g_real_at;
+
+static bool is_workaround(void)
+{
+    char want[64];
+    settings_query("upstreamIface", want, sizeof want);
+    return !strcmp(want, "auto_workaround");
+}
+
+void real_iface_refresh(void)
+{
+    char apk[512], res[64] = "";
+    if (!is_workaround()) return;
+    bool ok = find_apk(apk, sizeof apk) &&
+              run_app_main(apk, "com.huskydg.magicv2ray.GetRealInterface", NULL, NULL, 8000, res, sizeof res);
+    u_trim(res);
+    if (!ok) log_msg("auto (workaround): GetRealInterface failed");
+    if (strlen(res) >= IF_NAMESIZE || !strncmp(res, "tun", 3) || !strcmp(res, TUN_NAME) || !if_nametoindex(res)) res[0] = 0;
+    pthread_mutex_lock(&g_real_mu);
+    snprintf(g_real, sizeof g_real, "%s", res);
+    g_real_at = u_mono_ms();
+    pthread_mutex_unlock(&g_real_mu);
+}
+
+/* cached answer if it still has a default route, else the best network netd has set up */
+static int workaround_upstream(char *out, size_t cap)
+{
+    pthread_mutex_lock(&g_real_mu);
+    snprintf(out, cap, "%s", g_real);
+    pthread_mutex_unlock(&g_real_mu);
+    if (out[0] && table_usable(table_for_iface(out))) return 0;
+    out[0] = 0;
+    return fallback_upstream(out, cap);
+}
+
+/* refresh on network events; on idle ticks only when empty (5 s) or old (60 s) */
+static void real_iface_poll(bool event)
+{
+    pthread_mutex_lock(&g_real_mu);
+    int64_t age = u_mono_ms() - g_real_at;
+    bool stale = event || !g_real_at || age > (g_real[0] ? 60000 : 5000);
+    pthread_mutex_unlock(&g_real_mu);
+    if (stale) real_iface_refresh();
+}
+
 int get_upstream_interface(char *out, size_t cap);
 
 /* Interface xray's sockets leave through: the pinned one when the uid rule is installed (read from the kernel,
@@ -214,6 +264,7 @@ int get_upstream_interface(char *out, size_t cap)
     char want[64];
     settings_query("upstreamIface", want, sizeof want);
     if (!want[0] || !strcmp(want, "auto")) { g_upstream_warned[0] = 0; return auto_upstream(out, cap); }
+    if (!strcmp(want, "auto_workaround")) { g_upstream_warned[0] = 0; return workaround_upstream(out, cap); }
     for (const char *p = want; *p; p++)
         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
               *p == '_' || *p == '.' || *p == '-')) {
@@ -240,6 +291,7 @@ static int rule_target(char *out, size_t cap)
     char want[64];
     out[0] = 0;
     settings_query("upstreamIface", want, sizeof want);
+    if (!strcmp(want, "auto_workaround")) return workaround_upstream(out, cap);   /* always pinned */
     if (want[0] && strcmp(want, "auto")) {          /* pinned (or invalid / unavailable: get_upstream falls back to auto) */
         char act[64];
         int r = get_upstream_interface(out, cap);
@@ -277,6 +329,7 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
     char new_act[64] = "", new_up[64] = "";
     if (get_active_interface(new_act, sizeof new_act) < 0) new_act[0] = 0;
     if (rule_target(new_up, sizeof new_up) < 0) new_up[0] = 0;   /* "" = no uid rule needed / no network */
+    if (is_workaround() && new_up[0]) snprintf(new_act, sizeof new_act, "%s", new_up);
 
     if (!strcmp(new_act, cur_act) && !strcmp(new_up, cur_up)) {
         /* netd/IpClient may have flushed addresses during a reconnect */
@@ -369,9 +422,11 @@ static void monitor_main(int stop_fd)
     char cur_act[64] = "", cur_up[64] = "";
     if (nl < 0) { log_msg("interface monitor: netlink open failed (%s)", strerror(-nl)); return; }
 
+    real_iface_refresh();
     pthread_mutex_lock(&g_lock);
     if (get_active_interface(cur_act, sizeof cur_act) < 0) cur_act[0] = 0;
     if (rule_target(cur_up, sizeof cur_up) < 0) cur_up[0] = 0;
+    if (is_workaround() && cur_up[0]) snprintf(cur_act, sizeof cur_act, "%s", cur_up);
     if (cur_act[0] || cur_up[0]) {
         log_msg("initial active interface: %s, upstream: %s", cur_act[0] ? cur_act : "none", cur_up[0] ? cur_up : "none (default network)");
         if (apply_uid_rule(cur_up) != 0) cur_up[0] = 0;
@@ -386,6 +441,7 @@ static void monitor_main(int stop_fd)
         if (pr < 0 && errno != EINTR) break;
         if (p[1].revents) break;
         if (pr == 0) {
+            real_iface_poll(false);
             pthread_mutex_lock(&g_lock);
             on_event(cur_act, cur_up, sizeof cur_act);
             pthread_mutex_unlock(&g_lock);
@@ -401,6 +457,7 @@ static void monitor_main(int stop_fd)
             drain(nl);
         }
         if (worker_wait(stop_fd, 0)) break;
+        real_iface_poll(true);
         pthread_mutex_lock(&g_lock);
         on_event(cur_act, cur_up, sizeof cur_act);
         pthread_mutex_unlock(&g_lock);

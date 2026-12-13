@@ -75,7 +75,7 @@ bool find_apk(char *out, size_t cap)
 }
 
 /* runs the Java helper, collects stdout (first line) with a hard timeout; returns false on spawn / timeout */
-static bool run_java(const char *apk, const char *cfg, const char *helper, char *res, size_t cap)
+bool run_app_main(const char *apk, const char *cls, const char *arg1, const char *arg2, int timeout_ms, char *res, size_t cap)
 {
     int pfd[2];
     res[0] = 0;
@@ -91,14 +91,14 @@ static bool run_java(const char *apk, const char *cfg, const char *helper, char 
         envp[e++] = cp;
         for (char **x = environ; *x && e < 62; x++) if (strncmp(*x, "CLASSPATH=", 10)) envp[e++] = *x;
         envp[e] = NULL;
-        char *argv[] = { "app_process", "/system/bin", "--nice-name=mv2r_dnsrefresh",
-                         "com.huskydg.magicv2ray.DnsRefreshMain", (char *)cfg, (char *)helper, NULL };
+        char *argv[] = { "app_process", "/system/bin", "--nice-name=mv2r_helper",
+                         (char *)cls, (char *)arg1, (char *)arg2, NULL };   /* NULL args end the list */
         execve("/system/bin/app_process", argv, envp);
         _exit(127);
     }
     close(pfd[1]);
     size_t len = 0;
-    int64_t end = u_mono_ms() + REFRESH_TIMEOUT_MS;
+    int64_t end = u_mono_ms() + timeout_ms;
     bool timed_out = false;
     for (;;) {
         int64_t left = end - u_mono_ms();
@@ -118,6 +118,11 @@ static bool run_java(const char *apk, const char *cfg, const char *helper, char 
     int st; waitpid(pid, &st, 0);
     char *nl = strchr(res, '\n'); if (nl) *nl = 0;
     return !timed_out;
+}
+
+static bool run_java(const char *apk, const char *cfg, const char *helper, char *res, size_t cap)
+{
+    return run_app_main(apk, "com.huskydg.magicv2ray.DnsRefreshMain", cfg, helper, REFRESH_TIMEOUT_MS, res, cap);
 }
 
 /* Executed by the control executor (verb `dns_refresh`). 0 = nothing to do / done, -1 = failed */
@@ -142,7 +147,7 @@ int dns_refresh_run(void)
     else if (strcmp(res, "changed") && strcmp(res, "unchanged")) log_msg("dns refresh: %s", res[0] ? res : "no output");
 
     char cur_if[64] = "";
-    if (get_active_interface(cur_if, sizeof cur_if) < 0) cur_if[0] = 0;
+    if (get_routed_interface(cur_if, sizeof cur_if) < 0) cur_if[0] = 0;
     bool unchanged = ok && (!strcmp(res, "unchanged") || !strncmp(res, "skipped: ", 9));
     bool pins_changed = !unchanged;                               /* failure counts as "changed": keep the old behaviour */
     bool same_iface = g_last_iface[0] && cur_if[0] && !strcmp(cur_if, g_last_iface);
@@ -181,7 +186,7 @@ void dns_refresh_prepare(void)
     log_msg("dns refresh before start: %s", res[0] ? res : "no output");
     /* remember the network xray is about to start on, so the first periodic refresh can tell "same interface" */
     char ifn[64] = "";
-    if (get_active_interface(ifn, sizeof ifn) < 0) ifn[0] = 0;
+    if (get_routed_interface(ifn, sizeof ifn) < 0) ifn[0] = 0;
     pthread_mutex_lock(&g_lock);
     snprintf(g_last_iface, sizeof g_last_iface, "%s", ifn);
     pthread_mutex_unlock(&g_lock);

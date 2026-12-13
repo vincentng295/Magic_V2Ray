@@ -5166,6 +5166,7 @@ function saveNetworkSettingsForm() {
 function sanitizeUpstreamIface(raw) {
     const v = String(raw || '').trim();
     if (!v || v.toLowerCase() === 'auto') return 'auto';
+    if (v === 'auto_workaround') return v;
     return /^[A-Za-z0-9_.-]{1,15}$/.test(v) ? v : 'auto';
 }
 
@@ -5183,8 +5184,12 @@ function refreshUpstreamIfaceOptions(selected, onBuilt) {
         auto.value = 'auto';
         auto.textContent = t('upstream_iface_auto');
         sel.appendChild(auto);
+        const workaround = document.createElement('option');
+        workaround.value = 'auto_workaround';
+        workaround.textContent = t('upstream_iface_auto_workaround');
+        sel.appendChild(workaround);
         const list = names.slice();
-        if (want !== 'auto' && !present.has(want)) list.push(want);
+        if (want !== 'auto' && want !== 'auto_workaround' && !present.has(want)) list.push(want);
         list.forEach(name => {
             const o = document.createElement('option');
             o.value = name;
