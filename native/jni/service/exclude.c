@@ -167,6 +167,21 @@ static long inst_uid(const char *pkg, int user, int tries)
 
 long self_app_uid(int tries) { return inst_uid(SELF_PKG, 0, tries); }
 
+/* The uids Exclude apps names right now, for an engine that takes them as a list. */
+int exclude_uids(uint32_t *out, int max)
+{
+    if (!exclude_on()) return 0;
+    int n, m = 0; char **v = read_list(&n, settings_is_true("excludeApps"));
+    for (int i = 0; i < n && m < max; i++) {
+        char pkg[300]; int user;
+        if (!parse_entry(v[i], pkg, sizeof pkg, &user)) continue;
+        long uid = inst_uid(pkg, user, 1);
+        if (uid >= 0) out[m++] = (uint32_t)uid;
+    }
+    free_list(v, n);
+    return m;
+}
+
 static long record_get(const char *key)
 {
     char p[340], b[32];

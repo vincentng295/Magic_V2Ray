@@ -149,6 +149,8 @@ let advSettings = {
     queryStrategy: "UseIPv4",
     networkMode: 0,
     allowTether: true,
+    rootEngine: "tun",
+    bpfToken: "",
     // Network tab, "Share proxy via Shizuku" (non-root only). Read by the app (NonRootEnv.settings).
     shizukuShareWifi: true,
     shizukuShareUsb: false,

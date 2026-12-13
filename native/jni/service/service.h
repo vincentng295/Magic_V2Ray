@@ -39,6 +39,19 @@ void apps_monitor_start(void);
 void apps_monitor_stop(void);
 long self_app_uid(int tries);          /* uid of the Magic V2Ray app, -1 if unknown */
 
+/* bpf.c - the "bpf2socks" root engine */
+#define BPF_SOCKS_PORT 809          /* xray's flow-metadata inbound on TUN_ADDR (helper.js) */
+typedef struct {
+    const char *const *ifaces; int n_ifaces;           /* outgoing interfaces left alone */
+    const char *const *skip4; int n4;
+    const char *const *skip6; int n6;
+} bpf_policy;
+bool bpf_config_token(char out[33]);                   /* true: the active config wants bpf2socks */
+bool bpf_running_with(const char *token);
+int  bpf_start(const char *token, const bpf_policy *p);
+void bpf_stop(void);
+int  exclude_uids(uint32_t *out, int max);             /* exclude.c */
+
 /* routing.c */
 int  apply_routing_rules(void);
 void webui_rules_sync(void);          /* routing.c: move the WebUI bypass rules to the port in webui_remote.json */

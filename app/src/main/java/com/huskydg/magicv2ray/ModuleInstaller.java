@@ -81,7 +81,8 @@ final class ModuleInstaller {
     // lib file in nativeLibraryDir -> path inside the module
     private static final String[][] NATIVE_BINS = {
             {"libxray.so", "bin/xray"},
-            {"libxhuskydg_helper.so", "bin/xhuskydg_helper"}};
+            {"libxhuskydg_helper.so", "bin/xhuskydg_helper"},
+            {"libbpf2socks.so", "bin/bpf2socks"}};
 
     private ModuleInstaller() {
     }

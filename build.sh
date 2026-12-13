@@ -361,11 +361,12 @@ build_busybox() {
 stage_jnilibs() {
     local arch="$1"
     local dst="app/src/main/jniLibs/${arch}"
-    need "module/bin/${arch}/xray" "module/bin/${arch}/xhuskydg_helper" "module/bin/${arch}/busybox"
+    need "module/bin/${arch}/xray" "module/bin/${arch}/xhuskydg_helper" "module/bin/${arch}/busybox" "module/bin/${arch}/bpf2socks"
     mkdir -p "$dst"
     install -m 0755 "module/bin/${arch}/xray"             "$dst/libxray.so"
     install -m 0755 "module/bin/${arch}/xhuskydg_helper"  "$dst/libxhuskydg_helper.so"
     install -m 0755 "module/bin/${arch}/busybox"          "$dst/libbusybox.so"
+    install -m 0755 "module/bin/${arch}/bpf2socks"        "$dst/libbpf2socks.so"
     echo "    staged $dst"
 }
 

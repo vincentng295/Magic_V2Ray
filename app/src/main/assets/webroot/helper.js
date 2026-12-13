@@ -1227,6 +1227,15 @@ function buildExposedSocksInbounds(settings, sniffing) {
     }];
 }
 
+// 32 hex digits shared by the bpf2socks bridge and its inbound; kept in the settings so reloads reuse it.
+function _bpfFlowToken(settings) {
+    if (!/^[0-9a-f]{32}$/.test(settings.bpfToken || "")) {
+        settings.bpfToken = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+            b => b.toString(16).padStart(2, "0")).join("");
+    }
+    return settings.bpfToken;
+}
+
 // is_nonroot: the config is for the VpnService engine. An unprivileged process cannot bind ports
 // below 1024, so the plain-VLESS pool (80) gets +50000, and socks-test-in moves to the random loopback endpoint
 // of this install (vars.js) so that other apps cannot find it by probing a well-known port. The APK pins that
@@ -2140,6 +2149,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     // Policy groups (routing.balancers) used by rules.
     const policyGroups = _buildPolicyGroupOutbounds(settings);
 
+    // bpf2socks root engine: the service recognises it by the flow account. The inbound keeps the tag
+    // "tun-in", so every routing and DNS-hijack rule applies to it unchanged.
+    const useBpf = !is_nonroot && settings.rootEngine === "bpf2socks";
+
     const fullConfig = {
         log: { 
             loglevel: settings.loglevel || "none" 
@@ -2172,7 +2185,22 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "routeOnly": settings.routeOnly
                 }
             },
-            {
+            useBpf ? {
+                "tag": "tun-in",
+                "port": 809,
+                "listen": "127.17.1.3",
+                "protocol": "socks",
+                "settings": {
+                    "auth": "password",
+                    "udp": true,
+                    "accounts": [{ "user": "__asterisk_flow_v1", "pass": _bpfFlowToken(settings) }]
+                },
+                "sniffing": {
+                    "enabled": settings.sniffing,
+                    "destOverride": sniffDestOverride,
+                    "routeOnly": settings.routeOnly
+                }
+            } : {
                 // Real device-wide traffic path (replaces hev-socks5-tunnel).
                 // openxtun opens xraytun0 and hands the fd to xray via
                 // XRAY_TUN_FD; addr/mtu/up/default-route on that interface
@@ -2320,6 +2348,11 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 r.balancerTag = activeBal;
             }
         });
+    }
+
+    // bpf2socks hooks IPv6 even when it is switched off (the tun engine drops it in the firewall instead).
+    if (useBpf && settings.enableIPv6 !== true) {
+        fullConfig.routing.rules.unshift({ "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block" });
     }
 
     if (policyGroups.observatory) fullConfig.observatory = policyGroups.observatory;

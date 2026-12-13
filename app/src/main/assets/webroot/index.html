@@ -405,6 +405,13 @@
                         </div>
                     </div>
                     <div class="setting-item-row toggle-row">
+                        <label for="set-rootengine"><span data-i18n="lbl_rootengine">Root engine</span><small data-i18n="desc_rootengine">bpf2socks is experimental: needs a recent kernel, does not carry ICMP or tethered clients.</small></label>
+                        <select id="set-rootengine">
+                            <option value="tun">TUN</option>
+                            <option value="bpf2socks">bpf2socks</option>
+                        </select>
+                    </div>
+                    <div class="setting-item-row toggle-row">
                         <label for="set-allowtether"><span data-i18n="lbl_allowtether">Allow Tether from Proxy</span><small data-i18n="desc_allowtether">Route tethered/hotspot clients through the proxy. Disable to let them bypass the proxy and use the direct connection.</small></label>
                         <input type="checkbox" id="set-allowtether" checked>
                     </div>

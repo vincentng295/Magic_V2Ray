@@ -280,8 +280,10 @@ static pid_t spawn_xray(int *dns_fd_out)
         if (mv_xray_verify(xray, resolved, sizeof resolved, why, sizeof why) != 0) { log_msg("%s", why); return -1; }
     }
     u_ov_path(cfg, sizeof cfg, CONFIG_NAME, DATADIR "/" CONFIG_NAME);   /* override session first */
-    int tun = open_tun_retry();
-    if (tun < 0) return -1;
+    char token[33];
+    bool use_tun = !bpf_config_token(token);
+    int tun = use_tun ? open_tun_retry() : -1;
+    if (use_tun && tun < 0) return -1;
     int cfgfd = config_to_fd(cfg);
     if (cfgfd < 0) { close(tun); return -1; }
     int assetfd = location_assets_open();            /* -1: xray falls back to the bundled databases next to its binary */
@@ -304,7 +306,7 @@ static pid_t spawn_xray(int *dns_fd_out)
             !strncmp(environ[i], "MV_DNS_SYSTEM_FD=", 17)) continue;
         env[m++] = environ[i];
     }
-    env[m++] = envfd;
+    if (tun >= 0) env[m++] = envfd;
     if (assetfd >= 0) env[m++] = envasset;
     if (dns_sv[1] >= 0) env[m++] = envdns;
     env[m] = NULL;
@@ -329,7 +331,7 @@ static pid_t spawn_xray(int *dns_fd_out)
     if (pid == 0) {
         int rec[2];
         setsid();
-        fcntl(tun, F_SETFD, 0);                      /* the fds xray must inherit: the tun ... */
+        if (tun >= 0) fcntl(tun, F_SETFD, 0);        /* the fds xray must inherit: the tun ... */
         if (assetfd >= 0) fcntl(assetfd, F_SETFD, 0);/* ... the geo database directory ... */
         if (dns_sv[1] >= 0) fcntl(dns_sv[1], F_SETFD, 0); /* ... and the system DNS socket */
         dup2(cfgfd, 0);                              /* config; dup2 clears CLOEXEC on the copy */
@@ -442,7 +444,12 @@ int start_xray(void)
     sysdns_attach(dns_fd);
     u_writef(PIDFILE, "%d\n", (int)g_xray);
     log_msg("xray (tun=%s) started with pid %d", TUN_NAME, (int)g_xray);
-    apply_routing_rules();
+    char token[33];
+    if (apply_routing_rules() != 0 && bpf_config_token(token)) {
+        /* nothing would capture traffic: do not report "running" */
+        stop_xray();
+        return -1;
+    }
     /* upstream setting is saved with settings that force a full restart and
      * the monitor only reacts to route events: re-pin the uid rule here */
     refresh_uid_rule();
@@ -474,8 +481,19 @@ int stop_xray(void)
 int restart_xray(void)
 {
     if (!config_ok()) { log_msg("refusing to reload: %s missing or empty", CONFIG_NAME); return -1; }
-    root_direct_window(true);                   /* uid 0 (dnsjson) keeps the real network while the tun is down */
-    install_tun_blackhole();                    /* fail closed for everyone else while the tun is gone */
+    char token[33];
+    bool bpf = bpf_config_token(token), was_bpf = proc_pid("bpf2socks") != 0;
+    if (bpf != was_bpf) {                       /* the engine changed: nothing of the old firewall can be kept */
+        hold_traffic();
+        stop_xray();
+        int r = start_xray();
+        release_traffic();
+        return r;
+    }
+    if (!bpf) {
+        root_direct_window(true);               /* uid 0 (dnsjson) keeps the real network while the tun is down */
+        install_tun_blackhole();                /* fail closed for everyone else while the tun is gone */
+    }
     kill_tracked_xray();
     kill_stale_pidfile();
     sysdns_detach(false);
@@ -483,12 +501,15 @@ int restart_xray(void)
     xlog_flush();
     int dns_fd = -1;
     g_xray = spawn_xray(&dns_fd);
-    if (g_xray <= 0) { g_xray = 0; sysdns_detach(true); root_direct_window(false); return -1; }
+    if (g_xray <= 0) { g_xray = 0; sysdns_detach(true); if (!bpf) root_direct_window(false); return -1; }
     sysdns_attach(dns_fd);
     u_writef(PIDFILE, "%d\n", (int)g_xray);
     log_msg("xray reloaded with pid %d (tun=%s re-created, firewall/ip-rule left untouched)", (int)g_xray, TUN_NAME);
-    int rc = configure_tun_iface();
-    root_direct_window(false);                  /* tun is back: uid 0 returns to normal routing */
+    int rc = 0;
+    if (!bpf) {
+        rc = configure_tun_iface();
+        root_direct_window(false);              /* tun is back: uid 0 returns to normal routing */
+    } else if (!bpf_running_with(token)) rc = apply_routing_rules() ? -1 : 0;
     if (rc < 0) return -1;
     enabled_set(true);
     return 0;

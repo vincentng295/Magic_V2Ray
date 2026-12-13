@@ -389,9 +389,60 @@ static void commit(ipt_tx *t, const char *what)
 
 /* ================================================================ apply === */
 
+/* bpf2socks cannot see forwarded traffic yet (its tc programs need attaching by the supervisor): with "Allow tether"
+ * on, clients are rejected rather than silently sent out unproxied. */
+#define BPF_FWD_CHAIN "MV_BPF_FWD"
+static void bpf_forward_guard(bool on)
+{
+    for (int i = 0; i < 2; i++) {
+        ipt_tx *t = ipt_tx_begin(i ? AF_INET6 : AF_INET, "filter");
+        if (!t) continue;
+        ipt_spec j = SPEC(.target = MVT_JUMP, .jump_chain = BPF_FWD_CHAIN);
+        while (ipt_delete(t, "FORWARD", &j) == 0) {}
+        if (on) {
+            NOP(ipt_new_chain(t, BPF_FWD_CHAIN)); NOP(ipt_flush_chain(t, BPF_FWD_CHAIN));
+            NOP(ipt_append(t, BPF_FWD_CHAIN, &SPEC(.target = MVT_REJECT)));
+            NOP(ipt_insert(t, "FORWARD", 1, &j));
+        } else {
+            NOP(ipt_flush_chain(t, BPF_FWD_CHAIN)); NOP(ipt_delete_chain(t, BPF_FWD_CHAIN));
+        }
+        commit(t, "bpf forward guard");
+    }
+}
+
+static int apply_bpf_rules(const cfg_t *c, const char *token)
+{
+    const char *ifaces[16]; int n = 0;
+    for (int i = 0; i < c->nb; i++) ifaces[n++] = c->bypass[i];
+    if (c->mode == 1) for (size_t i = 0; i < sizeof MOBILE_IF / sizeof *MOBILE_IF; i++) ifaces[n++] = MOBILE_IF[i];
+    if (c->mode == 2) { ifaces[n++] = "wlan+"; ifaces[n++] = "eth+"; }
+    ula_remove();
+
+    /* the loopback proxy inbounds stay closed to ordinary apps, as in tun mode */
+    ipt_tx *t = begin(AF_INET, "filter");
+    if (t) {
+        hide_rules(t, true);
+        pthread_mutex_lock(&g_allow_mu);
+        g_allowed_uid = -1;
+        proxy_allow_locked(t, self_app_uid(1));
+        pthread_mutex_unlock(&g_allow_mu);
+        commit(t, "v4 filter (bpf)");
+    }
+    bpf_forward_guard(c->tether);
+    if (c->tether) log_msg("bpf2socks: tethering is not supported yet, clients are rejected");
+
+    /* IPv4-mapped destinations follow the IPv4 list; as an IPv6 CIDR it could bypass every dual-stack socket */
+    const char *skip6[32]; int n6 = 0;
+    for (int i = 0; i < c->n6; i++) if (strcmp(c->skip6[i], "::ffff:0:0/96")) skip6[n6++] = c->skip6[i];
+    bpf_policy p = { ifaces, n, c->skip4, c->n4, skip6, n6 };
+    return bpf_start(token, &p) == 0 ? 0 : 1;
+}
+
 int apply_routing_rules(void)
 {
     cfg_t c; load_cfg(&c);
+    char token[33];
+    if (bpf_config_token(token)) return apply_bpf_rules(&c, token);
 
     if (c.ipv6 && settings_is_true("enableIPv6ULA")) {
         /* /64 lets Android advertise the prefix to hotspot clients: only with tethering allowed */
@@ -604,6 +655,8 @@ static void drop_tun_block(ipt_tx *t)
 void clear_routing_rules(void)
 {
     ipt_tx *t;
+    bpf_stop();
+    bpf_forward_guard(false);
     if ((t = ipt_tx_begin(AF_INET, "mangle"))) {
         drop_chain(t, "OUTPUT", "XRAY_MARK");
         drop_chain(t, "PREROUTING", "HOTSPOT_PREROUTING");
