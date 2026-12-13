@@ -27,12 +27,13 @@ The UI is an **HTML/JS WebUI** rendered in a WebView (`app/src/main/assets/webro
 
 | Term | Meaning |
 |---|---|
-| **MODDIR** | `/data/adb/modules/magic_v2ray` (root). Holds `bin/xray`, `bin/xhuskydg_helper`, geo `.dat` files, `app.apk`. Non-root uses `files/module` in app storage. |
+| **MODDIR** | `/data/adb/modules/magic_v2ray` (root). Holds `bin/xray`, `bin/xhuskydg_helper`, `bin/bpf2socks`, geo `.dat` files, `app.apk`. Non-root uses `files/module` in app storage. |
 | **DATADIR** | User data: `/data/adb/magic_v2ray` (root) or `files/data` (non-root). Survives module updates. |
 | **STUB_DIR** | Runtime state in `/mnt/runtime/magicv2ray` (tmpfs, wiped at reboot and on every service start): `run/` (control pipe, status files) and `logs/`. |
 | **xhuskydg_helper** | The single native multi-call binary: `service`, `proxy_control`, `openxtun`, `vpnrun`, `dnsjson`, `tcping`, `obsprobe`, `runas`, `get_randport`, `curl`. |
 | **proxy_control** | Client applet that sends a verb (`start`, `stop`, `status`, …) to the service's control FIFO. The WebUI always drives the engine through this. |
-| **xraytun0** | TUN device used by the root engine. |
+| **xraytun0** | TUN device used by the default (`tun`) root engine. |
+| **bpf2socks** | eBPF-to-SOCKS bridge (submodule `native/bpf2socks`), installed as `MODDIR/bin/bpf2socks`; used by the experimental root engine of the same name (§6.5). |
 | **XRAY UID** | Xray runs as uid `999909999` (gid 0), a user that never exists. This uid is what makes Xray bypass the tun (there is **no fwmark** since v7.0). |
 | **External session** | A temporary node/settings request from another app or website (`magicv2ray://connect`, see `API.md`). |
 | **ksu bridge** | `window.ksu` JS object (`KsuBridge.java`), a KernelSU-WebUI-compatible API implemented by the APK so the same webroot works everywhere. |
@@ -82,6 +83,7 @@ Magic_V2Ray/
 │   ├── jni/service/                  root service daemon (C), see §6 and service/README.md
 │   ├── tests/                        host tests (iptables engine, traffic, subscription, …)
 │   ├── curl/ busybox/ busybox-jni/   submodules / vendored builds (curl tool, BusyBox from source)
+├── native/bpf2socks/                 submodule: github.com/Asterisk4Magisk/bpf2socks (§6.5)
 ├── core/xray-core/                   submodule: fork github.com/vincentng295/Xray-core, branch huskydg/xhuskydg
 ├── module/                           flashable-module payload: module.prop, customize.sh, service.sh, action.sh,
 │                                     uninstall.sh, bin/geoip.dat, bin/geosite.dat, META-INF/
@@ -94,7 +96,7 @@ Magic_V2Ray/
 └── CHANGELOG.md                      release notes of the current version
 ```
 
-> The `core/xray-core`, `native/curl`, `native/busybox`, `native/busybox-jni/{pcre,selinux}` directories are **git submodules**; clone with `--recurse-submodules`.
+> The `core/xray-core`, `native/bpf2socks`, `native/curl`, `native/busybox`, `native/busybox-jni/{pcre,selinux}` directories are **git submodules**; clone with `--recurse-submodules`.
 
 ---
 
@@ -163,7 +165,7 @@ One static-ish binary replaces the former `service.sh` + `iptables`/`ip`/busybox
 
 ### 6.3 Root-mode packet path (mark → policy route → `xraytun0`)
 
-Root mode does **not** use TPROXY or REDIRECT. Every packet that should be proxied is **marked** in `mangle`, a policy-routing rule sends marked packets to routing table 100, whose default route is the TUN device `xraytun0`. Xray reads the TUN (`tun-in`), applies its own routing and dials out. Xray's own sockets are exempted by **uid**, not by mark.
+This section describes the default `tun` engine (for `bpf2socks`, see §6.5). Root mode does **not** use TPROXY or REDIRECT. Every packet that should be proxied is **marked** in `mangle`, a policy-routing rule sends marked packets to routing table 100, whose default route is the TUN device `xraytun0`. Xray reads the TUN (`tun-in`), applies its own routing and dials out. Xray's own sockets are exempted by **uid**, not by mark.
 
 ```
   local app socket (uid N)                 hotspot / tethered client
@@ -219,6 +221,34 @@ Important points:
 | `66a60dcc` | **Dynamic `localdns` via `MV_DNS_SYSTEM_FD`.** When `MV_DNS_SYSTEM_FD` is set, `localdns` / `dns-gateway.local` queries the host over that Unix stream socket (`get <seq>` → `<seq> <ip1,ip2,...>`) and performs UDP port-53 resolution directly against those IPs | `app/dns/nameserver_localdns.go`, `app/dns/nameserver.go`, `app/dns/dns.go`, `transport/internet/udp/dispatcher.go` | Replaces static `localdns` pinning in `dns.hosts` so network/DNS changes take effect without rewriting config or restarting Xray. Root: `sysdns.c` ↔ `SystemDnsMain`; non-root: `SystemDnsServer` via `vpnrun` |
 
 **Updating the fork:** rebase the 5 commits onto the new upstream tag, `go test ./app/dns/... ./infra/conf/...`, push `huskydg/xhuskydg`, bump the submodule pointer, rebuild with `./build.sh --update-xray`. Keep this table in sync.
+
+### 6.5 Root engine `bpf2socks` (experimental)
+
+Selected with **Root engine** in the WebUI (`rootEngine`, default `tun`); root mode only. eBPF hooks redirect app sockets to the `bpf2socks` bridge, which forwards TCP/UDP to an Xray SOCKS inbound. There is no TUN device, packet mark or table 100. **ICMP is not carried.**
+
+```
+app socket ─► cgroup eBPF ─► bpf2socks bridge (:65532) ─► SOCKS5 127.17.1.3:809 (tag tun-in) ─► Xray outbounds
+hotspot client ─► tc ingress/egress ─► bpf2socks bridge ─► (same)
+```
+
+**Engine selection.** `helper.js` writes `tun-in` as a password-protected SOCKS inbound with the account `__asterisk_flow_v1`; the password is `bpfToken` (32 hex digits). The daemon does not read `rootEngine`: `bpf_config_token()` looks for that account in the active config. A Professional-mode or external-session config without it runs on the TUN. The inbound keeps the tag `tun-in`, so routing and DNS-hijack rules apply unchanged. With IPv6 off, a `::/0 → block` rule is prepended, because the bridge still hooks IPv6.
+
+| File | Role |
+|---|---|
+| `service/bpf.c` | Writes `STUB_DIR/run/bpf2socks.json` (mode 0600), runs `--probe`, `--start`, `--stop`; pid in `run/bpf2socks.pid`; pinned objects in `/sys/fs/bpf/magicv2ray` |
+| `service/routing.c` (`apply_bpf_rules`) | Builds the bridge policy and the filter rules that keep the loopback inbounds closed to ordinary apps |
+| `service/tether.c` | Hotspot: attaches the pinned tc programs, reply routes, forward guard |
+| `service/xray.c` | Skips tun creation; switching engines does a full stop/start with traffic held |
+
+**Lifecycle.** Xray starts first, then `apply_routing_rules()` starts the bridge (gid `999909999`). The bridge is considered up if it is still running after 1.5 s. If it cannot start, Xray is stopped so the status is never a false "running". If it exits later, the daemon only logs it; restart the engine.
+
+**Policy.** UIDs `999909999`, `0`, `1001` and excluded apps bypass the bridge. The exclude list is read when the bridge starts, so changes need the bridge to be restarted. Bypass interfaces, LAN CIDRs and `networkMode` are passed as ignored interfaces and CIDRs.
+
+**Hotspot.** `tether.c` attaches to interfaces matching `ap+`, `swlan+`, `softap+`, `rndis+`, `ncm+`, `usb+`, `bt-pan` and others (see `SELECTORS`), never to an interface holding a default route. It re-checks on link/address changes and every 10 s. Forwarded traffic through an interface without the filters is rejected (fail-closed). Replies use table 105 (rule pref 5027). Untested on most devices.
+
+**Build and install.** `build.sh` (`build_bpf2socks`) builds the submodule for each ABI (API 26); the APK carries it as `lib/<abi>/libbpf2socks.so`. Both installers must copy it to `MODDIR/bin/bpf2socks`: `ModuleInstaller.install()` (`NATIVE_BINS` **and** a `put` line in the root script) and `module/customize.sh`.
+
+**Troubleshooting.** Check that `MODDIR/bin/bpf2socks` exists and is executable, then read `service.log`. The message "this kernel cannot run it" also appears when the binary is missing. Otherwise switch back to `tun`. Kernel requirements are listed in `native/bpf2socks/README.md` ("Platform requirements and safety").
 
 ---
 
@@ -279,6 +309,7 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 | Feature | Root implementation | Non-root implementation |
 |---|---|---|
 | Start/stop/status | `control.c` → `xray.c` | `VpnController` → `MagicVpnService` |
+| Root engine `bpf2socks` | `bpf.c`, `tether.c` (§6.5) | not available |
 | Exclude apps | `exclude.c` (`XRAY_EXCLUDE_APP`, inotify monitor) | `addDisallowedApplication` |
 | LAN bypass | `routing.c` (`LAN_V4/LAN_V6` lists) | `excludeRoute` (Android 13+) |
 | IPv6 off | ip6tables drop | leading `::/0 → block` Xray rule |
@@ -409,6 +440,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 
 | Key | Default | Effect |
 |---|---|---|
+| `rootEngine`, `bpfToken` | `"tun"`, `""` | Root engine (`tun`/`bpf2socks`) and the generated bridge token (§6.5) |
 | `enableIPv6` | `false` | **Native.** Adds v6 tun address, v6 mark rules; off = v6 unreachable/dropped |
 | `enableIPv6ULA` | `false` | **Native.** ULA decoy address on the active interface (`ula.c`) |
 | `networkMode` | `0` | **Native.** `0` all networks, `1` Wi-Fi/Ethernet only, `2` mobile only (non-root: re-establishes tunnel per network) |
