@@ -25,6 +25,9 @@ void print_netinfo(void);
 void iface_monitor_start(void);
 void iface_monitor_stop(void);
 
+/* iface.c: routing table netd uses for an interface, -1 if none */
+int table_for_iface(const char *iface);
+
 /* ula.c */
 void ula_apply(const char *iface);
 void ula_remove(void);

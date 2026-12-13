@@ -64,7 +64,7 @@ static bool iface_for_table(int tbl, char *out, size_t cap)
 }
 
 /* routing table netd uses for an interface */
-static int table_for_iface(const char *iface)
+int table_for_iface(const char *iface)
 {
     int idx = read_table_index(iface);
     if (idx >= 0) return idx;

@@ -493,13 +493,26 @@ static void fake_icmp_clear(void)
     NOP(nl_route_flush_table(AF_INET6, ICMP_TABLE));
 }
 
+static void setup_ula(const cfg_t *c)
+{
+    if (c->ipv6 && settings_is_true("enableIPv6ULA")) {
+        /* /64 lets Android advertise the prefix to hotspot clients: only with tethering allowed */
+        int len = c->tether ? 64 : 128;
+        char ifn[64];
+        log_msg("IPv6 ULA decoy: on (/%d)", len);
+        u_writef(ULA_FLAG, "%d\n", len);
+        for (int i = 0; i < 5 && get_active_interface(ifn, sizeof ifn) < 0; i++) usleep(200 * 1000);
+        if (get_active_interface(ifn, sizeof ifn) == 0) ula_apply(ifn);
+        else log_msg("ULA: no active interface yet, will attach when one appears");
+    } else ula_remove();
+}
+
 static int apply_bpf_rules(const cfg_t *c, const char *token)
 {
     const char *ifaces[16]; int n = 0;
     for (int i = 0; i < c->nb; i++) ifaces[n++] = c->bypass[i];
     if (c->mode == 1) for (size_t i = 0; i < sizeof MOBILE_IF / sizeof *MOBILE_IF; i++) ifaces[n++] = MOBILE_IF[i];
     if (c->mode == 2) { ifaces[n++] = "wlan+"; ifaces[n++] = "eth+"; }
-    ula_remove();
 
     /* the loopback proxy inbounds stay closed to ordinary apps, as in tun mode */
     ipt_tx *t = begin(AF_INET, "filter");
@@ -527,6 +540,7 @@ static int apply_bpf_rules(const cfg_t *c, const char *token)
     }
     if (c->tether && tether_start() != 0) log_msg("bpf2socks: hotspot filters could not be attached, clients stay rejected");
     fake_icmp_apply(c, ifaces, n, skip6, n6, hs, n_hs);
+    setup_ula(c);
     return 0;
 }
 
@@ -536,16 +550,7 @@ int apply_routing_rules(void)
     char token[33];
     if (bpf_config_token(token)) return apply_bpf_rules(&c, token);
 
-    if (c.ipv6 && settings_is_true("enableIPv6ULA")) {
-        /* /64 lets Android advertise the prefix to hotspot clients: only with tethering allowed */
-        int len = c.tether ? 64 : 128;
-        char ifn[64];
-        log_msg("IPv6 ULA decoy: on (/%d)", len);
-        u_writef(ULA_FLAG, "%d\n", len);
-        for (int i = 0; i < 5 && get_active_interface(ifn, sizeof ifn) < 0; i++) usleep(200 * 1000);
-        if (get_active_interface(ifn, sizeof ifn) == 0) ula_apply(ifn);
-        else log_msg("ULA: no active interface yet, will attach when one appears");
-    } else ula_remove();
+    setup_ula(&c);
 
     enable_forward(c.ipv6);
     if (configure_tun_iface() < 0) return 1;

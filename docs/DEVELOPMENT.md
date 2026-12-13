@@ -464,7 +464,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 |---|---|---|
 | `rootEngine`, `bpfToken` | `"tun"`, `""` | Root engine (`tun`/`bpf2socks`) and the generated bridge token (§6.5) |
 | `enableIPv6` | `false` | **Native.** Adds v6 tun address, v6 mark rules; off = v6 unreachable/dropped |
-| `enableIPv6ULA` | `false` | **Native.** ULA decoy address on the active interface (`ula.c`) |
+| `enableIPv6ULA` | `false` | **Native.** ULA decoy address on the active interface (`ula.c`), both root engines. The `default` route (metric 9999) goes into that interface's own table, with no extra table or rule. Xray sees it too, so without native IPv6 its IPv6 dials go to the decoy and fail |
 | `networkMode` | `0` | **Native.** `0` all networks, `1` Wi-Fi/Ethernet only, `2` mobile only (non-root: re-establishes tunnel per network) |
 | `allowTether` | `true` | **Native.** Enables `HOTSPOT_PREROUTING` marking, `5030` rules, tethered-DNS DNAT |
 | `upstreamIface` | `"auto"` | **Native.** Pins Xray's egress via uid rule (`1000`); `auto` follows the default network; `auto_workaround` always pins the interface reported by `GetRealInterface` |

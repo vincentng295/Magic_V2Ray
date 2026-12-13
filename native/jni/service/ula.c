@@ -1,9 +1,8 @@
 /* IPv6 ULA decoy (service.sh "IPv6 ULA decoy"): gives the physical interface a
- * private IPv6 address + policy route so apps believe IPv6 works. */
+ * private IPv6 address + default route so apps believe IPv6 works. */
 #include "service.h"
 #include "netlink.h"
 #include <arpa/inet.h>
-#include <linux/fib_rules.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,30 +40,27 @@ static void addr_del_both(const struct in6_addr *a, const char *dev)
     nl_addr_del(AF_INET6, dev, a, 128);
 }
 
-/* default dev <iface> src <ULA> in table 31999, plus two rules just before
- * Android's catch-all unreachable. */
-static int route_apply(const char *iface, const struct in6_addr *a)
-{
-    if (nl_route_replace_dev(AF_INET6, ULA_TABLE, iface, a, 1024) < 0) {
-        log_msg("ULA: route add failed on %s", iface);
-        return -1;
-    }
-    nl_rule block = NL_RULE(AF_INET6); block.action = FR_ACT_UNREACHABLE; block.has_uid = true;   /* xray must not see the decoy route */
-    block.uid_lo = block.uid_hi = MV_XRAY_UID; block.pref = ULA_BLOCK_PREF;
-    nl_rule look = NL_RULE(AF_INET6); look.table = ULA_TABLE; look.pref = ULA_RULE_PREF;
-    int b = nl_rule_add(&block), l = nl_rule_add(&look);      /* EEXIST when already present: fine */
-    if ((b < 0 && b != -EEXIST) || (l < 0 && l != -EEXIST))
-        log_msg("ULA: policy rule add failed (block: %s, lookup: %s)", b < 0 ? strerror(-b) : "ok", l < 0 ? strerror(-l) : "ok");
-    // else ula_note("ULA: route and policy rules in place on %s", iface);
-    return 0;
-}
-
+/* Removes the decoy route from the interface table it was put in (nothing else in that table). */
 static void route_remove(void)
 {
-    nl_rule a = NL_RULE(AF_INET6), b = NL_RULE(AF_INET6);
-    a.pref = ULA_RULE_PREF; b.pref = ULA_BLOCK_PREF;
-    nl_rule_del_all(&a); nl_rule_del_all(&b);
-    nl_route_flush_table(AF_INET6, ULA_TABLE);
+    char tbl[16], ifn[64];
+    if (u_read(ULA_TABLE_FILE, tbl, sizeof tbl) > 0 && u_read(ULA_IFACE_FILE, ifn, sizeof ifn) > 0) {
+        u_trim(ifn);
+        if (ifn[0] && atoi(tbl) > 0) nl_route_del_default(AF_INET6, (uint32_t)atoi(tbl), ifn, ULA_ROUTE_METRIC);
+    }
+    unlink(ULA_TABLE_FILE);
+}
+
+/* default dev <iface> src <ULA> in the interface's own table. netd's rules already lead there, so no
+ * rule of ours is needed. fresh = the address was just (re)added: replace a route that lost its source. */
+static void route_apply(const char *iface, const struct in6_addr *a, bool fresh)
+{
+    int tbl = table_for_iface(iface);
+    if (tbl < 0) { log_msg("ULA: no routing table for %s", iface); return; }
+    if (fresh) nl_route_del_default(AF_INET6, (uint32_t)tbl, iface, ULA_ROUTE_METRIC);
+    int rc = nl_route_add_default(AF_INET6, (uint32_t)tbl, iface, a, ULA_ROUTE_METRIC);
+    if (rc < 0 && rc != -EEXIST) { log_msg("ULA: route add failed on %s (table %d): %s", iface, tbl, strerror(-rc)); return; }
+    u_writef(ULA_TABLE_FILE, "%d\n", tbl);
 }
 
 void ula_apply(const char *iface)
@@ -81,12 +77,12 @@ void ula_apply(const char *iface)
     if (u_read(ULA_FLAG, flag, sizeof flag) > 0 && atoi(flag) == 64) len = 64;
 
     if (u_read(ULA_IFACE_FILE, old, sizeof old) > 0) u_trim(old); else old[0] = 0;
-    if (old[0] && strcmp(old, iface)) { addr_del_both(&addr, old); log_msg("ULA: removed %s from %s", text, old); }
+    if (old[0] && strcmp(old, iface)) { route_remove(); addr_del_both(&addr, old); log_msg("ULA: removed %s from %s", text, old); }
 
     if (nl_addr_has(AF_INET6, iface, &addr, len)) {
         u_write(ULA_IFACE_FILE, iface);
         // ula_note("ULA: %s/%d already on %s", text, len, iface);
-        route_apply(iface, &addr);
+        route_apply(iface, &addr, false);
         return;
     }
     /* Address can't be re-added with a different prefix length: drop both first. */
@@ -100,7 +96,7 @@ void ula_apply(const char *iface)
         u_write(ULA_IFACE_FILE, iface);
         log_msg("ULA: added %s/%d to %s (%s)", text, len, iface,
                 nl_addr_has(AF_INET6, iface, &addr, len) ? "visible in kernel" : "NOT visible right after add");
-        route_apply(iface, &addr);
+        route_apply(iface, &addr, true);
         return;
     }
     log_msg("ULA: failed to add %s/%d to %s", text, len, iface);
@@ -109,6 +105,7 @@ void ula_apply(const char *iface)
 void ula_remove(void)
 {
     char old[64], suffix[40], text[128]; struct in6_addr a;
+    route_remove();
     if (u_read(ULA_IFACE_FILE, old, sizeof old) > 0) {
         u_trim(old);
         if (old[0]) {
@@ -120,6 +117,5 @@ void ula_remove(void)
             log_msg("ULA: removed from %s", old);
         }
     }
-    route_remove();
     unlink(ULA_FLAG); unlink(ULA_IFACE_FILE);
 }

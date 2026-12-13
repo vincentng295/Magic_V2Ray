@@ -45,6 +45,7 @@
 #define ULA_FLAG       RUN_DIR "/ula_enabled"
 #define ULA_IFACE_FILE RUN_DIR "/ula_iface"
 #define ULA_SUFFIX_FILE RUN_DIR "/ula_suffix"
+#define ULA_TABLE_FILE  RUN_DIR "/ula_table"   /* table holding the decoy route */
 #define CONTROL_LOOP_PID_FILE RUN_DIR "/control_loop.pid"
 #define APP_DATA_DIR   "/data/data"
 #define RT_TABLES_PATH "/data/misc/net/rt_tables"
@@ -74,9 +75,7 @@
 #define LATENCY_HB_TIMEOUT 15
 
 #define ULA_PREFIX     "2001:db8:6875:736b::"
-#define ULA_TABLE      31999
-#define ULA_RULE_PREF  31999
-#define ULA_BLOCK_PREF 31998
+#define ULA_ROUTE_METRIC 9999          /* worse than any real default: a native IPv6 route always wins */
 
 extern char g_moddir[256];       /* directory holding bin/ and module.prop */
 extern char g_self[256];         /* path of this binary (xhuskydg_helper); its applets are re-exec'd */

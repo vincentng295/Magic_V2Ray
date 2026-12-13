@@ -179,6 +179,15 @@ int nl_route_replace_dev(int family, uint32_t table, const char *dev, const void
     return route_msg(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_REPLACE, family, table, RTN_UNICAST,
                      RT_SCOPE_LINK, dev, NULL, 0, prefsrc, metric);
 }
+int nl_route_add_default(int family, uint32_t table, const char *dev, const void *prefsrc, uint32_t metric)
+{
+    return route_msg(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_EXCL, family, table, RTN_UNICAST,
+                     RT_SCOPE_UNIVERSE, dev, NULL, 0, prefsrc, metric);
+}
+int nl_route_del_default(int family, uint32_t table, const char *dev, uint32_t metric)
+{
+    return route_msg(RTM_DELROUTE, 0, family, table, RTN_UNICAST, RT_SCOPE_NOWHERE, dev, NULL, 0, NULL, metric);
+}
 int nl_route_blackhole(int family, uint32_t table, uint32_t metric)
 {
     return route_msg(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_REPLACE, family, table, RTN_BLACKHOLE,
