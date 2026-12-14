@@ -2358,6 +2358,14 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     if (policyGroups.observatory) fullConfig.observatory = policyGroups.observatory;
     if (policyGroups.burstObservatory) fullConfig.burstObservatory = policyGroups.burstObservatory;
 
+    // Xray picks a kernel TUN for WireGuard whenever it has CAP_NET_ADMIN (root mode). On Android that adds a wg
+    // interface, ip rules and sysctl writes next to the engine's own routing: use the in-process stack instead.
+    fullConfig.outbounds.forEach(o => {
+        if (o.protocol === "wireguard" && o.settings && o.settings.noKernelTun === undefined) {
+            o.settings.noKernelTun = true;
+        }
+    });
+
     return JSON.stringify(fullConfig, null, 2);
 }
 
