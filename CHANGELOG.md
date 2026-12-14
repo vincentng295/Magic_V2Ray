@@ -1,41 +1,20 @@
-# Magic V2Ray v7.0.5 Release Notes
-
-Patches for Magic V2Ray v7.0:
-
-- Resolve localdns through live system DNS
-- Fix bugs that frequently SIGKILLs and restarts xray every ~2 min on cellular even when DNS pins are unchanged
-- Fix bugs that cannot test TCP/HTTP and check IP after introducing Remote WebUI
-
-# Magic V2Ray v7.0 Release Notes
-
-## Security
-
-- **Terms of use.** The app now shows the Terms of Use & Disclaimer (`TERM.md`) on first launch and whenever the terms version changes. Nothing runs (root check, module install, engine) until they are accepted; Decline closes the app.
-- **No more fwmark 255.** Xray now runs under a dedicated UID (`999909999`, a user that never exists), so no other VPN (tun0, Tailscale, ...) can ever capture its sockets. Tun redirect rules bypass that UID directly, the "hide proxy ports" REJECT rules exempt it, and `tcping` and node probes run under it as well.
-- **Remote WebUI is locked down by design.** It never starts without a user name and password (stored only as a PBKDF2-HMAC-SHA256 hash), uses HttpOnly / SameSite=Strict session cookies with idle and absolute expiry, a per-session CSRF token, same-origin checks, per-address brute-force lockout, connection limits and a strict CSP. There is no remote shell: every operation is a typed API endpoint with whitelisted verbs, file names and arguments.
-- Remote HTTP requests made on behalf of a browser refuse loopback, link-local and multicast targets (new `blockLocal` option), including every redirect.
+# Magic V2Ray v7.1 Release Notes
 
 ## New
 
-- **Expose WebUI.** Serve the control board over HTTP so a browser on another device can open it (App settings → Expose WebUI). Configure listen address (IPv4 / IPv6, default `0.0.0.0,::`), port (default 8080), user name and password. Works in root mode (daemon next to the service) and non-root mode (foreground service). The traffic is not encrypted: use it on a trusted network or behind a VPN / tunnel.
-  - Remote pages support node latency / IP checks, geo database management (list, download, upload, rename, delete), installed-app pickers with icons, Xray log reading and clearing, the latency monitor, the Traffic Monitor (root), and clipboard fallbacks for plain-HTTP pages.
-  - A login page with favicon, a logout link, and password change from the remote page.
-  - Firewall bypass rules keep the panel reachable (IPv4 and IPv6) while the engine runs, including during restarts and hotspot use.
-- **Android 17 support.** `targetSdk` / `compileSdk` 37, the `ACCESS_LOCAL_NETWORK` permission is requested in non-root mode, system-bar insets are handled for edge-to-edge, and Back uses the predictive back callback.
-- **16 KB page size support.** Xray, the helper and BusyBox are linked with 16 KB alignment.
-- App favicons (SVG / PNG) for the control board.
+- **Root engine selection (experimental `bpf2socks`).** Root mode can now redirect app traffic with eBPF through the [bpf2socks](https://github.com/Asterisk4Magisk/bpf2socks) bridge instead of a TUN device. `tun` remains the default.
+  - Needs kernel eBPF support. If the bridge cannot start, the engine is stopped; switch back to `tun`.
+  - Hotspot / tethering is supported through tc filters and has not been tested on most devices. Forwarded traffic on an interface without the filters is rejected, not leaked.
+  - ICMP is not proxied. Ping requests are answered on the device itself, so a reply does **not** prove the destination is reachable. Root shells are not affected.
+  - Changes to Exclude Apps take effect after restarting the engine.
+- **Auto (Workaround) upstream interface.** For custom ROMs that set up Android's default-network rules incorrectly, leaving Xray with no route or on the wrong interface. The physical interface is queried from Android and Xray is pinned to it.
+- **Experimental desktop client for Windows.** The same control board in a native WebView2 window, with TUN mode, an installer, tray controls, startup scheduling, subscription updates, geo database management, latency and traffic tabs.
 
 ## Improvements
 
-- **Custom config.json (professional mode).** `sockopt.mark = 255` is no longer required. A leftover mark is reported as a warning and removed when saving.
-- When upgrading from `config.v2.json`, the config is migrated once to `config.v3.json` with `sockopt.mark = 255` stripped. External sessions, exports and the DNS refresh helper use `config.v3.json` too.
-- A pinned upstream interface is now enforced with a UID routing rule instead of an fwmark rule. With "auto", Xray simply follows the default network. Old fwmark rules are removed on upgrade without a reboot.
-- BusyBox is now built from source (`native/busybox`) instead of downloaded, with a separate CI cache.
-- The remote panel no longer hangs during core restarts: requests have timeouts, restarts are followed by status polling, and subprocess output is drained asynchronously.
-
-## Build
-
-- Gradle 9.4.1+, Android Gradle Plugin 9.2.1, Android SDK platform `android-37.0`, NDK r27+ (for BusyBox). Docs updated.
+- Xray now has a backup route through the active or last known network when Android's default route is unavailable.
+- **IPv6 ULA decoy** now works with both root engines and uses the network interface's own routing table. Xray sees the decoy route too: on a network without native IPv6, its IPv6 connections fail.
+- **WireGuard** outbounds now use Xray's in-process TCP/IP stack by default (`noKernelTun`).
 
 ---
 
