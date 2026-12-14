@@ -1084,6 +1084,37 @@ function _mergeFinalMask(streamSettings, userMask) {
     if (Object.keys(merged).length > 0) streamSettings.finalmask = merged;
 }
 
+// SNI spoofing (tlsSettings / realitySettings): spoof, spoofMethod, spoofCount,
+// spoofTTL. spoofTTL only exists for the "low-ttl" method (xray-core rejects it
+// for the others), and is left out when empty so the core default (3) applies.
+// Returns {} when no spoof domain is set, so nothing is emitted.
+function _spoofTtlValue(method, ttl) {
+    if (method !== "low-ttl") return 0;
+    const n = parseInt(ttl, 10);
+    return n >= 1 && n <= 255 ? n : 0;
+}
+
+function _spoofFields(domain, method, count, ttl) {
+    if (!domain) return {};
+    const t = _spoofTtlValue(method, ttl);
+    return {
+        spoof: domain,
+        spoofMethod: method || "wrong-sequence",
+        spoofCount: parseInt(count, 10) > 0 ? parseInt(count, 10) : 1,
+        ...(t ? { spoofTTL: t } : {})
+    };
+}
+
+// The same values as link params / vmess JSON keys.
+function _copySpoofToQuery(q, settings) {
+    if (!settings.spoof) return;
+    q.spoof = settings.spoof;
+    if (settings.spoofMethod) q.spoofMethod = settings.spoofMethod;
+    if (settings.spoofCount) q.spoofCount = String(settings.spoofCount);
+    const t = _spoofTtlValue(settings.spoofMethod, settings.spoofTTL);
+    if (t) q.spoofTTL = String(t);
+}
+
 // dns.queryStrategy. Honors the explicit value; settings saved by older
 // versions only have the boolean `preferIpv6`, so fall back to what that
 // flag used to produce (UseIPv6 / UseIPv4) and keep behavior unchanged.
@@ -1369,6 +1400,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     serverName: c.sni || "",
                     alpn: c.alpn ? c.alpn.split(',') : undefined,
                     // "allowInsecure" was removed by Xray-core; never emit it into config.json.
+                    ..._spoofFields(c.spoof, c.spoofMethod, c.spoofCount, c.spoofTTL),
                     ...(c.ech ? { echConfigList: c.ech } : {}),
                     ...(c.vcn ? { verifyPeerCertByName: c.vcn } : {})
                 };
@@ -1470,6 +1502,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                         publicKey: p.get('pbk') || "",
                         shortId: p.get('sid') || "",
                         spiderX: p.get('spx') || "",
+                        ..._spoofFields(p.get('spoof'), p.get('spoofMethod'), p.get('spoofCount'), p.get('spoofTTL')),
                         ...(p.get('pqv') ? { mldsa65Verify: p.get('pqv') } : {})
                     };
                 } else {
@@ -1478,6 +1511,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                         alpn: p.get('alpn') ? p.get('alpn').split(',') : undefined,
                         fingerprint: p.get('fp') || undefined,
                         // "allowInsecure" was removed by Xray-core; never emit it into config.json.
+                        ..._spoofFields(p.get('spoof'), p.get('spoofMethod'), p.get('spoofCount'), p.get('spoofTTL')),
                         ...(p.get('ech') ? { echConfigList: p.get('ech') } : {}),
                         ...(p.get('vcn') ? { verifyPeerCertByName: p.get('vcn') } : {})
                     };
@@ -1648,6 +1682,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                                 publicKey: ssParams.get('pbk') || "",
                                 shortId: ssParams.get('sid') || "",
                                 spiderX: ssParams.get('spx') || "",
+                                ..._spoofFields(ssParams.get('spoof'), ssParams.get('spoofMethod'), ssParams.get('spoofCount'), ssParams.get('spoofTTL')),
                                 ...(ssParams.get('pqv') ? { mldsa65Verify: ssParams.get('pqv') } : {})
                             };
                         } else {
@@ -1656,6 +1691,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                                 alpn: ssParams.get('alpn') ? ssParams.get('alpn').split(',') : undefined,
                                 fingerprint: ssParams.get('fp') || undefined,
                                 // "allowInsecure" was removed by Xray-core; never emit it into config.json.
+                                ..._spoofFields(ssParams.get('spoof'), ssParams.get('spoofMethod'), ssParams.get('spoofCount'), ssParams.get('spoofTTL')),
                                 ...(ssParams.get('ech') ? { echConfigList: ssParams.get('ech') } : {}),
                                 ...(ssParams.get('vcn') ? { verifyPeerCertByName: ssParams.get('vcn') } : {})
                             };
@@ -2524,6 +2560,7 @@ function convert_outbound_to_uri(outbound) {
                 ech:  tls.echConfigList || '',
                 alpn: tls.alpn ? tls.alpn.join(',') : ''
             };
+            _copySpoofToQuery(obj, tls);
 
             if (net === 'ws') {
                 obj.path = (ss.wsSettings || {}).path || '/';
@@ -2586,6 +2623,7 @@ function convert_outbound_to_uri(outbound) {
                 if (tls.verifyPeerCertByName) q.vcn = tls.verifyPeerCertByName;
                 if (tls.echConfigList) q.ech = tls.echConfigList;
                 if (tls.alpn?.length) q.alpn = tls.alpn.join(',');
+                _copySpoofToQuery(q, tls);
             } else if (sec === 'reality') {
                 const r = ss.realitySettings || {};
                 if (r.serverName)  q.sni = r.serverName;
@@ -2594,6 +2632,7 @@ function convert_outbound_to_uri(outbound) {
                 if (r.shortId)     q.sid = r.shortId;
                 if (r.spiderX)     q.spx = r.spiderX;
                 if (r.mldsa65Verify) q.pqv = r.mldsa65Verify;
+                _copySpoofToQuery(q, r);
             }
 
             if (net === 'ws') {
@@ -2694,6 +2733,7 @@ function convert_outbound_to_uri(outbound) {
                 if (tls.verifyPeerCertByName) q.vcn = tls.verifyPeerCertByName;
                 if (tls.echConfigList) q.ech = tls.echConfigList;
                 if (tls.alpn?.length) q.alpn = tls.alpn.join(',');
+                _copySpoofToQuery(q, tls);
             } else if (sec === 'reality') {
                 const r = ss.realitySettings || {};
                 if (r.serverName)  q.sni = r.serverName;
@@ -2702,6 +2742,7 @@ function convert_outbound_to_uri(outbound) {
                 if (r.shortId)     q.sid = r.shortId;
                 if (r.spiderX)     q.spx = r.spiderX;
                 if (r.mldsa65Verify) q.pqv = r.mldsa65Verify;
+                _copySpoofToQuery(q, r);
             }
 
             if (net === 'ws') {

@@ -1718,6 +1718,38 @@ extras  uri, name, exclude</pre>
                             <option value="h3">h3</option>
                         </select>
                     </div>
+                    <div class="edit-item-field" id="spoof-toggle-field">
+                        <div class="setting-item-row toggle-row">
+                            <label for="edit-spoof-enabled"><span data-i18n="lbl_spoof">Spoof SNI</span><small data-i18n="hint_spoof">Fake SNI sent before the real handshake.</small></label>
+                            <input type="checkbox" id="edit-spoof-enabled" onchange="updateSpoofUi()">
+                        </div>
+                    </div>
+                    <div id="spoof-fields" style="display:none">
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_domain">Spoof domain</label>
+                        <input type="text" id="edit-spoof" placeholder="www.speedtest.com">
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_method">Spoof method</label>
+                        <select id="edit-spoof-method">
+                            <option value="wrong-sequence">wrong-sequence</option>
+                            <option value="wrong-checksum">wrong-checksum</option>
+                            <option value="wrong-ack">wrong-ack</option>
+                            <option value="wrong-md5">wrong-md5</option>
+                            <option value="wrong-timestamp">wrong-timestamp</option>
+                            <option value="low-ttl">low-ttl</option>
+                        </select>
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_count">Spoof count</label>
+                        <input type="number" id="edit-spoof-count" min="1" step="1" placeholder="1">
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_ttl">Spoof TTL</label>
+                        <input type="number" id="edit-spoof-ttl" min="1" max="255" step="1" placeholder="3">
+                        <small class="field-hint" data-i18n="hint_spoof_ttl">low-ttl only: IP TTL of the fake packet (default 3). Must be lower than the hop count to the server.</small>
+                    </div>
+                    </div>
                 </div>
 
                 <div id="subfields-tls-only" class="conditional-fields">

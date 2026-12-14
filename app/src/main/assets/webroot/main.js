@@ -970,6 +970,22 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
  
+// Spoof SNI toggle of the node editor: the fields only show while it is on. It needs the root engine (raw
+// packets), so in non-root mode it is greyed out and cannot be switched on.
+function updateSpoofUi() {
+    const on = !!document.getElementById('edit-spoof-enabled')?.checked;
+    const box = document.getElementById('spoof-fields');
+    if (box) box.style.display = on ? '' : 'none';
+}
+function lockSpoofToggleForNonRoot() {
+    const cb = document.getElementById('edit-spoof-enabled');
+    const row = cb ? cb.closest('.setting-item-row') : null;
+    if (!cb || !row) return;
+    cb.disabled = !!MV_NONROOT;
+    row.classList.toggle('root-only-disabled', !!MV_NONROOT);
+    row.title = MV_NONROOT ? t('hint_root_only') : '';
+}
+
 // Run mode (root / non-root). The mode box only exists in the APK host. In non-root mode the
 // engine is a VpnService, so everything that is implemented with iptables / ip rules / netlink
 // is greyed out (the values are still saved, they just have no effect).
@@ -2636,6 +2652,7 @@ function getFullNodeDetails(node) {
         pcs: "",
         ech: "",
         vcn: "",
+        spoof: "", spoofMethod: "wrong-sequence", spoofCount: "1", spoofTTL: "",
         alterId: "0",
         headerType: "none",
         // WireGuard
@@ -2752,6 +2769,10 @@ function getFullNodeDetails(node) {
             d.sni = p.get('sni') || '';
             d.alpn = p.get('alpn') || '';
             d.fingerprint = p.get('fp') || 'chrome';
+            d.spoof = p.get('spoof') || '';
+            d.spoofMethod = p.get('spoofMethod') || 'wrong-sequence';
+            d.spoofCount = p.get('spoofCount') || '1';
+            d.spoofTTL = p.get('spoofTTL') || '';
             d.allowInsecure = p.get('insecure') === '1' || p.get('allowInsecure') === '1' || p.get('allowInsecure') === 'true';
             d.pcs = p.get('pcs') || '';
             d.ech = p.get('ech') || '';
@@ -2849,6 +2870,10 @@ function getFullNodeDetails(node) {
                     d.sni = p.get('sni') || '';
                     d.alpn = p.get('alpn') || '';
                     d.fingerprint = p.get('fp') || 'chrome';
+                    d.spoof = p.get('spoof') || '';
+                    d.spoofMethod = p.get('spoofMethod') || 'wrong-sequence';
+                    d.spoofCount = p.get('spoofCount') || '1';
+            d.spoofTTL = p.get('spoofTTL') || '';
                     d.allowInsecure = p.get('insecure') === '1' || p.get('allowInsecure') === '1' || p.get('allowInsecure') === 'true';
                     d.pcs = p.get('pcs') || '';
                     d.ech = p.get('ech') || '';
@@ -3026,6 +3051,12 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.sni) params.set('sni', d.sni);
             if (d.alpn) params.set('alpn', d.alpn);
             if (d.fingerprint) params.set('fp', d.fingerprint);
+            if (d.spoof) {
+                params.set('spoof', d.spoof);
+                params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
+                params.set('spoofCount', d.spoofCount || '1');
+                if (d.spoofMethod === 'low-ttl' && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+            }
         }
         if (d.security === 'tls') {
             // "allowInsecure" was removed by Xray-core; never emit it into the exported URI.
@@ -3205,6 +3236,12 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.pcs) c.pcs = d.pcs;
             if (d.ech) c.ech = d.ech;
             if (d.vcn) c.vcn = d.vcn;
+            if (d.spoof) {
+                c.spoof = d.spoof;
+                c.spoofMethod = d.spoofMethod || "wrong-sequence";
+                c.spoofCount = parseInt(d.spoofCount, 10) || 1;
+                c.spoofTTL = d.spoofTTL || "";
+            }
         }
         if (d.network === 'tcp') {
             c.type = d.tcpHeaderType || "none";
@@ -3240,6 +3277,12 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.sni) params.set('sni', d.sni);
             if (d.alpn) params.set('alpn', d.alpn);
             if (d.fingerprint) params.set('fp', d.fingerprint);
+            if (d.spoof) {
+                params.set('spoof', d.spoof);
+                params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
+                params.set('spoofCount', d.spoofCount || '1');
+                if (d.spoofMethod === 'low-ttl' && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+            }
         }
         if (d.security === 'tls') {
             // "allowInsecure" was removed by Xray-core; never emit it into the exported URI.
@@ -3466,7 +3509,7 @@ function _populateEditModal(node, isNew = false) {
         xhttpPath: "/", xhttpExtra: "", xdriveService: "google-drive", xdriveFolder: "", xdriveSecrets: "", 
         xdriveExtra: "", finalMask: "", h2Host: "", h2Path: "/", grpcMode: "gun",
         grpcAuth: "", grpcServiceName: "", security: node.security || "none", sni: "",
-        fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", alterId: "0",
+        fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", spoof: "", spoofMethod: "wrong-sequence", spoofCount: "1", spoofTTL: "", alterId: "0",
         headerType: "none", wgSecretKey: "", wgPublicKey: "", wgPresharedKey: "",
         wgReserved: "", wgLocalAddress: "172.16.0.2/32", hy2ObfsPassword: "",
         hy2ObfsType: "", hy2MinPacket: "", hy2MaxPacket: "",
@@ -3532,6 +3575,13 @@ function _populateEditModal(node, isNew = false) {
     document.getElementById('edit-security').value = d.security;
     document.getElementById('edit-sni').value = d.sni;
     document.getElementById('edit-fingerprint').value = d.fingerprint;
+    document.getElementById('edit-spoof').value = d.spoof || '';
+    document.getElementById('edit-spoof-enabled').checked = !MV_NONROOT && !!d.spoof;
+    lockSpoofToggleForNonRoot();
+    updateSpoofUi();
+    document.getElementById('edit-spoof-method').value = d.spoofMethod || 'wrong-sequence';
+    document.getElementById('edit-spoof-count').value = d.spoofCount || '1';
+    document.getElementById('edit-spoof-ttl').value = d.spoofTTL || '';
     _setAlpnSelect('edit-alpn', d.alpn);
     document.getElementById('edit-allowinsecure').checked = !!d.allowInsecure;
     document.getElementById('edit-pcs').value = d.pcs || '';
@@ -3751,6 +3801,11 @@ function _collectEditFormData() {
         security: document.getElementById('edit-security').value,
         sni: document.getElementById('edit-sni').value.trim(),
         fingerprint: document.getElementById('edit-fingerprint').value,
+        // non-root: the toggle is locked off and its fields hidden, so keep whatever the node already had
+        spoof: (MV_NONROOT || document.getElementById('edit-spoof-enabled').checked) ? document.getElementById('edit-spoof').value.trim() : '',
+        spoofMethod: document.getElementById('edit-spoof-method').value,
+        spoofCount: document.getElementById('edit-spoof-count').value.trim() || "1",
+        spoofTTL: document.getElementById('edit-spoof-ttl').value.trim(),
         alpn: document.getElementById('edit-alpn').value.trim(),
         // "allowInsecure" was removed by Xray-core; always save as false, ignoring the (disabled) checkbox.
         allowInsecure: false,
