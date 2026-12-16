@@ -210,6 +210,17 @@ int nl_route_add_local_default(int family, uint32_t table)
     return route_msg(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_REPLACE, family, table, RTN_LOCAL,
                      RT_SCOPE_HOST, "lo", NULL, 0, NULL, 0);
 }
+/* `unreachable <dst>/<plen>` in the local table (consulted before every Android per-network table): connect() fails
+ * at once with ENETUNREACH instead of the packets being swallowed later. */
+int nl_route_add_unreach(int family, const void *dst, int plen)
+{
+    return route_msg(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_REPLACE, family, RT_TABLE_LOCAL, RTN_UNREACHABLE,
+                     RT_SCOPE_UNIVERSE, NULL, dst, plen, NULL, 0);
+}
+int nl_route_del_unreach(int family, const void *dst, int plen)
+{
+    return route_msg(RTM_DELROUTE, 0, family, RT_TABLE_LOCAL, RTN_UNREACHABLE, RT_SCOPE_NOWHERE, NULL, dst, plen, NULL, 0);
+}
 int nl_route_del_local(int family, const void *dst, int plen)
 {
     return route_msg(RTM_DELROUTE, 0, family, RT_TABLE_LOCAL, RTN_LOCAL, RT_SCOPE_NOWHERE, "lo", dst, plen, NULL, 0);

@@ -533,7 +533,7 @@ static int apply_bpf_rules(const cfg_t *c, const char *token)
     for (int i = 0; i < c->n6; i++) if (strcmp(c->skip6[i], "::ffff:0:0/96")) skip6[n6++] = c->skip6[i];
     int n_hs = 0;
     const char *const *hs = c->tether ? tether_selectors(&n_hs) : NULL;
-    bpf_policy p = { ifaces, n, c->skip4, c->n4, skip6, n6, hs, n_hs };
+    bpf_policy p = { ifaces, n, c->skip4, c->n4, skip6, n6, hs, n_hs, c->ipv6 };
     if (bpf_start(token, &p) != 0) {
         if (c->tether) log_msg("bpf2socks: not running, hotspot clients stay rejected");
         return 1;

@@ -52,6 +52,7 @@ typedef struct {
     const char *const *skip4; int n4;
     const char *const *skip6; int n6;
     const char *const *hotspot; int n_hotspot;         /* hotspotInterfaces: the bridge probes tc support when non-empty */
+    bool ipv6;                                         /* "Enable IPv6"; off = IPv6 connects fail at once (see bpf.c) */
 } bpf_policy;
 bool bpf_config_token(char out[33]);                   /* true: the active config wants bpf2socks */
 bool bpf_running_with(const char *token);

@@ -50,10 +50,22 @@ bool bpf_config_token(char out[33])
 
 /* The connect6 hook rewrites destinations to addresses in the token prefix. Unlike 127.0.0.0/8 for IPv4, nothing
  * makes that prefix local by itself: without `local <prefix>/64 dev lo` the packets leave through the default route. */
-static void token6_route(bool on)
+static void token6_route(bool on, bool ipv6)
 {
     struct in6_addr a;
     if (inet_pton(AF_INET6, BPF_TOKEN6, &a) != 1) return;
+    /* Both variants are removed on "off", whichever one is installed. */
+    if (!on) { nl_route_del_local(AF_INET6, &a, 64); nl_route_del_unreach(AF_INET6, &a, 64); return; }
+    if (!ipv6) {
+        /* "Enable IPv6" off: xray only blackholes IPv6 AFTER connect() succeeded locally, so browsers (happy eyeballs
+         * picks the AAAA, no fallback once connected) hang while IPv4-only apps like Telegram work. An unreachable
+         * token prefix makes the rewritten connect fail instantly and the app retries over IPv4. */
+        nl_route_del_local(AF_INET6, &a, 64);
+        int r = nl_route_add_unreach(AF_INET6, &a, 64);
+        if (r < 0) log_msg("bpf2socks: unreachable route for the IPv6 token prefix failed: %s", strerror(-r));
+        return;
+    }
+    nl_route_del_unreach(AF_INET6, &a, 64);
     int rc = on ? nl_route_add_local(AF_INET6, &a, 64) : nl_route_del_local(AF_INET6, &a, 64);
     if (on && rc < 0) log_msg("bpf2socks: local route for the IPv6 token prefix failed: %s", strerror(-rc));
 }
@@ -120,7 +132,7 @@ void bpf_stop(void)
     }
     proc_untrack("bpf2socks");
     cleanup_run();                                /* also what a crashed bridge left attached */
-    token6_route(false);                          /* after the hooks are gone: nothing is redirected any more */
+    token6_route(false, false);                          /* after the hooks are gone: nothing is redirected any more */
     unlink(BPF_CONFIG);
     g_token[0] = 0;
 }
@@ -136,10 +148,10 @@ int bpf_start(const char *token, const bpf_policy *p)
     char *probe[] = { bin, "--probe", "--config", BPF_CONFIG, NULL };
     if (u_run(probe) != 0) { log_msg("bpf2socks: this kernel cannot run it (probe output above), use the TUN engine"); return -1; }
     cleanup_run();
-    token6_route(true);                           /* before the hooks attach */
+    token6_route(true, p->ipv6);                           /* before the hooks attach */
 
     pid_t pid = fork();
-    if (pid < 0) { token6_route(false); return -1; }
+    if (pid < 0) { token6_route(false, false); return -1; }
     if (pid == 0) {
         setsid();
         (void)mv_oom_protect(0);
@@ -150,7 +162,7 @@ int bpf_start(const char *token, const bpf_policy *p)
         _exit(127);
     }
     g_stopping = 0;
-    if (proc_track_pid(pid, "bpf2socks", bpf_exited) != 0) { kill(pid, SIGKILL); token6_route(false); return -1; }
+    if (proc_track_pid(pid, "bpf2socks", bpf_exited) != 0) { kill(pid, SIGKILL); token6_route(false, false); return -1; }
     /* no readiness signal: a bridge that cannot attach exits at once */
     u_msleep(1500);
     if (!proc_running("bpf2socks")) { log_msg("bpf2socks did not start"); bpf_stop(); return -1; }
