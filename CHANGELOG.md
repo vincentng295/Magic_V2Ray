@@ -1,4 +1,4 @@
-# Magic V2Ray v7.1.1 Release Notes
+# Magic V2Ray v7.1.2 Release Notes
 
 Patches for Magic V2Ray v7.1:
 
@@ -10,7 +10,7 @@ Patches for Magic V2Ray v7.1:
 
 ## Fixes
 
-- **bpf2socks:** fixed DNS lookups timing out because Xray's own queries looped back into Xray.
+- **bpf2socks:** fixed DNS lookups timing out because Xray's own queries looped back into Xray, and fixed netd DNS leakage.
 - **bpf2socks with IPv6 disabled:** IPv6 connections now fail immediately, so apps and browsers fall back to IPv4 instead of hanging.
 
 
