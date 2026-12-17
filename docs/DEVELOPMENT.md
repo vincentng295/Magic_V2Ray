@@ -135,7 +135,7 @@ Magic_V2Ray/
 | `proxy_control <verb>` | `proxy_control.cpp` | Client of the control FIFO; same contract in non-root via `VpnController` |
 | `openxtun [--uid N --gid N] <tun> <cmd…>` | `openxtun.cpp` | Create tun, drop to the Xray uid keeping capabilities, exec Xray with `XRAY_TUN_FD` |
 | `vpnrun <abstract-socket> <cmd…>` | `vpnrun.cpp` | Non-root: receive VpnService tun fd over `SCM_RIGHTS`, exec Xray |
-| `dnsjson <domain> [dns]` | `dnsjson.cpp` | Resolve a domain (A+AAAA) as JSON; pins outbound domains into `dns.hosts` |
+| `dnsjson <domain> [dns]` | `dnsjson.cpp` | Resolve a domain (A+AAAA) as JSON; resolves a domain for the node probes and TCPing |
 | `tcping`, `obsprobe` | `tcping.cpp`, `obsprobe.cpp` | Node TCPing, Xray observatory "real delay" probe |
 | `runas [--uid N] <cmd>` | `main.cpp` | Run a command as the Xray uid so probes reach the real network |
 | `get_randport` | `randport.cpp` | Pick a free loopback `A:B` pair |
@@ -314,7 +314,7 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 
 1. User picks a node (URI: `vless://`, `vmess://`, `trojan://`, `ss://`, `socks://`, `freedom://direct`, `chain://…`, `policygroup://…`, …).
 2. `main.js` collects settings into `genSettings` and calls `convert_uri_to_xray_json(uri, settings, MV_NONROOT)`.
-3. `finalizeConfigDns()` pins `localdns`, `gateway.local` and outbound-domain IPs into `dns.hosts` and stores a metadata blob so `DnsRefresh` can redo it natively after a network change.
+3. `finalizeConfigDns()` pins `gateway.local` into `dns.hosts` and stores a metadata blob so `DnsRefresh` can redo it natively after a network change. Outbound domains are not pinned: with `dnsSystemResolveOutbound` the outbound DNS servers are just `localdns` (`_buildOutboundDnsServers`), which xray asks live. Only the node probes still pin (their throw-away xray has no `localdns` bridge).
 4. Result is written (base64, via `writeFileB64`) to `config.v3.json`.
 5. WebUI calls `proxy_control start|reload|restart`.
 
@@ -484,7 +484,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 | `routingRules` | built-in list | Ordered rules; `outboundTag` = `proxy`/`direct`/`block`/node remark/custom outbound. `process` accepts package names, `pkg@user`, UIDs, or `__unknown_apps__` (→ `-1`), converted to UIDs by `_resolveProcessUids` |
 | `policyGroups` | `[]` | → `routing.balancers` (not touched by "reset rules") |
 | `customHosts` | `""` | Merged with `DEFAULT_DNS_HOSTS` by `buildDnsHosts` (the **Custom Hosts tab** edits the separate `hosts` file) |
-| `dnsSystemResolveOutbound` | `true` | Resolve the outbound server domain with the device DNS and pin the IPs in `dns.hosts` |
+| `dnsSystemResolveOutbound` | `true` | Outbound DNS is `localdns` only (the device DNS, asked live); the DNS domain outbound list is ignored and nothing is pinned in `dns.hosts` |
 | `dnsOutboundDomain` | `localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query` | Servers for that lookup (`localdns` = system resolver); uses the fork's `outbound` DNS purpose |
 | `proMode` | `false` | Use `config.v3.json` verbatim instead of generating it |
 

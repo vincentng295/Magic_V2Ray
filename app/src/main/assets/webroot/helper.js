@@ -1116,9 +1116,12 @@ function _dnsServerRouteTarget(addr) {
 // inboundTag of its own upstream queries, so _buildOutboundDnsRoutingRules() can send them all "direct".
 // "fakedns" is dropped: a FakeIP cannot be dialed, and the core rejects it together with purpose outbound.
 // An empty list means the default, localdns.
+// "Use system DNS resolver to resolve outbound domain" (settings.dnsSystemResolveOutbound, default ON) forces the
+// list to just "localdns": the device's own resolver answers, xray asks it live every time, and nothing about the
+// outbound domain is pinned in dns.hosts any more. OFF: the list as typed.
 function _buildOutboundDnsServers(settings) {
     let list = splitDnsList(settings && settings.dnsOutboundDomain);
-    if (!list.length) list = ["localdns"];
+    if (!list.length || !settings || settings.dnsSystemResolveOutbound !== false) list = ["localdns"];
     const seen = new Set();
     const servers = [];
     list.forEach(entry => {

@@ -215,8 +215,8 @@ let advSettings = {
     dnsDisableFallbackIfMatch: false,
     dnsParallelQuery: false,
     dnsUseSystemHosts: false,
-    // Resolve the outbound server's domain with the device's DNS before connecting and pin the
-    // result in dns.hosts (see resolveOutboundViaSystemDns() in main.js). Default ON.
+    // Resolve the outbound server's domain with the device's DNS only: the outbound DNS servers become just
+    // `localdns` (see _buildOutboundDnsServers() in helper.js), nothing is pinned in dns.hosts. Default ON.
     dnsSystemResolveOutbound: true,
     // DNS used for that lookup: comma-separated IPs; the word "localdns" stands for the device's own
     // resolver (ksu.getSystemDnsServers). Default: localdns.
