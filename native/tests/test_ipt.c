@@ -195,6 +195,47 @@ static void tun_block_scenario(int family, bool v6)
     free(orig);
 }
 
+/* nat/OUTPUT -> XRAY_DNS_NAT: UID 0 DoT/DNS REDIRECT (--to-ports 810 / 811) + RETURN + private DNS DNAT */
+static void dns_nat_redirect_scenario(void)
+{
+    setfam(AF_INET);
+    init_table(0x19 /* PREROUTING|OUTPUT|POSTROUTING */, true);
+    uint8_t *orig = malloc(cur.size); size_t osz = cur.size; memcpy(orig, cur.entries, osz);
+    ipt_spec hook = IPT_SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_DNS_NAT");
+    ipt_spec dot  = IPT_SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .proto = IPPROTO_TCP, .dport_lo = 853, .target = MVT_REDIRECT, .redir_port = 810);
+    ipt_spec dnsu = IPT_SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .proto = IPPROTO_UDP, .dport_lo = 53,  .target = MVT_REDIRECT, .redir_port = 811);
+    ipt_spec dnst = IPT_SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .proto = IPPROTO_TCP, .dport_lo = 53,  .target = MVT_REDIRECT, .redir_port = 811);
+    ipt_spec ret0 = IPT_SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .target = MVT_RETURN);
+    ipt_spec dnat = IPT_SPEC(.dst = "10.0.0.0/8", .proto = IPPROTO_UDP, .dport_lo = 53, .target = MVT_DNAT, .dnat_to = "1.1.1.1");
+
+    ipt_tx *t = ipt_tx_begin(AF_INET, "nat"); assert(t);
+    OK(ipt_new_chain(t, "XRAY_DNS_NAT"));
+    /* --to-ports requires TCP or UDP */
+    assert(ipt_append(t, "XRAY_DNS_NAT", &IPT_SPEC(.proto = IPPROTO_ICMP, .target = MVT_REDIRECT, .redir_port = 810)) == -EINVAL);
+    OK(ipt_append(t, "XRAY_DNS_NAT", &dot));
+    OK(ipt_append(t, "XRAY_DNS_NAT", &dnsu));
+    OK(ipt_append(t, "XRAY_DNS_NAT", &dnst));
+    OK(ipt_append(t, "XRAY_DNS_NAT", &ret0));
+    OK(ipt_append(t, "XRAY_DNS_NAT", &dnat));
+    OK(ipt_insert(t, "OUTPUT", 1, &hook));
+    eagain_once = 1;
+    OK(ipt_tx_commit(t));
+
+    t = ipt_tx_begin(AF_INET, "nat"); assert(t);
+    assert(ipt_check(t, "XRAY_DNS_NAT", &dot) == 0);
+    assert(ipt_check(t, "XRAY_DNS_NAT", &dnsu) == 0);
+    assert(ipt_check(t, "XRAY_DNS_NAT", &dnst) == 0);
+    /* different redir_port must not match */
+    assert(ipt_check(t, "XRAY_DNS_NAT", &IPT_SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .proto = IPPROTO_TCP, .dport_lo = 853, .target = MVT_REDIRECT, .redir_port = 811)) == -ENOENT);
+    OK(ipt_delete(t, "OUTPUT", &hook));
+    OK(ipt_flush_chain(t, "XRAY_DNS_NAT"));
+    OK(ipt_delete_chain(t, "XRAY_DNS_NAT"));
+    OK(ipt_tx_commit(t));
+    if (cur.size != osz || memcmp(cur.entries, orig, osz)) { printf("FAIL: XRAY_DNS_NAT teardown left residue\n"); exit(1); }
+    printf("  v4: XRAY_DNS_NAT REDIRECT (--to-ports 810/811) + teardown ok\n");
+    free(orig);
+}
+
 int main(void)
 {
     ipt_set_backend(&FK);
@@ -203,6 +244,7 @@ int main(void)
     scenario(AF_INET6, true);
     tun_block_scenario(AF_INET, false);
     tun_block_scenario(AF_INET6, true);
+    dns_nat_redirect_scenario();
     puts("PASS");
     return 0;
 }

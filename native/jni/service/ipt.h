@@ -33,6 +33,7 @@ typedef struct ipt_spec {
     int reject_with;                     /* IPT_REJECT_* */
     uint16_t mss;                        /* MVT_TCPMSS */
     const char *dnat_to;                 /* MVT_DNAT, IPv4 address */
+    uint16_t redir_port;                 /* MVT_REDIRECT: --to-ports N (0 = keep original port) */
 } ipt_spec;
 
 #define IPT_SPEC(...) ((ipt_spec){ .dport_lo = -1, .dport_hi = -1, .sport_lo = -1, .sport_hi = -1, .tcp_flags_mask = -1, \

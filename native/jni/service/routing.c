@@ -211,19 +211,31 @@ int configure_tun_iface(void)
 }
 
 /* "hide the proxy ports from ordinary apps": REJECT for uid >= HIDE_UID_LO except MV_XRAY_UID. The uid ranges of
- * older builds ([10000, max] and [9999, max]) are deleted too, so an upgrade without reboot leaves no stale REJECT. */
+ * older builds ([10000, max] and [9999, max]) are deleted too, so an upgrade without reboot leaves no stale REJECT.
+ * UID 0 (netd) is below HIDE_UID_LO and stays unblocked for 127.0.0.1:810 (dot-in) and 127.0.0.1:811 (netd-dns-in). */
 static const struct { uint32_t lo, hi; bool cur; } HIDE_RANGES[] = {
     { HIDE_UID_LO, MV_XRAY_UID - 1, true }, { MV_XRAY_UID + 1u, 2147483647u, true },
     { HIDE_UID_LO, 2147483647u, false }, { LEGACY_HIDE_UID_LO, 2147483647u, false } };
+static const struct { int proto, port, rej; const char *dst; } HIDE_PORTS[] = {
+    { IPPROTO_TCP, TUN_PORT,        MVR_TCP_RESET, TUN_ADDR       },
+    { IPPROTO_TCP, PLAIN_POOL_PORT, MVR_TCP_RESET, PLAIN_POOL_NET },
+    { IPPROTO_TCP, BPF_DOT_PORT,    MVR_TCP_RESET, "127.0.0.1"    },
+    { IPPROTO_TCP, BPF_DNS_PORT,    MVR_TCP_RESET, "127.0.0.1"    },
+    { IPPROTO_UDP, BPF_DNS_PORT,    MVR_DEFAULT,   "127.0.0.1"    },
+};
 static void hide_rules(ipt_tx *t, bool add)
 {
     for (size_t i = 0; i < sizeof HIDE_RANGES / sizeof *HIDE_RANGES; i++) {
         if (add && !HIDE_RANGES[i].cur) continue;
-        for (int k = 0; k < 2; k++) {
-            ipt_spec sp = SPEC(.proto = IPPROTO_TCP, .dport_lo = k ? PLAIN_POOL_PORT : TUN_PORT, .dst = k ? PLAIN_POOL_NET : TUN_ADDR,
+        for (size_t k = 0; k < sizeof HIDE_PORTS / sizeof *HIDE_PORTS; k++) {
+            ipt_spec sp = SPEC(.proto = HIDE_PORTS[k].proto, .dport_lo = HIDE_PORTS[k].port, .dst = HIDE_PORTS[k].dst,
                                .owner = true, .uid_lo = HIDE_RANGES[i].lo, .uid_hi = HIDE_RANGES[i].hi,
-                               .target = MVT_REJECT, .reject_with = MVR_TCP_RESET);
-            if (add) NOP(ipt_insert(t, "OUTPUT", 1, &sp)); else NOP(ipt_delete(t, "OUTPUT", &sp));
+                               .target = MVT_REJECT, .reject_with = HIDE_PORTS[k].rej);
+            if (add) {
+                if (ipt_check(t, "OUTPUT", &sp) != 0) NOP(ipt_insert(t, "OUTPUT", 1, &sp));
+            } else {
+                while (ipt_delete(t, "OUTPUT", &sp) == 0) {}
+            }
         }
     }
 }
@@ -507,7 +519,7 @@ static void fake_icmp_clear(void)
 #define DNS_NAT_UIDS  1024
 static const char *DNS_PRIVATE_V4[] = { "10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", NULL };
 
-static void dns_nat_apply(const cfg_t *c, const char *const *ifaces, int n)
+static void dns_nat_apply(const cfg_t *c, const char *const *ifaces, int n, bool bpf)
 {
     ipt_tx *t = begin(AF_INET, "nat");
     if (!t) return;
@@ -515,7 +527,7 @@ static void dns_nat_apply(const cfg_t *c, const char *const *ifaces, int n)
     NOP(ipt_flush_chain(t, DNS_NAT_CHAIN));
     static uint32_t uids[DNS_NAT_UIDS + 4];
     int nu = 0;
-    uids[nu++] = MV_XRAY_UID; uids[nu++] = 1001;     /* not uid 0: netd (a hook on it is planned) is rewritten too */
+    uids[nu++] = MV_XRAY_UID; uids[nu++] = 1001;     /* not uid 0: netd is redirected (bpf) or rewritten (tun) below */
     long self = self_app_uid(1);
     if (self >= 0) uids[nu++] = (uint32_t)self;
     nu += exclude_uids(uids + nu, DNS_NAT_UIDS);
@@ -523,6 +535,17 @@ static void dns_nat_apply(const cfg_t *c, const char *const *ifaces, int n)
         NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.owner = true, .uid_lo = uids[i], .uid_hi = uids[i], .target = MVT_RETURN)));
     NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.out_if = "lo", .target = MVT_RETURN)));
     for (int i = 0; i < n; i++) NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.out_if = ifaces[i], .target = MVT_RETURN)));
+    if (bpf) {
+        /* netd (uid 0) stays in bpf2socks bypassUids: redirect DoT (TCP/853 -> dot-in :810) and DNS
+         * (UDP/TCP 53 -> netd-dns-in :811), then RETURN uid 0 so it never falls into the 1.1.1.1 DNAT below. */
+        NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .proto = IPPROTO_TCP,
+                                               .dport_lo = 853, .target = MVT_REDIRECT, .redir_port = BPF_DOT_PORT)));
+        NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .proto = IPPROTO_UDP,
+                                               .dport_lo = 53, .target = MVT_REDIRECT, .redir_port = BPF_DNS_PORT)));
+        NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .proto = IPPROTO_TCP,
+                                               .dport_lo = 53, .target = MVT_REDIRECT, .redir_port = BPF_DNS_PORT)));
+        NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .target = MVT_RETURN)));
+    }
     static const int protos[2] = { IPPROTO_UDP, IPPROTO_TCP };
     int rules = 0;
     for (const char **p = DNS_PRIVATE_V4; *p; p++) {
@@ -538,7 +561,7 @@ static void dns_nat_apply(const cfg_t *c, const char *const *ifaces, int n)
     while (ipt_delete(t, "OUTPUT", &hook) == 0) {}
     NOP(ipt_insert(t, "OUTPUT", 1, &hook));
     commit(t, "v4 nat (private dns)");
-    log_msg("private DNS -> " DNS_NAT_TO ": %d rules, %d uids kept", rules, nu);
+    log_msg("private DNS -> " DNS_NAT_TO ": %d rules, %d uids kept%s", rules, nu, bpf ? ", netd DoT/DNS redirected" : "");
 }
 
 static void dns_nat_clear(void)
@@ -596,7 +619,7 @@ static int apply_bpf_rules(const cfg_t *c, const char *token)
     }
     if (c->tether && tether_start() != 0) log_msg("bpf2socks: hotspot filters could not be attached, clients stay rejected");
     fake_icmp_apply(c, ifaces, n, skip6, n6, hs, n_hs);
-    dns_nat_apply(c, ifaces, n);
+    dns_nat_apply(c, ifaces, n, true);
     setup_ula(c);
     return 0;
 }
@@ -652,7 +675,7 @@ int apply_routing_rules(void)
     {
         const char *bifs[8]; int nbi = 0;
         for (int i = 0; i < c.nb && nbi < 8; i++) bifs[nbi++] = c.bypass[i];
-        dns_nat_apply(&c, bifs, nbi);          /* after XRAY_MARK: the DNS packet is marked before it is rewritten */
+        dns_nat_apply(&c, bifs, nbi, false);   /* after XRAY_MARK: the DNS packet is marked before it is rewritten */
     }
     if (c.tether && (t = begin(AF_INET, "nat"))) {   /* force tethered DNS to 1.1.1.1 */
         for (const char **p = LAN_V4; *p; p++) {

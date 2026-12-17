@@ -2221,6 +2221,36 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "routeOnly": settings.routeOnly
                 }
             },
+            ...(useBpf ? [
+                {
+                    "tag": "dot-in",
+                    "port": 810,
+                    "listen": "127.0.0.1",
+                    "protocol": "dokodemo-door",
+                    "settings": {
+                        "network": "tcp",
+                        "followRedirect": true
+                    },
+                    ...(useFakeIp ? {
+                        "sniffing": {
+                            "enabled": true,
+                            "destOverride": ["fakedns"],
+                            "routeOnly": false
+                        }
+                    } : {})
+                },
+                {
+                    "tag": "netd-dns-in",
+                    "port": 811,
+                    "listen": "127.0.0.1",
+                    "protocol": "dokodemo-door",
+                    "settings": {
+                        "address": "1.1.1.1",
+                        "port": 53,
+                        "network": "tcp,udp"
+                    }
+                }
+            ] : []),
             ...buildExposedSocksInbounds(settings, {
                 "enabled": settings.sniffing,
                 "destOverride": sniffDestOverride,
@@ -2246,7 +2276,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "response": { "type": "http" }
                 }
             },
-            ...(hijackDns ? [{ "protocol": "dns", "tag": "dns-out" }] : []),
+            ...((hijackDns || useBpf) ? [{ "protocol": "dns", "tag": "dns-out" }] : []),
             ...ruleNodes.outbounds,
             ...extOuts.outbounds,
             ...policyGroups.outbounds
@@ -2259,6 +2289,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 // rule (or the private-network bypass) can catch port-53 traffic
                 // before it reaches dns-out. Hijack OFF: it stays further down.
                 ...(hijackDns ? [clientDnsRule] : []),
+                ...(useBpf ? [{ "type": "field", "inboundTag": ["netd-dns-in"], "outboundTag": "dns-out" }] : []),
                 // User-defined routing rules (Routing Settings tab). Evaluated in the
                 // order the user arranged them, above the private-network bypass so a
                 // custom rule can override it if the user explicitly wants to.
@@ -2290,7 +2321,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 // on — legacy mode has no domestic/foreign split to honor,
                 // and with hijack off the DNS module never sees client
                 // traffic in the first place.
-                ...(hijackDns ? _buildDnsUpstreamRoutingRules(settings) : []),
+                ...((hijackDns || useBpf) ? _buildDnsUpstreamRoutingRules(settings) : []),
                 // Wider rule third (1 condition): tagless internal DNS from Xray
                 // itself (app/dns, no inboundTag — tag is a synthetic
                 // "xray.system.*"), or any DNS_MODULE_TAG query not matched by a
@@ -2318,7 +2349,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "port": 53,
                     // Hijack ON: Xray's upstream DNS queries follow "Resolve DNS via
                     // proxy" (proxy/direct); otherwise always direct.
-                    "outboundTag": hijackDns ? dnsOutboundTag : "direct"
+                    "outboundTag": (hijackDns || useBpf) ? dnsOutboundTag : "direct"
                 },
                 ...(useFakeIp ? [{
                     "type": "field",
@@ -2332,6 +2363,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "inboundTag": [
                         "socks-test-in",
                         "tun-in",
+                        ...(useBpf ? ["dot-in"] : []),
                         ...(exposeSocksOn ? [EXPOSE_SOCKS_TAG] : []),
                     ],
                     "network": "tcp,udp",

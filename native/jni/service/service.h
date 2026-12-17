@@ -46,6 +46,8 @@ long self_app_uid(int tries);          /* uid of the Magic V2Ray app, -1 if unkn
 
 /* bpf.c - the "bpf2socks" root engine */
 #define BPF_SOCKS_PORT 809          /* xray's flow-metadata inbound on TUN_ADDR (helper.js) */
+#define BPF_DOT_PORT   810          /* xray's dokodemo-door DoT inbound on 127.0.0.1 (helper.js "dot-in") */
+#define BPF_DNS_PORT   811          /* xray's dokodemo-door DNS inbound on 127.0.0.1 (helper.js "netd-dns-in") */
 #define BPF_PIN_DIR    "/sys/fs/bpf/magicv2ray"   /* bpf2socks' pinned objects (the tc programs for tether.c too) */
 typedef struct {
     const char *const *ifaces; int n_ifaces;           /* outgoing interfaces left alone */

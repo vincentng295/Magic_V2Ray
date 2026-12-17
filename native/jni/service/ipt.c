@@ -708,6 +708,11 @@ static int build_rule(ipt_tx *t, const ipt_spec *s, xrule *out)
         struct { uint32_t rangesize; struct { uint32_t flags; uint32_t min_ip, max_ip; uint16_t min, max; } r; } d;
         memset(&d, 0, sizeof d);
         d.rangesize = 1;
+        if (s->redir_port) {
+            if (s->proto != IPPROTO_TCP && s->proto != IPPROTO_UDP) { rc = -EINVAL; goto fail; }
+            d.r.flags = 2;                                 /* NF_NAT_RANGE_PROTO_SPECIFIED */
+            d.r.min = d.r.max = htons(s->redir_port);
+        }
         rc = add_target(&b, "REDIRECT", 0, &d, sizeof d); break; }
     default: rc = -EINVAL;
     }
