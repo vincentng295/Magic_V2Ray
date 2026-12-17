@@ -415,8 +415,22 @@ const TRAFFIC_SETTING_KEYS = [
     "dnsDisableFallback", "dnsDisableFallbackIfMatch",
     "dnsParallelQuery", "dnsUseSystemHosts"
 ];
+// Everything the "DNS Configuration" group (Traffic tab) owns. While that group's switch (localDns) is off,
+// these keys are not read from advSettings: dnsSetting() / dnsSettingsFor() give the defaults instead, and the
+// saved values stay untouched for when the switch is turned on again.
+const DNS_SETTING_KEYS = [
+    "localDns", "dnsViaProxy", "hijackDns", "fakeDnsLocal",
+    "foreignDns", "directDns", "directDnsDomains",
+    "dnsOutboundDomain", "dnsSystemResolveOutbound",
+    "dnsDisableCache", "dnsServeStale", "dnsServeExpiredTTL",
+    "dnsDisableFallback", "dnsDisableFallbackIfMatch",
+    "dnsParallelQuery", "dnsUseSystemHosts"
+];
 // Snapshot taken here, before any saved settings are loaded over advSettings,
 // so the defaults live in one place (the advSettings literal above).
+const DNS_SETTINGS_DEFAULTS = Object.freeze(
+    Object.fromEntries(DNS_SETTING_KEYS.map(k => [k, advSettings[k]]))
+);
 // Same idea for the Routing tab's "Reset to default rules": a serialized copy
 // of the built-in rule list, taken before any saved settings are loaded.
 const ROUTING_RULES_DEFAULTS_JSON = JSON.stringify(advSettings.routingRules);

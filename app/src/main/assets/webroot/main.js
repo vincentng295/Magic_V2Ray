@@ -379,8 +379,8 @@ function _getSystemDnsServers() {
 function _getOutboundResolverServers() {
     // Option ON: the outbound DNS is localdns only, i.e. the device's own servers (probes pin with them: their
     // throw-away xray has no live localdns bridge).
-    if (advSettings.dnsSystemResolveOutbound !== false) return _getSystemDnsServers();
-    const raw = typeof advSettings.dnsOutboundDomain === 'string' ? advSettings.dnsOutboundDomain : '';
+    if (dnsSetting('dnsSystemResolveOutbound') !== false) return _getSystemDnsServers();
+    const raw = typeof dnsSetting('dnsOutboundDomain') === 'string' ? dnsSetting('dnsOutboundDomain') : '';
     const entries = raw.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
     if (!entries.length) entries.push(LOCAL_DNS_HOST);
     const out = [];
@@ -502,7 +502,7 @@ function _resolveDomainCached(domain, servers) {
 // Does nothing when "Use system DNS resolver to resolve outbound domain" is off.
 // opts.cache: share/keep lookups (probes); opts.timeoutMs: overall cap.
 async function resolveOutboundViaSystemDns(configStr, opts = {}) {
-    if (advSettings.dnsSystemResolveOutbound === false) return configStr;
+    if (dnsSetting('dnsSystemResolveOutbound') === false) return configStr;
     try {
         const cfg = JSON.parse(configStr);
         const domains = Array.from(new Set([..._collectOutboundDomains(cfg), ..._collectDnsServerDomains(cfg)]));
@@ -1919,9 +1919,17 @@ function _collectRouteNodeUris() {
     return map;
 }
 
+// "DNS Configuration" off: its settings are ignored and the defaults apply (the saved values are kept).
+function dnsSettingsFor(settings) {
+    return settings && settings.localDns ? settings : Object.assign({}, settings, DNS_SETTINGS_DEFAULTS);
+}
+function dnsSetting(key) {
+    return advSettings.localDns ? advSettings[key] : DNS_SETTINGS_DEFAULTS[key];
+}
+
 function _resolveXrayConfig(rawUri) {
     // A copy, so routeNodeUris never leaks into the persisted advSettings.
-    const genSettings = Object.assign({}, advSettings, {
+    const genSettings = Object.assign({}, dnsSettingsFor(advSettings), {
         routeNodeUris: _collectRouteNodeUris(),
         policyGroupsResolved: _collectPolicyGroupsResolved()
     });
