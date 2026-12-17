@@ -95,8 +95,10 @@ static bool write_config(const char *token, const bpf_policy *p)
     json_list(f, "bypassPrivateCidrsV4", p->skip4, p->n4);
     json_list(f, "bypassPrivateCidrsV6", p->skip6, p->n6);
     if (p->n_hotspot > 0) json_list(f, "hotspotInterfaces", p->hotspot, p->n_hotspot);
-    /* xray (the loop guard), root and radio, then Exclude apps */
-    fprintf(f, "  \"policy\": { \"mode\": 2, \"bypassUids\": [%u,0,1001", (unsigned)MV_XRAY_UID);
+    /* xray (the loop guard) and radio, then Exclude apps. NOT uid 0: netd runs there, and it sends the system DNS (:53)
+     * and Android Private DNS (DoT :853) of every app; bypassing root let both leave outside xray. The root helpers
+     * that must reach the real network (dnsjson, tcping, probe xray) already switch to MV_XRAY_UID first. */
+    fprintf(f, "  \"policy\": { \"mode\": 2, \"bypassUids\": [%u,1001", (unsigned)MV_XRAY_UID);
     static uint32_t uids[BPF_MAX_UIDS];
     int n = exclude_uids(uids, BPF_MAX_UIDS);
     for (int i = 0; i < n; i++) fprintf(f, ",%u", (unsigned)uids[i]);

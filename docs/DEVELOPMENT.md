@@ -248,7 +248,7 @@ hotspot client ─► tc ingress/egress ─► bpf2socks bridge ─► (same)
 
 **Lifecycle.** Xray starts first, then `apply_routing_rules()` starts the bridge (gid `999909999`). The bridge is considered up if it is still running after 1.5 s. If it cannot start, Xray is stopped so the status is never a false "running". If it exits later, the daemon only logs it; restart the engine.
 
-**Policy.** UIDs `999909999`, `0`, `1001` and excluded apps bypass the bridge. The exclude list is read when the bridge starts, so changes need the bridge to be restarted. Bypass interfaces, LAN CIDRs and `networkMode` are passed as ignored interfaces and CIDRs.
+**Policy.** UIDs `999909999`, `1001` and excluded apps bypass the bridge. uid `0` does not: netd lives there and sends the system DNS and Private DNS (DoT) of every app, so those go through xray like the tun path does. The exclude list is read when the bridge starts, so changes need the bridge to be restarted. Bypass interfaces, LAN CIDRs and `networkMode` are passed as ignored interfaces and CIDRs.
 
 **Private DNS.** Both engines call `dns_nat_apply()` (the bridge skips LAN destinations; the tun path relies on the DNS capture of `XRAY_MARK`, which marks the packet in `mangle` before this `nat` rule rewrites it, and the re-route keeps the mark): `nat/OUTPUT` chain `XRAY_DNS_NAT` DNATs UDP/TCP 53 to a still-bypassed private range (`10/8`, `100.64/10`, `169.254/16`, `172.16/12`, `192.168/16`) to `1.1.1.1`. Not rewritten: uids `999909999` and `1001`, the Magic V2Ray app (uid `0`, i.e. netd, is rewritten), Exclude apps, `lo` and the bypass interfaces. The chain is dropped by `clear_routing_rules()`.
 
