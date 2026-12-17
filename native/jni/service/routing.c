@@ -493,6 +493,62 @@ static void fake_icmp_clear(void)
     NOP(nl_route_flush_table(AF_INET6, ICMP_TABLE));
 }
 
+/* ===================================================== private DNS -> 1.1.1.1 === */
+/* DNS to a private address (the router, the carrier's 10.x / 100.64.x resolver) can not be answered through the
+ * proxy, and in the clear it leaks. nat/OUTPUT sends every UDP/TCP 53 packet to such an address to 1.1.1.1 instead,
+ * in both engines. bpf2socks: the bridge leaves LAN destinations alone (bypassPrivateCidrsV4). tun: the DNS capture
+ * of XRAY_MARK (mangle/OUTPUT, runs before nat) has already set PROXY_MARK on the packet, and the re-route that
+ * follows the DNAT keeps the mark, so the rewritten packet goes into the tun. Only the LAN ranges that are still
+ * bypassed are rewritten (a range un-ticked in the LAN bypass list is proxied anyway); loopback is never touched.
+ * Not rewritten: xray (MV_XRAY_UID), radio (1001), the Magic V2Ray app, the Exclude apps, lo and the bypass
+ * interfaces. Like the bridge's own exclude list, the uids are read when the rules are applied. */
+#define DNS_NAT_CHAIN "XRAY_DNS_NAT"
+#define DNS_NAT_TO    "1.1.1.1"
+#define DNS_NAT_UIDS  1024
+static const char *DNS_PRIVATE_V4[] = { "10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", NULL };
+
+static void dns_nat_apply(const cfg_t *c, const char *const *ifaces, int n)
+{
+    ipt_tx *t = begin(AF_INET, "nat");
+    if (!t) return;
+    NOP(ipt_new_chain(t, DNS_NAT_CHAIN));
+    NOP(ipt_flush_chain(t, DNS_NAT_CHAIN));
+    static uint32_t uids[DNS_NAT_UIDS + 4];
+    int nu = 0;
+    uids[nu++] = MV_XRAY_UID; uids[nu++] = 1001;     /* not uid 0: netd (a hook on it is planned) is rewritten too */
+    long self = self_app_uid(1);
+    if (self >= 0) uids[nu++] = (uint32_t)self;
+    nu += exclude_uids(uids + nu, DNS_NAT_UIDS);
+    for (int i = 0; i < nu; i++)
+        NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.owner = true, .uid_lo = uids[i], .uid_hi = uids[i], .target = MVT_RETURN)));
+    NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.out_if = "lo", .target = MVT_RETURN)));
+    for (int i = 0; i < n; i++) NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.out_if = ifaces[i], .target = MVT_RETURN)));
+    static const int protos[2] = { IPPROTO_UDP, IPPROTO_TCP };
+    int rules = 0;
+    for (const char **p = DNS_PRIVATE_V4; *p; p++) {
+        bool bypassed = false;
+        for (int i = 0; i < c->n4; i++) if (!strcmp(c->skip4[i], *p)) bypassed = true;
+        if (!bypassed) continue;
+        for (int i = 0; i < 2; i++) {
+            NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.dst = *p, .proto = protos[i], .dport_lo = 53, .target = MVT_DNAT, .dnat_to = DNS_NAT_TO)));
+            rules++;
+        }
+    }
+    ipt_spec hook = SPEC(.target = MVT_JUMP, .jump_chain = DNS_NAT_CHAIN);
+    while (ipt_delete(t, "OUTPUT", &hook) == 0) {}
+    NOP(ipt_insert(t, "OUTPUT", 1, &hook));
+    commit(t, "v4 nat (private dns)");
+    log_msg("private DNS -> " DNS_NAT_TO ": %d rules, %d uids kept", rules, nu);
+}
+
+static void dns_nat_clear(void)
+{
+    ipt_tx *t = ipt_tx_begin(AF_INET, "nat");
+    if (!t) return;
+    drop_chain(t, "OUTPUT", DNS_NAT_CHAIN);
+    commit(t, "private dns clear");
+}
+
 static void setup_ula(const cfg_t *c)
 {
     if (c->ipv6 && settings_is_true("enableIPv6ULA")) {
@@ -540,6 +596,7 @@ static int apply_bpf_rules(const cfg_t *c, const char *token)
     }
     if (c->tether && tether_start() != 0) log_msg("bpf2socks: hotspot filters could not be attached, clients stay rejected");
     fake_icmp_apply(c, ifaces, n, skip6, n6, hs, n_hs);
+    dns_nat_apply(c, ifaces, n);
     setup_ula(c);
     return 0;
 }
@@ -591,6 +648,11 @@ int apply_routing_rules(void)
         while (ipt_delete(t, "OUTPUT", &TUN_BLOCK_HOOK) == 0) {}
         NOP(ipt_insert(t, "OUTPUT", 1, &TUN_BLOCK_HOOK));
         commit(t, "v4 filter");
+    }
+    {
+        const char *bifs[8]; int nbi = 0;
+        for (int i = 0; i < c.nb && nbi < 8; i++) bifs[nbi++] = c.bypass[i];
+        dns_nat_apply(&c, bifs, nbi);          /* after XRAY_MARK: the DNS packet is marked before it is rewritten */
     }
     if (c.tether && (t = begin(AF_INET, "nat"))) {   /* force tethered DNS to 1.1.1.1 */
         for (const char **p = LAN_V4; *p; p++) {
@@ -755,6 +817,7 @@ void clear_routing_rules(void)
     bpf_stop();
     tether_guard(false);
     fake_icmp_clear();
+    dns_nat_clear();
     if ((t = ipt_tx_begin(AF_INET, "mangle"))) {
         drop_chain(t, "OUTPUT", "XRAY_MARK");
         drop_chain(t, "PREROUTING", "HOTSPOT_PREROUTING");

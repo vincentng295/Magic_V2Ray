@@ -250,6 +250,8 @@ hotspot client ─► tc ingress/egress ─► bpf2socks bridge ─► (same)
 
 **Policy.** UIDs `999909999`, `0`, `1001` and excluded apps bypass the bridge. The exclude list is read when the bridge starts, so changes need the bridge to be restarted. Bypass interfaces, LAN CIDRs and `networkMode` are passed as ignored interfaces and CIDRs.
 
+**Private DNS.** Both engines call `dns_nat_apply()` (the bridge skips LAN destinations; the tun path relies on the DNS capture of `XRAY_MARK`, which marks the packet in `mangle` before this `nat` rule rewrites it, and the re-route keeps the mark): `nat/OUTPUT` chain `XRAY_DNS_NAT` DNATs UDP/TCP 53 to a still-bypassed private range (`10/8`, `100.64/10`, `169.254/16`, `172.16/12`, `192.168/16`) to `1.1.1.1`. Not rewritten: uids `999909999` and `1001`, the Magic V2Ray app (uid `0`, i.e. netd, is rewritten), Exclude apps, `lo` and the bypass interfaces. The chain is dropped by `clear_routing_rules()`.
+
 **IPv6 token route.** The connect hooks rewrite IPv6 destinations into `fd7a:7374:6572:6973::/64`. `bpf.c` installs `local <prefix> dev lo` when the bridge starts and removes it in `bpf_stop()`, with or without a hotspot. IPv4 needs no route because all of `127.0.0.0/8` is already local.
 
 **Hotspot.** `tether.c` attaches to interfaces matching `ap+`, `swlan+`, `softap+`, `rndis+`, `ncm+`, `usb+`, `bt-pan` and others (see `SELECTORS`), never to an interface holding a default route. It re-checks on link/address changes and every 10 s. Forwarded traffic through an interface without the filters is rejected (fail-closed). Replies use table 105 (rule pref 5027). Untested on most devices.
