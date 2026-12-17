@@ -254,7 +254,10 @@ jobs:
       # (MV_KEYSTORE_BASE64, MV_KEYSTORE_PASSWORD, MV_KEY_ALIAS, MV_KEY_PASSWORD);
       # build.sh reads it and decodes the keystore itself. Falls back to the
       # old separate secrets when MV2R_KEYSTORE_ENV is not set.
+      # Pull requests never get the release key: without MV_KEYSTORE the APKs
+      # are signed with a throwaway debug key (see app/build.gradle).
       - name: Prepare keystore config
+        if: github.event_name != 'pull_request'
         env:
           MV2R_KEYSTORE_ENV: ${{ secrets.MV2R_KEYSTORE_ENV }}
           MV_KEYSTORE_BASE64: ${{ secrets.MV_KEYSTORE_BASE64 }}
@@ -287,9 +290,9 @@ jobs:
 
       - name: Run release packager
         env:
-          MV_KEYSTORE_PASSWORD: ${{ secrets.MV_KEYSTORE_PASSWORD }}
-          MV_KEY_ALIAS: ${{ secrets.MV_KEY_ALIAS }}
-          MV_KEY_PASSWORD: ${{ secrets.MV_KEY_PASSWORD }}
+          MV_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MV_KEYSTORE_PASSWORD || '' }}
+          MV_KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.MV_KEY_ALIAS || '' }}
+          MV_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MV_KEY_PASSWORD || '' }}
         run: |
           chmod +x build.sh
           ./build.sh
