@@ -314,7 +314,10 @@ static pid_t spawn_xray(int *dns_fd_out)
     int out = log_fd();
 
     mv_priv pv;
-    bool drop = mv_priv_prepare(&pv, MV_XRAY_UID, MV_XRAY_GID) == 0;
+    /* bpf2socks forces every UDP :53 packet into the bridge BEFORE its uid bypass, so xray's own lookups (localdns)
+     * would loop back into xray. Only its gid bypass runs earlier: share the bridge's gid in that engine. */
+    gid_t xgid = use_tun ? MV_XRAY_GID : MV_XRAY_UID;
+    bool drop = mv_priv_prepare(&pv, MV_XRAY_UID, xgid) == 0;
     if (!drop) log_msg("no ambient capabilities on this kernel (%s): xray keeps running as root", strerror(errno));
 
     int ep[2];
@@ -368,12 +371,12 @@ static pid_t spawn_xray(int *dns_fd_out)
         int st; waitpid(pid, &st, 0);
         if (dns_sv[0] >= 0) close(dns_sv[0]);
         if (rec[0] < 0) log_msg("cannot execute %s: %s", xray, strerror(rec[1]));
-        else log_msg("cannot drop xray to uid %d gid %d: %s failed: %s", (int)MV_XRAY_UID, (int)MV_XRAY_GID,
+        else log_msg("cannot drop xray to uid %d gid %d: %s failed: %s", (int)MV_XRAY_UID, (int)xgid,
                      mv_priv_step_name(rec[0]), strerror(rec[1]));
         return -1;
     }
     oom_check(pid);
-    if (drop) log_msg("xray runs as uid %d gid %d with all capabilities kept (ambient)", (int)MV_XRAY_UID, (int)MV_XRAY_GID);
+    if (drop) log_msg("xray runs as uid %d gid %d with all capabilities kept (ambient)", (int)MV_XRAY_UID, (int)xgid);
     if (proc_track_pid(pid, "xray", xray_exited) != 0) {
         /* without a tracked pid + reaper we could neither tell its state nor clear its zombie */
         log_msg("cannot track xray pid %d (no reaper thread): killing it", (int)pid);
