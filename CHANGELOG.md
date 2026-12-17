@@ -1,3 +1,19 @@
+# Magic V2Ray v7.1.1 Release Notes
+
+Patches for Magic V2Ray v7.1:
+
+## Improvements
+
+- **Outbound server domains now follow the device's current DNS.** With "Use system DNS resolver to resolve outbound domain" on (the default), Xray asks the system resolver at connect time instead of pinning the IPs in `dns.hosts`. The DNS domain outbound list is ignored while this option is on.
+- **DNS to private addresses** (router or carrier resolvers) in a bypassed LAN range is now redirected to `1.1.1.1`, in both root engines. Excluded apps and bypass interfaces are not affected.
+- **DNS Configuration** turned off now really uses the default DNS settings. Your saved values are kept for when you turn it back on.
+
+## Fixes
+
+- **bpf2socks:** fixed DNS lookups timing out because Xray's own queries looped back into Xray.
+- **bpf2socks with IPv6 disabled:** IPv6 connections now fail immediately, so apps and browsers fall back to IPv4 instead of hanging.
+
+
 # Magic V2Ray v7.1 Release Notes
 
 ## New
