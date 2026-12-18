@@ -962,6 +962,9 @@ function applyRunModeUi() {
         const sel = document.getElementById('set-runmode');
         if (sel) sel.value = MV_NONROOT ? 'nonroot' : 'root';
     }
+    // "Root engine" (TUN / bpf2socks) only exists for the root engine: hide it in non-root mode
+    const reRow = document.getElementById('set-rootengine')?.closest('.setting-item-row');
+    if (reRow) reRow.style.display = MV_NONROOT ? 'none' : '';
     if (!MV_NONROOT) return;
     const notice = document.getElementById('nonroot-notice');
     if (notice) notice.style.display = '';
