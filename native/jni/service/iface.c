@@ -400,50 +400,10 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
     } else ula_apply(cur_act);
 }
 
-/* Fingerprint of the network we are on: interface name + its addresses (lifetime timers excluded). A new Wi-Fi on the same interface keeps the
- * name but changes the address, which is what tells us the DNS servers / local addresses pinned in the config are
- * stale. Seeded by the first call (monitor start), so only a later change asks for a refresh. */
-static unsigned long g_net_sig;
-static bool g_net_sig_set;
-
-static unsigned long net_sig(const char *act)
-{
-    unsigned long h = 5381;
-    for (const char *p = act; *p; p++) h = h * 33 + (unsigned char)*p;
-    char *t = act[0] ? nl_addr_show_stable(act) : NULL;   /* no valid_lft/preferred_lft: they tick every second */
-    if (t) {
-        /* Cellular interfaces (rmnet_data*) emit IPv6 RAs / address flag updates every ~2 minutes. They are noise
-         * when IPv6 is off, and temporary / tentative addresses are transient even when it is on. Hash line by line
-         * and leave those inet6 lines out. */
-        bool v6 = settings_is_true("enableIPv6");
-        for (char *line = t, *next; *line; line = next) {
-            char *nl = strchr(line, '\n');
-            next = nl ? nl + 1 : line + strlen(line);
-            if (nl) *nl = 0;                                /* t is our own heap copy: terminate this line in place */
-            bool skip = !strncmp(line, "    inet6 ", 11) &&
-                        (!v6 || strstr(line, " temporary") || strstr(line, " tentative"));
-            if (skip) continue;
-            for (const char *p = line; *p; p++) h = h * 33 + (unsigned char)*p;
-            h = h * 33 + '\n';
-        }
-        free(t);
-    }
-    return h;
-}
-
 static void on_event(char *cur_act, char *cur_up, size_t cap)
 {
     on_event_inner(cur_act, cur_up, cap);
     apply_backup_rule();
-    unsigned long sig = net_sig(cur_act);
-    if (!g_net_sig_set) { g_net_sig = sig; g_net_sig_set = true; return; }
-    if (sig == g_net_sig) return;
-    g_net_sig = sig;
-    if (!cur_act[0]) return;                     /* disconnected: refresh when the next network comes up */
-    if (proc_running("xray")) {
-        log_msg("network changed (%s): refreshing DNS pins in the config", cur_act);
-        control_submit("dns_refresh");
-    }
 }
 
 static int drain(int fd)
@@ -456,7 +416,6 @@ static int drain(int fd)
 static void monitor_main(int stop_fd)
 {
     int nl = nl_monitor_open();
-    g_net_sig_set = false;
     char cur_act[64] = "", cur_up[64] = "";
     if (nl < 0) { log_msg("interface monitor: netlink open failed (%s)", strerror(-nl)); return; }
 

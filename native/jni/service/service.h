@@ -79,7 +79,6 @@ void proxy_allow_self(bool remove); /* let the app itself reach the proxy inboun
 void root_direct_window(bool on);   /* soft restart: let uid 0 bypass the tun blackhole */
 
 /* dnsrefresh.c - re-pin localdns / gateway.local / outbound domain IPs after a network change (app_process) */
-int  dns_refresh_run(void);       /* network changed while xray runs: refresh + restart xray */
 void dns_refresh_prepare(void);   /* before xray starts: refresh only, no restart */
 
 bool run_app_main(const char *apk, const char *cls, const char *arg1, const char *arg2, int timeout_ms, char *res, size_t cap);

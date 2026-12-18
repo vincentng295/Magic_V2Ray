@@ -539,8 +539,8 @@ async function resolveOutboundViaSystemDns(configStr, opts = {}) {
 // the outbound domains are pinned in dns.hosts when the config is written, so they go stale when the network
 // changes. This runs the three steps and records in the config, under "_mv2r_dyn", which names it pinned and how it
 // resolved them, so the native side can redo exactly that on a network change without the WebUI:
-//   non-root: MagicVpnService (DnsRefresh.java) then swaps xray only; root: the service daemon runs
-//   DnsRefreshMain through app_process and soft-restarts xray. Format: see DnsRefresh.java.
+//   non-root: MagicVpnService (DnsRefresh.java) and root: the service daemon (DnsRefreshMain through app_process)
+//   redo it before xray starts. A network change while running does not restart xray. Format: see DnsRefresh.java.
 const DYN_DNS_KEY = '_mv2r_dyn';
 
 async function finalizeConfigDns(configStr) {

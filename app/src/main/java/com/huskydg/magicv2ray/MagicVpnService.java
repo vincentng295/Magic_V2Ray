@@ -165,7 +165,6 @@ public class MagicVpnService extends VpnService {
                 VpnController.setRunning();
                 ProxyNotifier.syncTraffic(this);      // opt-in speed in the notification
                 watchNetwork();
-                watchDns();
                 ShizukuHotspot.onEngineUp(this);
             } catch (Exception e) {
                 VpnController.setFailed(String.valueOf(e.getMessage()));
@@ -322,84 +321,7 @@ public class MagicVpnService extends VpnService {
     }
 
     // ---- network-dependent DNS pins (localdns, gateway.local, resolved outbound domains) ----
-    private static final long DNS_DEBOUNCE_MS = 2000;
-    private ConnectivityManager.NetworkCallback dnsCb;
-    private volatile ScheduledExecutorService dnsExec;
-    private volatile ScheduledFuture<?> dnsPending;
-    private volatile String dnsSig = "";
-    private volatile boolean dnsFirstAvail = true;
-    private volatile boolean dnsForce;     // a network came up: restart xray even if DNS / addresses look the same
-
-    /**
-     * The config pins the DNS servers of the network it was generated on and the IPs of the outbound domains.
-     * When the network changes those pins are stale, so: regenerate the dynamic part of the config and swap
-     * xray only. The VpnService / tun stay up.
-     */
-    private void watchDns() {
-        if (dnsCb != null) return;
-        try {
-            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-            dnsFirstAvail = true;
-            dnsForce = false;
-            dnsSig = NetInfo.signature(this);
-            dnsExec = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "mv-vpn-dns"));
-            dnsCb = new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(Network n) {
-                    // the first onAvailable is the system's answer to the registration itself, not a change
-                    boolean first = dnsFirstAvail;
-                    dnsFirstAvail = false;
-                    dnsLog("callback: available " + n + (first ? " (initial)" : ""));
-                    scheduleDnsRefresh(!first);
-                }
-
-                @Override
-                public void onLinkPropertiesChanged(Network n, android.net.LinkProperties lp) {
-                    dnsLog("callback: link properties " + n + " dns=" + lp.getDnsServers());
-                    scheduleDnsRefresh(false);
-                }
-
-                @Override
-                public void onLost(Network n) {
-                    dnsLog("callback: lost " + n);
-                    scheduleDnsRefresh(false);
-                }
-            };
-            cm.registerDefaultNetworkCallback(dnsCb);
-            // safety net: a callback can be missed (offline gap, OEM quirks); the signature check is cheap
-            dnsExec.scheduleWithFixedDelay(() -> refreshDns(false), 20, 20, TimeUnit.SECONDS);
-            dnsLog("watching network changes, now: " + dnsSig);
-        } catch (RuntimeException e) {
-            stopDnsWatch();
-        }
-    }
-
-    private void stopDnsWatch() {
-        ConnectivityManager.NetworkCallback cb = dnsCb;
-        dnsCb = null;
-        if (cb != null) {
-            try {
-                getSystemService(ConnectivityManager.class).unregisterNetworkCallback(cb);
-            } catch (RuntimeException ignored) {
-            }
-        }
-        ScheduledExecutorService ex = dnsExec;
-        dnsExec = null;
-        dnsPending = null;
-        if (ex != null) ex.shutdownNow();
-    }
-
-    private void scheduleDnsRefresh(boolean force) {
-        ScheduledExecutorService ex = dnsExec;
-        if (ex == null) return;
-        if (force) dnsForce = true;
-        ScheduledFuture<?> f = dnsPending;
-        if (f != null) f.cancel(false);     // a hand-over emits several callbacks: act once it is quiet
-        try {
-            dnsPending = ex.schedule(() -> refreshDns(true), DNS_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
-        } catch (RejectedExecutionException ignored) {
-        }
-    }
+    // Refreshed in the config before xray starts only; a network change never restarts a running xray.
 
     /**
      * The config on disk was written for whatever network the last session ran on. Every start path (WebUI, quick
@@ -423,59 +345,7 @@ public class MagicVpnService extends VpnService {
         }
     }
 
-    private void refreshDns(boolean fromCallback) {
-        // a scheduled task that throws is silently cancelled by the executor: never let anything escape
-        try {
-            refreshDnsImpl(fromCallback);
-        } catch (Throwable t) {
-            dnsLog("unexpected: " + t);
-        }
-    }
-
-    private void refreshDnsImpl(boolean fromCallback) {
-        if (closing) {
-            if (fromCallback) dnsLog("skipped: engine is stopping or restarting");
-            return;
-        }
-        // A network that came up (onAvailable) always restarts xray, even when it has the same interface, DNS
-        // servers and addresses as before: its connections are dead and its sockets are bound to the old network.
-        // Other triggers (link properties, the periodic check) restart only when something we pin did change.
-        final boolean force = dnsForce;
-        dnsForce = false;
-        String sig = NetInfo.signature(this);
-        if (!force && sig.equals(dnsSig)) {
-            if (fromCallback) dnsLog("network callback, but DNS servers / local addresses are the same: " + sig);
-            return;
-        }
-        dnsLog((force ? "network up (restart forced): " : "network changed: ") + dnsSig + " -> " + sig);
-        String r = "not refreshed";
-        try {
-            r = DnsRefresh.refresh(this, NonRootEnv.config(this), NonRootEnv.bin(this, "xhuskydg_helper"));
-        } catch (Exception e) {
-            // keep going: the old pins are still better than a dead xray
-            dnsLog("config refresh failed: " + e);
-        }
-        dnsSig = sig;
-        dnsLog("config: " + r);
-        if (!force && !"changed".equals(r)) return;
-        synchronized (lock) {
-            if (tun == null || closing) return;
-            if (standby) {
-                dnsLog("standby on this network, xray not restarted");
-                return;
-            }
-            try {
-                killXray();
-                startXray();                    // same tun, new config; the VpnService stays up
-                dnsLog("xray restarted");
-            } catch (Exception e) {
-                dnsLog("xray restart failed: " + e);
-            }
-        }
-    }
-
     private void stopNetWatch() {
-        stopDnsWatch();
         ConnectivityManager.NetworkCallback cb = netCb;
         netCb = null;
         if (cb != null) {

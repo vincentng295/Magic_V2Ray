@@ -31,8 +31,8 @@ import java.util.concurrent.TimeUnit;
  * addresses) and the IPs of the outbound server domains (resolved through the system DNS). All of them go stale
  * when the network changes. The WebUI also stores, under {@link #KEY}, which names it pinned and how it resolved
  * them; this class replays exactly that against the current network and rewrites the config only when
- * something differs. The caller then restarts xray (non-root: {@link MagicVpnService}; root: the service daemon,
- * through {@link DnsRefreshMain}).
+ * something differs. It is called before xray starts (non-root: {@link MagicVpnService}; root: the service daemon,
+ * through {@link DnsRefreshMain}); a network change while xray runs does not restart it.
  *
  * <p>Meta format (written by finalizeConfigDns() in main.js):
  * <pre>{"v":1,"localdns":["localdns","dns-gateway.local"],"gateway":["gateway.local"],
