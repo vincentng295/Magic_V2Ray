@@ -486,14 +486,14 @@ const customConfigTemplate = () => `{
         "network": "tcp",
         "security": "tls",
         "tlsSettings": { "serverName": "example.com" },
-        "sockopt": { "dialerProxy": "direct" }
+        "sockopt": { "domainStrategy": "UseIP", "happyEyeballs": { "interleave": 2, "maxConcurrentTry": 4, "tryDelayMs": 250 } }
       }
     },
     {
       "tag": "direct",
       "protocol": "freedom",
       "streamSettings": {
-        "sockopt": { "domainStrategy": "UseIP" }
+        "sockopt": { "domainStrategy": "UseIP", "happyEyeballs": { "interleave": 2, "maxConcurrentTry": 4, "tryDelayMs": 250 } }
       }
     },
     {

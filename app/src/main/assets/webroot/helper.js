@@ -10,6 +10,18 @@ const FREEDOM_HAPPY_EYEBALLS = {
     tryDelayMs: 250
 };
 
+// The sockopt of the `direct` freedom outbound. Every proxy outbound that dials the
+// network itself (no chain hop in front of it) uses the very same one, so it resolves
+// and connects exactly like `direct` does, without `dialerProxy: "direct"` (which would
+// route each connection through the freedom outbound: an extra in-memory pipe and one
+// more copy of every byte). Returns a fresh object each call.
+function directSockopt() {
+    return {
+        "domainStrategy": "UseIP",
+        "happyEyeballs": { ...FREEDOM_HAPPY_EYEBALLS }
+    };
+}
+
 // Preset DNS "hosts" overrides for well-known DoH/DoT resolver hostnames and
 // the googleapis.cn mainland mirror. Xray resolves these itself before
 // querying upstream, so pinning them here avoids resolver loops (a DoH
@@ -519,6 +531,22 @@ function isPlainTrojanUri(uri) {
     }
 }
 
+// Points a chain hop at the hop in front of it (`prevTag`), or, for the outermost hop
+// (prevTag null), makes it dial the network itself with the `direct` sockopt. A hop that
+// dials through another outbound neither resolves nor races addresses on its own, so it
+// keeps only the dialerProxy (and options such as fragment).
+function _setChainDialer(o, prevTag) {
+    const so = o.streamSettings.sockopt;
+    if (prevTag === null) {
+        delete so.dialerProxy;
+        Object.assign(so, directSockopt());
+    } else {
+        delete so.domainStrategy;
+        delete so.happyEyeballs;
+        so.dialerProxy = prevTag;
+    }
+}
+
 /**
  * Build an Xray config for an N-hop proxy chain (N >= 2).
  *
@@ -526,7 +554,8 @@ function isPlainTrojanUri(uri) {
  *   Client → [proxy-hop1] → Hop1 server → [proxy-hop2] → Hop2 server → … → [proxy] → HopN server → Internet
  *
  * Xray mechanism: dialerProxy
- *   - hop 1 has  sockopt.dialerProxy = "direct"        (normal behaviour)
+ *   - hop 1 (outermost) has no dialerProxy: it dials the network itself, with the
+ *     same sockopt as the `direct` outbound (directSockopt())
  *   - hop k has  sockopt.dialerProxy = <tag of hop k-1> → its TCP/UDP connection is made
  *     *through* the previous hop's outbound
  *
@@ -571,8 +600,7 @@ function convert_chain_hops_to_xray_json(hops, optional_settings, is_nonroot = f
         o.tag = (i === last) ? "proxy" : "proxy-hop" + (i + 1);
         o.streamSettings = o.streamSettings || {};
         o.streamSettings.sockopt = o.streamSettings.sockopt || {};
-        // Hop 1 dials the internet directly; hop k dials through hop k-1.
-        o.streamSettings.sockopt.dialerProxy = (i === 0) ? "direct" : outs[i - 1].tag;
+        _setChainDialer(o, i === 0 ? null : outs[i - 1].tag);
     });
 
     // Base the final config on the exit hop's full config (log/dns/inbounds/routing
@@ -602,7 +630,7 @@ function _chainTaggedOutbounds(rawUri, tag, hopTagFn, inner) {
     const chainOuts = cfg.outbounds.slice(0, n).reverse(); // entry ... exit
     chainOuts.forEach((o, i) => {
         o.tag = (i === n - 1) ? tag : hopTagFn(i);
-        o.streamSettings.sockopt.dialerProxy = (i === 0) ? "direct" : chainOuts[i - 1].tag;
+        _setChainDialer(o, i === 0 ? null : chainOuts[i - 1].tag);
     });
     return chainOuts.slice().reverse();
 }
@@ -1292,10 +1320,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 tag: "proxy",
                 protocol: "freedom",
                 streamSettings: {
-                    sockopt: {
-                        "domainStrategy": "UseIP",
-                        "happyEyeballs": { ...FREEDOM_HAPPY_EYEBALLS }
-                    }
+                    sockopt: directSockopt()
                 }
             };
         } else if (uri.startsWith('vmess://')) {
@@ -1322,7 +1347,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 streamSettings: {
                     network: c.net || "tcp",
                     security: c.tls || "none",
-                    sockopt: { "dialerProxy": "direct" }
+                    sockopt: directSockopt()
                 }
             };
 
@@ -1419,7 +1444,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 streamSettings: { 
                     network: net, 
                     security: sec,
-                    sockopt: { "dialerProxy": "direct" }
+                    sockopt: directSockopt()
                 }
             };
 
@@ -1583,7 +1608,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 },
                 streamSettings: {
                     network: "tcp",
-                    sockopt: { "dialerProxy": "direct" }
+                    sockopt: directSockopt()
                 }
             };
 
@@ -1749,7 +1774,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     address: p.get('address') ? p.get('address').split(',') : ["10.0.0.2/32"]
                 },
                 streamSettings: {
-                    sockopt: { "dialerProxy": "direct" }
+                    sockopt: directSockopt()
                 }
             };
             if (p.get('reserved')) {
@@ -1812,7 +1837,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     security: "tls",
                     tlsSettings: hyTlsSettings,
                     hysteriaSettings: hySettings,
-                    sockopt: { "dialerProxy": "direct" }
+                    sockopt: directSockopt()
                 }
             };
 
@@ -1927,7 +1952,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     security: "tls",
                     tlsSettings: mqTls,
                     masqueSettings,
-                    sockopt: { "dialerProxy": "direct" }
+                    sockopt: directSockopt()
                 }
             };
         }
@@ -1951,7 +1976,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 },
                 streamSettings: {
                     network: "tcp",
-                    sockopt: { "dialerProxy": "direct" }
+                    sockopt: directSockopt()
                 }
             };
         }
@@ -1974,7 +1999,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 streamSettings: {
                     network: "tcp",
                     security: u.protocol === 'https:' ? "tls" : "none",
-                    sockopt: { "dialerProxy": "direct" }
+                    sockopt: directSockopt()
                 }
             };
             if (u.protocol === 'https:') {
@@ -2233,10 +2258,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 "protocol": "freedom", 
                 "tag": "direct",
                 "streamSettings": {
-                    "sockopt": { 
-                        "domainStrategy": "UseIP",
-                        "happyEyeballs": { ...FREEDOM_HAPPY_EYEBALLS }
-                    }
+                    "sockopt": directSockopt()
                 }
             },
             {
