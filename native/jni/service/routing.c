@@ -352,13 +352,17 @@ static void build_xray_mark(ipt_tx *t, bool v6, const cfg_t *c)
     NOP(ipt_append(t, "OUTPUT", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_MARK")));
 }
 
-/* IPv6 disabled: XRAY_MARK just drops local IPv6 (honouring networkMode). */
+/* IPv6 disabled: XRAY_MARK just drops local IPv6 (honouring networkMode), except uid 1001 (radio), as in IPv4. */
 static void build_v6_block(ipt_tx *t, const cfg_t *c)
 {
     NOP(ipt_new_chain(t, "XRAY_EXCLUDE_APP"));
     NOP(ipt_new_chain(t, "XRAY_MARK"));
     NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_EXCLUDE_APP")));
     NOP(ipt_append(t, "XRAY_MARK", &XRAY_SELF));      /* xray bypasses the tun by its uid: before the DNS capture */
+    /* Same exemption as the IPv4 chain (build_xray_mark). The carrier's IMS bearer (VoLTE/SMS) is often IPv6-only, so
+     * dropping the radio uid here can leave the phone unable to re-register IMS after its PDN is rebuilt. */
+    for (size_t i = 0; i < sizeof UID_EXCLUDE / sizeof *UID_EXCLUDE; i++)
+        NOP(ipt_append(t, "XRAY_MARK", &SPEC(.owner = true, .uid_lo = UID_EXCLUDE[i], .uid_hi = UID_EXCLUDE[i], .target = MVT_RETURN)));
     if (c->mode == 1) {
         for (int i = 0; i < 4; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[i], .target = MVT_RETURN)));
         NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_DROP)));
