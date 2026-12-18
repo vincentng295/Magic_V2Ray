@@ -1089,7 +1089,7 @@ function _setStatusBadge(text, nodeName, isExternal = false) {
     }
 }
 
-function updateStatusDisplay() {
+function updateStatusDisplay(done) {
     execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control status`, (status, stderr, errno) => {
         const badge = document.getElementById('service-status');
         const s = status || 'stopped';
@@ -1111,6 +1111,7 @@ function updateStatusDisplay() {
         if (errno == 2) {
             showToast(t('toast_xray_core_crash'), "error");
         }
+        if (typeof done === 'function') done(s, errno);
     });
 }
 
@@ -1277,12 +1278,26 @@ async function refreshProxyInfo() {
     }
 }
 
-function _markStatusPending() {
+// After an action the engine takes a while to settle (a restart has a window where xray is untracked, and
+// bpf2socks adds a probe + ~1.5 s start check), so ONE check 1.2 s later could land in that window and leave the
+// badge on STOPPED until the app was reopened. Poll until the state the action should lead to is reached
+// (`expect` = 'running' / 'stopped', or null for a single check), for at most ~12 s.
+let _statusPendingSeq = 0;
+function _markStatusPending(expect = 'running') {
     const badge = document.getElementById('service-status');
     if (!badge) return;
     _setStatusBadge(t('status_loading'), '');
     badge.className = 'status-badge active';
-    setTimeout(updateStatusDisplay, 1200);
+    const seq = ++_statusPendingSeq;          // a newer action takes over the polling
+    let tries = 0;
+    const poll = () => {
+        if (seq !== _statusPendingSeq) return;
+        updateStatusDisplay((s) => {
+            if (seq !== _statusPendingSeq) return;
+            if (expect && s !== expect && ++tries < 12) setTimeout(poll, 1000);
+        });
+    };
+    setTimeout(poll, 1200);
 }
 
 // Only these verbs may be forwarded to `xhuskydg_helper proxy_control`. `action` reaches us
@@ -1328,8 +1343,9 @@ async function toggleService(action) {
         console.error('[toggleService] refusing unknown action:', action);
         return;
     }
+    const expect = action === 'stop' ? 'stopped' : action === 'reload' ? 'running' : null;
     execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control ${action}`, () => {
-        _markStatusPending();
+        _markStatusPending(expect);
     });
 }
 
