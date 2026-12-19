@@ -1,4 +1,4 @@
-# Magic V2Ray v7.1.4 Release Notes
+# Magic V2Ray v7.1.5 Release Notes
 
 Patches for Magic V2Ray v7.1:
 
@@ -10,11 +10,13 @@ Patches for Magic V2Ray v7.1:
 - **Outbounds dial the network directly.** Proxy outbounds now use the same socket options as the `direct` outbound (system-resolved addresses, Happy Eyeballs) instead of `dialerProxy: "direct"`. Connections no longer pass through an extra in-memory pipe, which saves one copy of every byte. In a proxy chain only the first hop dials directly; the other hops still dial through the hop before them.
 - **IPv6 disabled:** the radio uid (1001) is now exempt from the IPv6 drop, as it already is for IPv4. Carrier IMS (VoLTE / SMS) is often IPv6-only, and dropping it could stop the phone from re-registering IMS after its data connection was rebuilt.
 - Since `localdns` and `gateway.local` are now dynamic, there is no longer any need to perform a soft restart of `xray-core`- an action that previously caused issues on certain ROMs.
+- Fetch update information and download new version now will goes through proxy as well.
 
 ## Fixes
 
 - **bpf2socks:** fixed DNS lookups timing out because Xray's own queries looped back into Xray, and fixed netd DNS leakage.
 - **bpf2socks with IPv6 disabled:** IPv6 connections now fail immediately, so apps and browsers fall back to IPv4 instead of hanging.
+- Fix [data network often shows "No Service" #37](https://github.com/vincentng295/Magic_V2Ray/issues/37).
 
 
 # Magic V2Ray v7.1 Release Notes
