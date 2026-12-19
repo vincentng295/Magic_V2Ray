@@ -705,6 +705,10 @@ int apply_routing_rules(void)
         if ((t = begin(AF_INET6, "mangle"))) {
             build_v6_block(t, &c);
             NOP(ipt_new_chain(t, "HOTSPOT_PREROUTING"));
+            /* Only hotspot clients are dropped. Everything arriving from the cellular side (RA, NDP, the IPv6-only IMS/SIP
+             * bearer, replies) must pass or the radio loses IMS ("no service") - see issue #37. */
+            for (int i = 0; i < 4; i++) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = MOBILE_IF[i], .target = MVT_RETURN)));
+            NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = "lo", .target = MVT_RETURN)));
             NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.target = MVT_DROP)));
             NOP(ipt_insert(t, "PREROUTING", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_PREROUTING")));
             commit(t, "v6 mangle");
