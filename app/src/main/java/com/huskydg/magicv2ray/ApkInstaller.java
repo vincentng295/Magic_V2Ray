@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.Proxy;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -30,7 +31,8 @@ import java.util.Set;
 
 /**
  * In-app update: downloads the new APK into the app cache (cacheDir/updates/update.apk) and installs it with
- * {@link PackageInstaller}, without opening a browser.
+ * {@link PackageInstaller}, without opening a browser. The download goes through the engine's SOCKS inbound while
+ * the proxy runs ({@link LocalProxy}) and falls back to a direct connection.
  *
  * The address is NOT taken from the WebUI: it is read from the last good update check (see
  * {@link UpdateChecker#apkUrls}), so the page cannot make the app download an arbitrary file.
@@ -147,23 +149,27 @@ final class ApkInstaller {
             apk.delete();
             String lastError = "download failed";
             boolean ok = false;
+            final Proxy[] routes = LocalProxy.order(app);     // through the running proxy first, then directly
+            outer:
             for (String u : mirrorsOf(urls)) {
-                if (cancelled) throw new IOException("cancelled");
-                try {
-                    download(u, part, apk);
-                    emit("verifying", 100, apk.length(), apk.length(), null, null);
-                    String bad = verify(app, apk, expectedCode);
-                    if (bad == null) {
-                        ok = true;
-                        break;
+                for (Proxy proxy : routes) {
+                    if (cancelled) throw new IOException("cancelled");
+                    try {
+                        download(u, part, apk, proxy);
+                        emit("verifying", 100, apk.length(), apk.length(), null, null);
+                        String bad = verify(app, apk, expectedCode);
+                        if (bad == null) {
+                            ok = true;
+                            break outer;
+                        }
+                        lastError = bad;
+                        apk.delete();
+                    } catch (IOException e) {
+                        if (cancelled) throw e;
+                        lastError = (proxy == Proxy.NO_PROXY ? "" : "proxy ") + hostOf(u) + ": " + message(e);
+                        part.delete();
+                        apk.delete();
                     }
-                    lastError = bad;
-                    apk.delete();
-                } catch (IOException e) {
-                    if (cancelled) throw e;
-                    lastError = hostOf(u) + ": " + message(e);
-                    part.delete();
-                    apk.delete();
                 }
             }
             if (!ok) throw new IOException(lastError);
@@ -177,9 +183,9 @@ final class ApkInstaller {
 
     // ------------------------------------------------------------------ download
 
-    private static void download(String address, File part, File dest) throws IOException {
+    private static void download(String address, File part, File dest, Proxy proxy) throws IOException {
         part.delete();
-        HttpURLConnection conn = (HttpURLConnection) new URL(address).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) new URL(address).openConnection(proxy);
         try {
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);

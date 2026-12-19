@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
@@ -39,7 +40,7 @@ import java.util.concurrent.TimeUnit;
  *
  * "Newer" is decided by versionCode; alpha builds share one versionCode between many builds, so on an equal
  * versionCode the version string (x-alpha-build-<hash>) decides: different from the installed one = update.
- * The download is not done in the app: the WebUI hands the APK link to the browser (KsuBridge.openUrl).
+ * The check goes through the engine's SOCKS inbound while the proxy runs (LocalProxy), directly otherwise.
  *
  * No cache: every request carries a changing {@code nocache=<time>} parameter plus no-cache headers, so a fresh
  * update.json is read each time (see {@link #noCacheUrl}).
@@ -138,7 +139,7 @@ final class UpdateChecker {
         JSONObject cur = current(c);
         JSONObject res = new JSONObject();
         try {
-            String body = fetchFirst(updateUrls(cur), MAX_BYTES);
+            String body = fetchFirst(c, updateUrls(cur), MAX_BYTES);
             JSONObject j = new JSONObject(body);
             int code = j.optInt("versionCode", 0);
             String version = j.optString("version", "").trim();
@@ -165,7 +166,7 @@ final class UpdateChecker {
             res.put("universalUrl", universal);
             String changelog = httpsOrEmpty(j.optString("changelog", ""));
             res.put("changelog", changelog);
-            res.put("notes", notes(j, changelog, avail));
+            res.put("notes", notes(c, j, changelog, avail));
             res.put("checkedAt", System.currentTimeMillis());
             res.put("current", cur);
             sp(c).edit()
@@ -245,12 +246,12 @@ final class UpdateChecker {
      * "changelog" URL. Best effort - a failure here never fails the check (the popup then has no body).
      * Only fetched when an update is actually available.
      */
-    private static String notes(JSONObject j, String changelogUrl, boolean available) {
+    private static String notes(Context c, JSONObject j, String changelogUrl, boolean available) {
         if (!available) return "";
         String n = j.optString("notes", "").trim();
         if (n.isEmpty() && !changelogUrl.isEmpty()) {
             try {
-                n = fetchFirst(mirrors(changelogUrl), MAX_NOTES_BYTES).trim();
+                n = fetchFirst(c, mirrors(changelogUrl), MAX_NOTES_BYTES).trim();
             } catch (IOException e) {
                 n = "";
             }
@@ -271,15 +272,21 @@ final class UpdateChecker {
         return u.matches("(?i)^https://[^\\s'\"]+$") ? u : "";
     }
 
-    /** Returns the first successful answer; if all fail, the error lists each address and why. */
-    private static String fetchFirst(String[] addresses, int maxBytes) throws IOException {
+    /**
+     * Returns the first successful answer; if all fail, the error lists each address and why. While the proxy is
+     * running every address is tried through it first (see {@link LocalProxy}), then directly.
+     */
+    private static String fetchFirst(Context c, String[] addresses, int maxBytes) throws IOException {
         StringBuilder errors = new StringBuilder();
-        for (String a : addresses) {
-            try {
-                return fetch(a, maxBytes);
-            } catch (IOException e) {
-                if (errors.length() > 0) errors.append("; ");
-                errors.append(hostOf(a)).append(": ").append(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        for (Proxy proxy : LocalProxy.order(c)) {
+            for (String a : addresses) {
+                try {
+                    return fetch(a, maxBytes, proxy);
+                } catch (IOException e) {
+                    if (errors.length() > 0) errors.append("; ");
+                    errors.append(proxy == Proxy.NO_PROXY ? "" : "proxy ").append(hostOf(a)).append(": ")
+                            .append(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                }
             }
         }
         throw new IOException(errors.toString());
@@ -305,8 +312,8 @@ final class UpdateChecker {
         return base + (base.indexOf('?') < 0 ? '?' : '&') + "nocache=" + nowMs + frag;
     }
 
-    private static String fetch(String address, int maxBytes) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) new URL(noCacheUrl(address, System.currentTimeMillis())).openConnection();
+    private static String fetch(String address, int maxBytes, Proxy proxy) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(noCacheUrl(address, System.currentTimeMillis())).openConnection(proxy);
         try {
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
