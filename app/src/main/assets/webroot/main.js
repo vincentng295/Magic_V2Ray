@@ -255,7 +255,26 @@ function writeFileB64(path, content, callback) {
     step('', '', 0);
 }
 
+// A category's display name and subscription URL are both editable. Neither is its identity.
+function _ensureSubscriptionIds() {
+    const taken = new Set();
+    let changed = false;
+    for (const cat of Object.values(profiles)) {
+        if (!cat) continue;
+        if (typeof cat.id !== 'string' || !cat.id || taken.has(cat.id)) {
+            do {
+                const words = crypto.getRandomValues(new Uint32Array(4));
+                cat.id = 's_' + Array.from(words, n => n.toString(36)).join('');
+            } while (taken.has(cat.id));
+            changed = true;
+        }
+        taken.add(cat.id);
+    }
+    return changed;
+}
+
 function saveProfiles() {
+    _ensureSubscriptionIds();
     writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)));
     syncAutocheckList();
     syncProviderNodesToNative();
@@ -1603,6 +1622,7 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
         return false;
     }
 
+    const previous = isReload && !silent ? profiles[category]?.nodes : null;
     // Flags already looked up survive a reload: node ids are stable hashes.
     const _oldFlags = new Map();
     if (isReload && profiles[category]) {
@@ -1662,9 +1682,13 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
     }
  
     if (!silent) {            // silent callers (background import) save and render once at the end
+        const routeChanges = previous && _syncRouteNodes(profiles[category], previous);
         saveProfiles();
         renderProfiles();
         _refreshIfPolicyGroupsUsed();
+        if (routeChanges?.changed) writeFileB64(SETTINGS_FILE, utoa(JSON.stringify(advSettings)));
+        if (routeChanges?.missing) showToast(t('toast_route_node_invalid'), 'error');
+        else if (routeChanges?.changed) showToast(t('toast_route_node_updated'), 'info');
         autoFetchFlags(category);
     }
     return true;
@@ -1935,36 +1959,114 @@ function parseProxyUri(uri) {
     }
 }
 
-// Routing rules may target a saved node by its remark instead of
-// proxy/direct/block. _collectRouteNodeUris() returns { remark: rawUri } for
-// every such node used by an enabled rule (first node with that remark wins, in
-// profile order - the same order the rule editor lists them). helper.js turns
-// these into extra outbounds.
+// Legacy rules use the first matching remark. New selections also store the
+// subscription and node IDs; their display names need not be unique.
 const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block'];
 
 function _nodeRemark(node) {
     return (node && (node.name || node.address)) || '';
 }
 
-function _findNodeByRemark(remark) {
+function _ruleOutboundFields(rule) {
+    const fields = { outboundTag: String(rule.outboundTag || 'proxy') };
+    if (typeof rule.subscriptionId === 'string' && rule.subscriptionId) fields.subscriptionId = rule.subscriptionId;
+    if (typeof rule.nodeId === 'string' && rule.nodeId) fields.nodeId = rule.nodeId;
+    return fields;
+}
+
+function _ruleOutboundType(rule) {
+    if (rule.subscriptionId || rule.nodeId) return 'node';
+    const tag = rule.outboundTag || 'proxy';
+    if (ROUTING_BUILTIN_TAGS_UI.includes(tag)) return 'builtin';
+    return tag.startsWith(POLICY_GROUP_PREFIX) ? 'group' : 'node';
+}
+
+// Number duplicates for display only. Build this once per expanded category.
+function _routeNodeLabels(category) {
+    const groups = new Map(), labels = new Map();
+    for (const node of profiles[category].nodes) {
+        if (_isGroupNode(node)) continue;
+        const name = _nodeRemark(node);
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(node);
+        labels.set(node, name);
+    }
+    for (const [name, nodes] of groups) {
+        if (nodes.length > 1) nodes.forEach((n, i) => labels.set(n, `${name} (${i + 1})`));
+    }
+    return labels;
+}
+
+function _uniqueRouteNode(nodes, name) {
+    const matches = nodes.filter(n => !_isGroupNode(n) && _nodeRemark(n) === name);
+    return matches.length === 1 ? matches[0] : null;
+}
+
+function _boundRouteNode(nodes, rule) {
+    return rule.nodeId ? nodes.find(n => !_isGroupNode(n) && n.id === rule.nodeId)
+        : _uniqueRouteNode(nodes, rule.outboundTag);
+}
+
+function _resolveRouteNode(rule) {
+    if (rule.nodeId && !rule.subscriptionId) return null;
     for (const category of Object.keys(profiles)) {
-        const node = (profiles[category]?.nodes || []).find(n => !_isGroupNode(n) && _nodeRemark(n) === remark);
-        if (node) return node;
+        const cat = profiles[category];
+        if (rule.subscriptionId && cat?.id !== rule.subscriptionId) continue;
+        const node = rule.subscriptionId ? _boundRouteNode(cat.nodes, rule)
+            : cat?.nodes?.find(n => !_isGroupNode(n) && _nodeRemark(n) === rule.outboundTag);
+        if (node) return { category, node };
     }
     return null;
 }
 
-function _collectRouteNodeUris() {
-    const map = {};
-    (advSettings.routingRules || []).forEach(r => {
-        if (!r || r.enabled === false) return;
-        const remark = r.outboundTag;
-        if (!remark || ROUTING_BUILTIN_TAGS_UI.includes(remark) || remark in map) return;
-        if (remark.indexOf(POLICY_GROUP_PREFIX) === 0) return; // handled by _collectPolicyGroupsResolved()
-        const node = _findNodeByRemark(remark);
-        if (node && node.rawUri) map[remark] = node.rawUri;
-    });
-    return map;
+// Only a refresh can recover a missing ID by name. Both lists must have
+// exactly one match, otherwise deleting a duplicate could switch the route.
+function _syncRouteNodes(cat, previous) {
+    let changed = false, missing = false;
+    for (const rule of advSettings.routingRules || []) {
+        if (!rule || !cat.id || rule.subscriptionId !== cat.id) continue;
+        let node = _boundRouteNode(cat.nodes, rule);
+        if (!node) {
+            if (!previous.some(n => n.id === rule.nodeId)) continue;
+            const old = _uniqueRouteNode(previous, rule.outboundTag);
+            if (old?.id === rule.nodeId) node = _uniqueRouteNode(cat.nodes, rule.outboundTag);
+            if (!node) { missing = true; continue; }
+        }
+        if (rule.nodeId !== node.id || rule.outboundTag !== _nodeRemark(node)) {
+            rule.nodeId = node.id;
+            rule.outboundTag = _nodeRemark(node);
+            changed = true;
+        }
+    }
+    return { changed, missing };
+}
+
+function _syncRouteNodeName(cat, index, node) {
+    const name = _nodeRemark(node);
+    if (!cat.id || name === _nodeRemark(cat.nodes[index])) return;
+    const rules = (advSettings.routingRules || []).filter(r => r?.subscriptionId === cat.id && r.nodeId === node.id);
+    if (!rules.length) return;
+    rules.forEach(r => { r.outboundTag = name; });
+    writeFileB64(SETTINGS_FILE, utoa(JSON.stringify(advSettings)));
+}
+
+// helper.js already turns {remark: URI} into node outbounds. Give bound
+// rules a private remark only in the generated copy, never in saved rules.
+function _resolveRouteTargets() {
+    const routeNodeUris = Object.create(null);
+    const routingRules = (advSettings.routingRules || []).map(rule => {
+        if (!rule || rule.enabled === false || rule.ext === true) return rule;
+        if (_ruleOutboundType(rule) !== 'node') return rule;
+        const tag = rule.outboundTag;
+        const node = _resolveRouteNode(rule)?.node;
+        if (!node?.rawUri) return null;
+        // Keep legacy names out of the ID namespace, even when they start with "ref:".
+        const key = rule.subscriptionId ? `ref:id:${rule.subscriptionId}:${node.id}`
+            : tag.startsWith('ref:') ? `ref:name:${tag}` : tag;
+        routeNodeUris[key] = node.rawUri;
+        return key === tag ? rule : { ...rule, outboundTag: key };
+    }).filter(Boolean);
+    return { routingRules, routeNodeUris };
 }
 
 // "DNS Configuration" off: its settings are ignored and the defaults apply (the saved values are kept).
@@ -1978,7 +2080,7 @@ function dnsSetting(key) {
 function _resolveXrayConfig(rawUri) {
     // A copy, so routeNodeUris never leaks into the persisted advSettings.
     const genSettings = Object.assign({}, dnsSettingsFor(advSettings), {
-        routeNodeUris: _collectRouteNodeUris(),
+        ..._resolveRouteTargets(),
         policyGroupsResolved: _collectPolicyGroupsResolved()
     });
     let config_json = {};
@@ -3803,6 +3905,7 @@ function saveEditedNode() {
         const nodeIdx = profiles[currentEditingCategory]?.nodes?.findIndex(n => n.id === currentEditingNodeId);
         if (nodeIdx === -1) return;
         if (destCat === currentEditingCategory) {
+            _syncRouteNodeName(profiles[destCat], nodeIdx, nodeEntry);
             profiles[currentEditingCategory].nodes[nodeIdx] = nodeEntry;
         } else {
             // Moved to another category while editing. Ids are only unique
@@ -4193,6 +4296,7 @@ function saveProxyChain() {
     if (editingId && editingCat) {
         const idx = profiles[editingCat]?.nodes?.findIndex(n => n.id === editingId);
         if (idx !== undefined && idx !== -1) {
+            _syncRouteNodeName(profiles[editingCat], idx, chainEntry);
             profiles[editingCat].nodes[idx] = chainEntry;
             // Regenerate config if this chain is active
             if (activeConfig === `${editingCat}:${editingId}`) {
@@ -5590,6 +5694,7 @@ function renderRoutingRules() {
     const emptyState = document.getElementById('routing-empty-state');
     if (!container) return;
 
+    const labels = new Map();
     const rules = Array.isArray(advSettings.routingRules) ? advSettings.routingRules : [];
     container.innerHTML = '';
 
@@ -5640,17 +5745,23 @@ function renderRoutingRules() {
         const badge = document.createElement('span');
         const tag = rule.outboundTag || 'proxy';
         let badgeText = tag;
-        if (ROUTING_BUILTIN_TAGS_UI.includes(tag)) {
+        const type = _ruleOutboundType(rule);
+        if (type === 'builtin') {
             badge.className = `routing-rule-outbound-badge tag-${tag}`;
-        } else if (tag.indexOf(POLICY_GROUP_PREFIX) === 0) {
+        } else if (type === 'group') {
             const g = _findPolicyGroup(tag.slice(POLICY_GROUP_PREFIX.length));
             badge.className = `routing-rule-outbound-badge tag-group${g ? '' : ' tag-missing'}`;
             badgeText = g ? g.name : t('opt_outbound_group_missing');
         } else {
             // Saved-node remark: free text, so never put it into the class name.
-            const exists = !!_findNodeByRemark(tag);
-            badge.className = `routing-rule-outbound-badge tag-node${exists ? '' : ' tag-missing'}`;
-            if (!exists) badge.title = t('opt_outbound_node_missing', { name: tag });
+            const target = _resolveRouteNode(rule);
+            badge.className = `routing-rule-outbound-badge tag-node${target ? '' : ' tag-missing'}`;
+            if (!target) badge.title = t('opt_outbound_node_missing', { name: tag });
+            else if (rule.subscriptionId) {
+                const { category, node } = target;
+                if (!labels.has(category)) labels.set(category, _routeNodeLabels(category));
+                badgeText = `[${category}] ${labels.get(category).get(node)}`;
+            }
         }
         badge.textContent = badgeText;
         info.appendChild(badge);
@@ -5702,57 +5813,74 @@ function moveRoutingRule(index, delta) {
     _routingPersistTimer = setTimeout(persistRoutingRules, 800);
 }
 
-// Rebuilds the outboundTag <select>: built-ins first, then every saved node
-// (grouped by category) by remark. If the rule's current target is a node that
-// has since been deleted/renamed it stays selectable and is flagged, so
-// editing the rule never silently rewrites it to "proxy".
-function _populateRuleOutboundSelect(selected) {
-    const sel = document.getElementById('rule-outbound');
-    if (!sel) return;
-    sel.innerHTML = '';
+// Keep a legacy selection name-only until the user explicitly picks a node.
+let _ruleOutbound = null;
 
-    const addOpt = (parent, value, text) => {
-        const o = document.createElement('option');
-        o.value = value;
-        o.textContent = text;
-        parent.appendChild(o);
-    };
-
-    addOpt(sel, 'proxy', t('opt_outbound_proxy'));
-    addOpt(sel, 'direct', t('opt_outbound_direct'));
-    addOpt(sel, 'block', t('opt_outbound_block'));
-
-    const seen = new Set(ROUTING_BUILTIN_TAGS_UI);
-    Object.keys(profiles).forEach(category => {
-        const nodes = (profiles[category]?.nodes || []).filter(n => {
-            const r = _nodeRemark(n);
-            if (!r || seen.has(r)) return false; // built-ins win; first remark wins
-            seen.add(r);
-            return true;
-        });
-        if (!nodes.length) return;
-        const group = document.createElement('optgroup');
-        group.label = category;
-        nodes.forEach(n => addOpt(group, _nodeRemark(n), _nodeRemark(n)));
-        sel.appendChild(group);
-    });
-
+function _populateRuleOutboundSelect(rule = {}) {
+    const picker = document.getElementById('rule-outbound');
+    const summary = picker.querySelector('summary');
+    const list = picker.querySelector('.outbound-options');
+    picker.open = false;
+    list.replaceChildren();
+    _ruleOutbound = _ruleOutboundFields(rule);
+    const selected = _ruleOutbound.outboundTag;
+    const type = _ruleOutboundType(_ruleOutbound);
     const groups = _allPolicyGroups();
-    if (groups.length) {
-        const og = document.createElement('optgroup');
-        og.label = t('opt_outbound_group_label');
-        groups.forEach(g => addOpt(og, POLICY_GROUP_PREFIX + g.id, g.name));
-        sel.appendChild(og);
+    const group = type === 'group' && groups.find(g => POLICY_GROUP_PREFIX + g.id === selected);
+    const target = type === 'node' && _resolveRouteNode(_ruleOutbound);
+    summary.textContent = type === 'group' ? t('opt_outbound_group_missing')
+        : t('opt_outbound_node_missing', { name: selected });
+
+    function addOption(parent, label, value, active, prefix = '') {
+        if (active) summary.textContent = prefix + label;
+        const btn = _mkButton(label, 'btn-menu-trigger', () => {
+            _ruleOutbound = value;
+            summary.textContent = prefix + label;
+            list.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+            btn.setAttribute('aria-pressed', 'true');
+            picker.open = false;
+            summary.focus();
+        });
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed', String(!!active));
+        parent.appendChild(btn);
     }
 
-    if (selected && selected.indexOf(POLICY_GROUP_PREFIX) === 0) {
-        if (!groups.some(g => POLICY_GROUP_PREFIX + g.id === selected)) {
-            addOpt(sel, selected, t('opt_outbound_group_missing'));
-        }
-    } else if (selected && !seen.has(selected)) {
-        addOpt(sel, selected, t('opt_outbound_node_missing', { name: selected }));
+    function addGroup(label, expanded, fill) {
+        const section = document.createElement('details');
+        const header = document.createElement('summary');
+        header.textContent = label;
+        section.appendChild(header);
+        section.ontoggle = () => {
+            if (section.open && section.childElementCount === 1) fill(section);
+        };
+        section.open = expanded;
+        if (expanded) fill(section);
+        list.appendChild(section);
     }
-    sel.value = selected || 'proxy';
+
+    const builtin = type === 'builtin' && selected;
+    addOption(list, t('opt_outbound_proxy'), { outboundTag: 'proxy' }, builtin === 'proxy');
+    addOption(list, t('opt_outbound_direct'), { outboundTag: 'direct' }, builtin === 'direct');
+    addOption(list, t('opt_outbound_block'), { outboundTag: 'block' }, builtin === 'block');
+    for (const [name, cat] of Object.entries(profiles)) {
+        const count = cat?.nodes?.filter(n => !_isGroupNode(n)).length;
+        if (!count) continue;
+        addGroup(`${name} (${count})`, name === target?.category, section => {
+            for (const [n, label] of _routeNodeLabels(name)) {
+                addOption(section, label, { outboundTag: _nodeRemark(n), subscriptionId: cat.id, nodeId: n.id },
+                    n === target?.node, `[${name}] `);
+            }
+        });
+    }
+    if (groups.length) addGroup(t('opt_outbound_group_label'), !!group, section => {
+        groups.forEach(g => addOption(section, g.name, { outboundTag: POLICY_GROUP_PREFIX + g.id }, g === group));
+    });
+    picker.ontoggle = () => {
+        if (!picker.open) return;
+        picker.scrollIntoView({ block: 'nearest' });
+        list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+    };
 }
 
 function openAddRoutingRuleModal() {
@@ -5769,7 +5897,7 @@ function openAddRoutingRuleModal() {
     document.getElementById('rule-process').value = '';
     document.getElementById('rule-protocol').value = '';
     document.getElementById('rule-network').value = '';
-    _populateRuleOutboundSelect('proxy');
+    _populateRuleOutboundSelect();
     document.getElementById('routing-rule-modal').style.display = 'block';
 }
 
@@ -5789,7 +5917,7 @@ function editRoutingRule(index) {
     document.getElementById('rule-process').value = rule.process || '';
     document.getElementById('rule-protocol').value = rule.protocol || '';
     document.getElementById('rule-network').value = rule.network || '';
-    _populateRuleOutboundSelect(rule.outboundTag || 'proxy');
+    _populateRuleOutboundSelect(rule);
     document.getElementById('routing-rule-modal').style.display = 'block';
 }
 
@@ -5828,7 +5956,7 @@ function saveRoutingRule() {
         process,
         protocol,
         network: document.getElementById('rule-network').value,
-        outboundTag: document.getElementById('rule-outbound').value,
+        ..._ruleOutbound,
         enabled: currentEditingRuleIndex !== null ? (advSettings.routingRules[currentEditingRuleIndex].enabled !== false) : true
     };
 
@@ -6187,7 +6315,7 @@ function importRoutingRulesFromJson() {
         process: _normalizeProcessInput(_rtToCsv(raw.process)).tokens.join(','),
         protocol: _rtToCsv(raw.protocol),
         network: raw.network || '',
-        outboundTag: String(raw.outboundTag || 'proxy'),
+        ..._ruleOutboundFields(raw),
         enabled: raw.enabled !== false
     }));
 
@@ -6224,8 +6352,7 @@ function exportRoutingRulesToClipboard() {
         if (protocol.length) obj.protocol = protocol;
         if (rule.network && String(rule.network).trim()) obj.network = rule.network.trim();
 
-        obj.outboundTag = rule.outboundTag || 'proxy';
-        return obj;
+        return Object.assign(obj, _ruleOutboundFields(rule));
     });
 
     const jsonStr = JSON.stringify(exportArr);
@@ -8988,8 +9115,7 @@ function _enabledGroupRuleIds() {
     const ids = new Set();
     (advSettings.routingRules || []).forEach(r => {
         if (!r || r.enabled === false) return;
-        const tag = r.outboundTag || '';
-        if (tag.indexOf(POLICY_GROUP_PREFIX) === 0) ids.add(tag.slice(POLICY_GROUP_PREFIX.length));
+        if (_ruleOutboundType(r) === 'group') ids.add(r.outboundTag.slice(POLICY_GROUP_PREFIX.length));
     });
     return ids;
 }
@@ -9165,7 +9291,7 @@ function _hashNodeId(node, takenIds) {
 
 // One-time conversion of old random ids. Updates the pinned node (activeConfig) as well.
 function _migrateNodeIds() {
-    let changed = false, activeChanged = false;
+    let changed = _ensureSubscriptionIds(), activeChanged = false;
     Object.keys(profiles).forEach(cat => {
         const nodes = profiles[cat]?.nodes || [];
         const taken = new Set(nodes.filter(n => HASH_ID_RE.test(n.id)).map(n => n.id));
@@ -9210,7 +9336,7 @@ function importPendingSublist() {
     const f = shQuote(PENDING_FILE), w = shQuote(PENDING_FILE + '.processing');
     execShell(`[ -f ${f} ] && mv -f ${f} ${w} && cat ${w}`, (out, _err, errno) => {
         if (errno !== 0 || !out) return;
-        let updated = [];
+        let updated = [], routesChanged = false;
         try {
             const perCat = {};
             out.split('\n').forEach(line => {
@@ -9223,11 +9349,14 @@ function importPendingSublist() {
             });
             Object.keys(perCat).forEach(cat => {
                 if (!profiles[cat] || !profiles[cat].url) return;          // category was deleted meanwhile
+                const previous = profiles[cat].nodes;
                 const ok = parseAndAppendNodes(cat, perCat[cat], null, true, true);
+                if (ok && _syncRouteNodes(profiles[cat], previous).changed) routesChanged = true;
                 if (ok) updated.push(cat);
             });
             if (updated.length) {
                 saveProfiles();
+                if (routesChanged) writeFileB64(SETTINGS_FILE, utoa(JSON.stringify(advSettings)));
                 renderProfiles();
                 _refreshIfPolicyGroupsUsed();
                 showToast(t('toast_sublist_updated', { cats: updated.join(', ') }), 'success');

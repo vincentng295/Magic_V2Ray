@@ -1910,11 +1910,10 @@ extras  uri, name, exclude</pre>
 
                 <div class="edit-item-field">
                     <label data-i18n="lbl_outbound_tag">outboundTag</label>
-                    <select id="rule-outbound">
-                        <option value="proxy" data-i18n="opt_outbound_proxy">proxy</option>
-                        <option value="direct" data-i18n="opt_outbound_direct">direct</option>
-                        <option value="block" data-i18n="opt_outbound_block">block</option>
-                    </select>
+                    <details id="rule-outbound">
+                        <summary></summary>
+                        <div class="outbound-options"></div>
+                    </details>
                 </div>
             </div>
         </div>
