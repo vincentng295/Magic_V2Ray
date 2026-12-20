@@ -1868,6 +1868,27 @@ textarea::placeholder { color: var(--md-outline); }
 .edit-item-field select {
     cursor: pointer;
 }
+#rule-outbound summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+}
+#rule-outbound summary::-webkit-details-marker { display: none; }
+#rule-outbound summary::after { content: '▷'; float: right; font-weight: bold; }
+#rule-outbound[open] > summary::after,
+#rule-outbound details[open] > summary::after { content: '▽'; }
+.outbound-options { max-height: 40vh; overflow-y: auto; }
+.outbound-options .btn-menu-trigger {
+    width: 100%;
+    min-height: 40px;
+    font-size: 16px;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+.outbound-options details button { padding-inline-start: 20px; }
+.outbound-options button[aria-pressed="true"] { color: var(--md-primary); font-weight: bold; }
+
 .edit-item-field input::placeholder { color: var(--md-outline); }
 
 .edit-item-field textarea {
