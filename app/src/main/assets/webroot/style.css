@@ -2935,6 +2935,7 @@ textarea.pro-config-input {
 }
 
 #dns-leak-warning { margin-bottom: 16px; }
+#tether-offload-warning { margin: 0 0 16px; }
 
 /* ===== App wallpaper (App settings → Background image) ===== */
 html.has-bg body { background-color: transparent; }

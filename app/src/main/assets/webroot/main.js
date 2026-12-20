@@ -5054,6 +5054,7 @@ function bindSettingsToFormView() {
     document.getElementById('set-networkmode').value = advSettings.networkMode ?? 0;
     refreshUpstreamIfaceOptions(advSettings.upstreamIface);
     document.getElementById('set-allowtether').checked = advSettings.allowTether !== false;
+    updateTetherOffloadWarning();
     document.getElementById('set-rootengine').value = advSettings.rootEngine === 'bpf2socks' ? 'bpf2socks' : 'tun';
     document.getElementById('set-bypassvpn').checked = advSettings.bypassVpnService !== false;
     migrateLanBypassSetting();
@@ -5183,6 +5184,28 @@ function sanitizeUpstreamIface(raw) {
 // Fills the dropdown with "Auto" plus the interfaces currently present.
 // A saved name that is not up right now is still listed (marked) so opening
 // the tab never silently rewrites the user's choice to "auto".
+// Hardware tethering offload forwards hotspot traffic in the SoC/modem and never reaches netfilter, so clients are
+// neither proxied nor counted (see docs/DEVELOPMENT.md, section 13). Android keeps the user's choice in
+// Settings.Global "tether_offload_disabled" (1 = off; unset/0 = on when the device supports it). Root mode only: the
+// remote WebUI has no shell (the command fails -> warning stays hidden) and non-root routes tethering differently.
+function updateTetherOffloadWarning() {
+    const box = document.getElementById('tether-offload-warning');
+    if (!box) return;
+    const tetherOn = document.getElementById('set-allowtether')?.checked;
+    if (MV_NONROOT || !tetherOn) { box.style.display = 'none'; return; }
+    // The APK bridge reads it through the Android API (no root shell). Other hosts (KernelSU WebUI) fall back to `settings`.
+    if (typeof ksu === 'object' && typeof ksu.tetherOffloadDisabled === 'function') {
+        let v = '?';
+        try { v = String(ksu.tetherOffloadDisabled()).trim(); } catch (e) { /* unreadable: stay hidden */ }
+        box.style.display = (v !== '1' && v !== '?') ? '' : 'none';
+        return;
+    }
+    execShell('settings get global tether_offload_disabled', (out, err, errno) => {
+        const stillWanted = !MV_NONROOT && document.getElementById('set-allowtether')?.checked;
+        box.style.display = (errno === 0 && out !== '1' && stillWanted) ? '' : 'none';
+    });
+}
+
 function refreshUpstreamIfaceOptions(selected, onBuilt) {
     const sel = document.getElementById('set-upstreamiface');
     if (!sel) return;

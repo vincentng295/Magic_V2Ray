@@ -650,6 +650,22 @@ final class KsuBridge {
         return android.os.Build.VERSION.SDK_INT;
     }
 
+    /**
+     * The tethering hardware acceleration (offload) switch of Developer options: Settings.Global
+     * "tether_offload_disabled". "1" = switched off, "0" or "" (never set) = on if the device supports it,
+     * "?" = could not be read. Global settings are readable by any app, so no root shell is needed. The key is
+     * fixed on purpose: the WebUI cannot use this to read other settings.
+     */
+    @JavascriptInterface
+    public String tetherOffloadDisabled() {
+        try {
+            String v = android.provider.Settings.Global.getString(ctx.getContentResolver(), "tether_offload_disabled");
+            return v == null ? "" : v.trim();
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
     /** Switches between root and non-root mode; the old engine is stopped first. */
     @JavascriptInterface
     public void setMode(final String mode) {

@@ -413,8 +413,9 @@
                     </div>
                     <div class="setting-item-row toggle-row">
                         <label for="set-allowtether"><span data-i18n="lbl_allowtether">Allow Tether from Proxy</span><small data-i18n="desc_allowtether">Route tethered/hotspot clients through the proxy. Disable to let them bypass the proxy and use the direct connection.</small></label>
-                        <input type="checkbox" id="set-allowtether" checked>
+                        <input type="checkbox" id="set-allowtether" checked onchange="updateTetherOffloadWarning()">
                     </div>
+                    <div class="hosts-panel-warn" id="tether-offload-warning" style="display:none;" data-i18n="warn_tether_offload">Tethering hardware acceleration (offload) looks enabled. It forwards hotspot traffic in hardware and bypasses the proxy, so clients may skip the proxy or lose their connection, especially while the screen is off. Turn it off in Developer options → Tethering hardware acceleration.</div>
                     <div class="setting-item-row toggle-row">
                         <label for="set-bypassvpn"><span data-i18n="lbl_bypassvpn">Bypass VpnService</span><small data-i18n="desc_bypassvpn">Let VpnService handle packets first (tun0 / tun+). Only the VPN app's own outgoing traffic is then handled by Xray.</small></label>
                         <input type="checkbox" id="set-bypassvpn" checked>
