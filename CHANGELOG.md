@@ -1,4 +1,4 @@
-# Magic V2Ray v7.1.5 Release Notes
+# Magic V2Ray v7.1.6 Release Notes
 
 Patches for Magic V2Ray v7.1:
 
@@ -11,6 +11,8 @@ Patches for Magic V2Ray v7.1:
 - **IPv6 disabled:** the radio uid (1001) is now exempt from the IPv6 drop, as it already is for IPv4. Carrier IMS (VoLTE / SMS) is often IPv6-only, and dropping it could stop the phone from re-registering IMS after its data connection was rebuilt.
 - Since `localdns` and `gateway.local` are now dynamic, there is no longer any need to perform a soft restart of `xray-core`- an action that previously caused issues on certain ROMs.
 - Fetch update information and download new version now will goes through proxy as well.
+- **Auto upstream interface always pins Xray.** The physical interface is queried from Android and Xray is pinned to it, which also fixes custom ROMs that set up Android's default-network rules incorrectly. The separate "Auto (Workaround)" option is gone; a saved value of it is treated as Auto.
+- **Xray runs as uid 9999 again** (nobody, below the app range), so Doze / Battery Saver rules that exempt system uids treat it like a system process. Rules left by the previous uid are removed on upgrade.
 
 ## Fixes
 
@@ -28,7 +30,7 @@ Patches for Magic V2Ray v7.1:
   - Hotspot / tethering is supported through tc filters and has not been tested on most devices. Forwarded traffic on an interface without the filters is rejected, not leaked.
   - ICMP is not proxied. Ping requests are answered on the device itself, so a reply does **not** prove the destination is reachable. Root shells are not affected.
   - Changes to Exclude Apps take effect after restarting the engine.
-- **Auto (Workaround) upstream interface.** For custom ROMs that set up Android's default-network rules incorrectly, leaving Xray with no route or on the wrong interface. The physical interface is queried from Android and Xray is pinned to it.
+- ~~**Auto (Workaround) upstream interface.** For custom ROMs that set up Android's default-network rules incorrectly, leaving Xray with no route or on the wrong interface. The physical interface is queried from Android and Xray is pinned to it.~~ (replaced by v7.1.6)
 - **Experimental desktop client for Windows.** The same control board in a native WebView2 window, with TUN mode, an installer, tray controls, startup scheduling, subscription updates, geo database management, latency and traffic tabs.
 
 ## Improvements
