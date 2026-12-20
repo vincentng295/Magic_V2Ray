@@ -50,7 +50,7 @@
 #define APP_DATA_DIR   "/data/data"
 #define RT_TABLES_PATH "/data/misc/net/rt_tables"
 
-/* pref of the `uidrange MV_XRAY_UID lookup <upstream table>` rule (only present while an upstream interface is pinned) */
+/* pref of the `uidrange MV_XRAY_UID lookup <upstream table>` rule (always present while a physical network exists) */
 #define RULE_PRIORITY  1000
 /* backup `uidrange MV_XRAY_UID lookup <iface table>`: after netd's default rule (31000), before unreachable (32000) */
 #define RULE_BACKUP_PRIORITY 31500

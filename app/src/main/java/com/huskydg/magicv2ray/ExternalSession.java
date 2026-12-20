@@ -526,7 +526,8 @@ final class ExternalSession {
             if (net.has("lanProxyCidrs") && !CIDR_LIST_RE.matcher(net.getString("lanProxyCidrs")).matches()) net.remove("lanProxyCidrs");
             if (net.has("upstreamIface")) {
                 String u = net.getString("upstreamIface");
-                if (!u.equals("auto") && !IFACE_RE.matcher(u).matches()) net.remove("upstreamIface");
+                if (u.equals("auto_workaround")) net.put("upstreamIface", "auto");   // removed option, same as auto
+                else if (!u.equals("auto") && !IFACE_RE.matcher(u).matches()) net.remove("upstreamIface");
             }
             JSONArray bi = inNet == null ? null : inNet.optJSONArray("bypassIfaces");
             if (bi != null) {

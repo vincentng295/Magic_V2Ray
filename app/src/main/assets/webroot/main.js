@@ -734,7 +734,7 @@ function validateCustomConfig(text) {
     }
     if (tunIn.tag !== 'tun-in') warnings.push(t('pro_warn_tun_tag'));
 
-    // There is no fwmark any more: xray runs as its own uid (999909999), which the tun rules always bypass.
+    // There is no fwmark any more: xray runs as its own uid (9999), which the tun rules always bypass.
     // A sockopt.mark = 255 left over from a config.v3.json would send the socket to netId 255 (no such network),
     // so it is only warned about here and removed from the saved config.
     const dialing = outbounds.filter(o => o && o.protocol !== 'blackhole' && o.protocol !== 'dns');
@@ -5171,13 +5171,14 @@ function saveNetworkSettingsForm() {
 
 // ===== Upstream network interface =====
 // advSettings.upstreamIface: "auto" (default) or an interface name. Read by
-// service.sh (query_settings upstreamIface), which pins Xray's own egress
-// (fwmark 255) to that interface's routing table. IFNAMSIZ is 16 incl. NUL,
-// so a name is at most 15 chars; the charset matches service.sh's check.
+// the native service (iface.c), which always pins Xray's own egress
+// (ip rule uidrange <xray uid> lookup <table>) to the physical network
+// ("auto") or to that interface's routing table. IFNAMSIZ is 16 incl. NUL,
+// so a name is at most 15 chars; the charset matches the native check.
+// "auto_workaround" (the removed "Auto (Workaround)" option) is now plain "auto".
 function sanitizeUpstreamIface(raw) {
     const v = String(raw || '').trim();
-    if (!v || v.toLowerCase() === 'auto') return 'auto';
-    if (v === 'auto_workaround') return v;
+    if (!v || v.toLowerCase() === 'auto' || v === 'auto_workaround') return 'auto';
     return /^[A-Za-z0-9_.-]{1,15}$/.test(v) ? v : 'auto';
 }
 
@@ -5217,12 +5218,8 @@ function refreshUpstreamIfaceOptions(selected, onBuilt) {
         auto.value = 'auto';
         auto.textContent = t('upstream_iface_auto');
         sel.appendChild(auto);
-        const workaround = document.createElement('option');
-        workaround.value = 'auto_workaround';
-        workaround.textContent = t('upstream_iface_auto_workaround');
-        sel.appendChild(workaround);
         const list = names.slice();
-        if (want !== 'auto' && want !== 'auto_workaround' && !present.has(want)) list.push(want);
+        if (want !== 'auto' && !present.has(want)) list.push(want);
         list.forEach(name => {
             const o = document.createElement('option');
             o.value = name;

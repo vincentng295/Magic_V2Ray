@@ -82,11 +82,26 @@ int get_active_interface(char *out, size_t cap)
 }
 
 /* ---- xray's egress: `ip rule pref RULE_PRIORITY uidrange MV_XRAY_UID lookup <table of the upstream>` ----
- * xray has no fwmark any more: it runs as MV_XRAY_UID (a uid no VPN covers) and is RETURNed first in XRAY_MARK.
- * With the upstream on "auto" nothing else is needed: its sockets follow netd's default network. Only when an
- * interface is pinned (settings "upstreamIface") the rule below sends xray out of that interface's table. */
+ * xray has no fwmark any more: it runs as MV_XRAY_UID and is RETURNed first in XRAY_MARK. A VPN's uidrange rule
+ * covers that uid too, so the rule below is ALWAYS installed (settings "upstreamIface": auto = the physical network
+ * Android reports, or a pinned interface name); at pref 1000 it comes before every VPN rule. */
+
+/* rules of builds that ran xray as MV_XRAY_LEGACY_UID: drop them on upgrade without a reboot */
+static void remove_legacy_uid_rules(void)
+{
+    static const uint32_t prefs[] = { RULE_PRIORITY, RULE_BACKUP_PRIORITY };
+    for (int i = 0; i < 2; i++) {
+        nl_rule r4 = NL_RULE(AF_INET), r6 = NL_RULE(AF_INET6);
+        r4.has_uid = r6.has_uid = true;
+        r4.uid_lo = r4.uid_hi = r6.uid_lo = r6.uid_hi = MV_XRAY_LEGACY_UID;
+        r4.pref = r6.pref = prefs[i];
+        nl_rule_del_all(&r4); nl_rule_del_all(&r6);
+    }
+}
+
 void remove_uid_rule(void)
 {
+    remove_legacy_uid_rules();
     nl_rule r4 = NL_RULE(AF_INET), r6 = NL_RULE(AF_INET6);
     r4.has_uid = r6.has_uid = true; r4.uid_lo = r4.uid_hi = r6.uid_lo = r6.uid_hi = MV_XRAY_UID;
     r4.pref = r6.pref = RULE_PRIORITY;
@@ -102,7 +117,7 @@ static bool uid_rule_present(int fam, int table)
     return nl_uid_rule_exists(fam, RULE_PRIORITY, MV_XRAY_UID, table);
 }
 
-/* iface == NULL / "" : no rule (xray follows the default network). Returns 0 when the wanted state holds. */
+/* iface == NULL / "" : no rule (no physical network at all). Returns 0 when the wanted state holds. */
 int apply_uid_rule(const char *iface)
 {
     if (!iface || !*iface) { remove_uid_rule(); return 0; }
@@ -168,42 +183,37 @@ static int fallback_upstream(char *out, size_t cap)
     return 0;
 }
 
-/* default-network interface, else whatever usable network netd already has */
-static int auto_upstream(char *out, size_t cap)
-{
-    if (get_active_interface(out, cap) == 0) return 0;
-    if (fallback_upstream(out, cap) == 0) {
-        char m[96]; snprintf(m, sizeof m, "no default network yet, using %s as upstream", out);
-        why("%s", m);
-        return 0;
-    }
-    return -1;
-}
-
-/* ---- "auto_workaround": always pin xray to the physical network Android itself reports ----
- * For ROMs / VPN setups where netd's default rule is missing or misleading. app_process takes about a second, so
- * it runs outside g_lock and the answer is cached. */
+/* ---- "auto": always pin xray to the physical network Android itself reports ----
+ * (this is what the former "Auto (Workaround)" did; it is now the only auto mode). Covers ROMs / VPN setups where
+ * netd's default rule is missing or misleading, and keeps xray off every VPN's uidrange. app_process takes about a
+ * second, so it runs outside g_lock and the answer is cached. */
 static pthread_mutex_t g_real_mu = PTHREAD_MUTEX_INITIALIZER;
 static char g_real[IF_NAMESIZE];
 static int64_t g_real_at;
 
-static bool is_workaround(void)
+/* "auto_workaround" is the value of the removed option: it means auto now */
+static bool want_is_auto(const char *want)
+{
+    return !want[0] || !strcmp(want, "auto") || !strcmp(want, "auto_workaround");
+}
+
+static bool is_auto_mode(void)
 {
     char want[64];
     settings_query("upstreamIface", want, sizeof want);
-    return !strcmp(want, "auto_workaround");
+    return want_is_auto(want);
 }
 
 void real_iface_refresh(void)
 {
     char apk[512], res[64] = "";
     char act[64];
-    /* normal mode only needs Java for the backup rule, once netd offers nothing */
-    if (!is_workaround() && (get_active_interface(act, sizeof act) == 0 || fallback_upstream(act, sizeof act) == 0)) return;
+    /* a pinned interface only needs Java for the backup rule, once netd offers nothing */
+    if (!is_auto_mode() && (get_active_interface(act, sizeof act) == 0 || fallback_upstream(act, sizeof act) == 0)) return;
     bool ok = find_apk(apk, sizeof apk) &&
               run_app_main(apk, "com.huskydg.magicv2ray.GetRealInterface", NULL, NULL, 8000, res, sizeof res);
     u_trim(res);
-    if (!ok) log_msg("auto (workaround): GetRealInterface failed");
+    if (!ok) log_msg("auto: GetRealInterface failed");
     if (strlen(res) >= IF_NAMESIZE || !strncmp(res, "tun", 3) || !strcmp(res, TUN_NAME) || !if_nametoindex(res)) res[0] = 0;
     pthread_mutex_lock(&g_real_mu);
     snprintf(g_real, sizeof g_real, "%s", res);
@@ -212,14 +222,17 @@ void real_iface_refresh(void)
 }
 
 /* cached answer if it still has a default route, else the best network netd has set up */
-static int workaround_upstream(char *out, size_t cap)
+static int auto_upstream(char *out, size_t cap)
 {
     pthread_mutex_lock(&g_real_mu);
     snprintf(out, cap, "%s", g_real);
     pthread_mutex_unlock(&g_real_mu);
-    if (out[0] && table_usable(table_for_iface(out))) return 0;
+    if (out[0] && table_usable(table_for_iface(out))) { g_why[0] = 0; return 0; }
     out[0] = 0;
-    return fallback_upstream(out, cap);
+    if (fallback_upstream(out, cap) < 0) return -1;
+    char m[96]; snprintf(m, sizeof m, "no usable interface from Android, using %s from netd's tables", out);
+    why("%s", m);
+    return 0;
 }
 
 /* refresh on network events; on idle ticks only when empty (5 s) or old (60 s) */
@@ -243,6 +256,7 @@ static nl_rule backup_rule(int fam)
 
 void remove_backup_rule(void)
 {
+    remove_legacy_uid_rules();
     nl_rule r4 = backup_rule(AF_INET), r6 = backup_rule(AF_INET6);
     nl_rule_del_all(&r4); nl_rule_del_all(&r6);
 }
@@ -251,7 +265,7 @@ void remove_backup_rule(void)
 static void apply_backup_rule(void)
 {
     char ifn[64] = "";
-    if (get_active_interface(ifn, sizeof ifn) < 0 && workaround_upstream(ifn, sizeof ifn) < 0) return;
+    if (get_active_interface(ifn, sizeof ifn) < 0 && auto_upstream(ifn, sizeof ifn) < 0) return;
     int idx = !strcmp(ifn, TUN_NAME) ? -1 : table_for_iface(ifn);
     if (idx < 0) return;
     int fams[] = { AF_INET, AF_INET6 };
@@ -292,15 +306,14 @@ void print_netinfo(void)
     printf("interface=%s\nipv4=%s\nipv6=%s\n", ifn, v4, v6);
 }
 
-/* "upstreamIface": auto/absent follows the default network; a name pins it,
- * falling back to auto when that interface has no table right now. */
+/* "upstreamIface": auto/absent = the physical network Android reports; a name pins it, falling back to auto when
+ * that interface has no table right now. */
 static char g_upstream_warned[64];
 int get_upstream_interface(char *out, size_t cap)
 {
     char want[64];
     settings_query("upstreamIface", want, sizeof want);
-    if (!want[0] || !strcmp(want, "auto")) { g_upstream_warned[0] = 0; return auto_upstream(out, cap); }
-    if (!strcmp(want, "auto_workaround")) { g_upstream_warned[0] = 0; return workaround_upstream(out, cap); }
+    if (want_is_auto(want)) { g_upstream_warned[0] = 0; return auto_upstream(out, cap); }
     for (const char *p = want; *p; p++)
         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
               *p == '_' || *p == '.' || *p == '-')) {
@@ -319,26 +332,20 @@ int get_upstream_interface(char *out, size_t cap)
     return auto_upstream(out, cap);
 }
 
-/* Interface the uid rule must point at: the pinned one; with "auto" none (empty) as long as netd has a default
- * network. While it has none (Wi-Fi -> mobile handover) the best network netd already set up is used, otherwise
- * xray would have no route out at all and its validation probes would stall the radio (see fallback_upstream). */
+/* Interface the uid rule must point at: the pinned one, otherwise (auto, or a pinned name that is not usable) the
+ * physical network Android reports, else the best network netd already set up (Wi-Fi -> mobile handover, see
+ * fallback_upstream). The rule is always installed; -1 only when there is no network at all. */
 static int rule_target(char *out, size_t cap)
 {
     char want[64];
     out[0] = 0;
     settings_query("upstreamIface", want, sizeof want);
-    if (!strcmp(want, "auto_workaround")) return workaround_upstream(out, cap);   /* always pinned */
-    if (want[0] && strcmp(want, "auto")) {          /* pinned (or invalid / unavailable: get_upstream falls back to auto) */
-        char act[64];
+    if (!want_is_auto(want)) {                       /* pinned */
         int r = get_upstream_interface(out, cap);
         if (r == 0 && !strcmp(out, want)) return 0;  /* pinned and usable */
-        out[0] = 0;
-        if (get_active_interface(act, sizeof act) == 0) return 0;   /* fell back to auto and a default exists: no rule */
-        return fallback_upstream(out, cap) == 0 ? 0 : -1;
+        out[0] = 0;                                  /* invalid / unavailable: auto below */
     }
-    char act[64];
-    if (get_active_interface(act, sizeof act) == 0) return 0;
-    return fallback_upstream(out, cap) == 0 ? 0 : -1;
+    return auto_upstream(out, cap);
 }
 
 int refresh_uid_rule(void)
@@ -366,7 +373,7 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
     char new_act[64] = "", new_up[64] = "";
     if (get_active_interface(new_act, sizeof new_act) < 0) new_act[0] = 0;
     if (rule_target(new_up, sizeof new_up) < 0) new_up[0] = 0;   /* "" = no uid rule needed / no network */
-    if (is_workaround() && new_up[0]) snprintf(new_act, sizeof new_act, "%s", new_up);
+    if (is_auto_mode() && new_up[0]) snprintf(new_act, sizeof new_act, "%s", new_up);
 
     if (!strcmp(new_act, cur_act) && !strcmp(new_up, cur_up)) {
         /* netd/IpClient may have flushed addresses during a reconnect */
@@ -387,7 +394,7 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
         return;
     }
     if (strcmp(new_up, cur_up)) {
-        log_msg("upstream interface changed: %s -> %s", cur_up[0] ? cur_up : "none (default network)", new_up[0] ? new_up : "none (default network)");
+        log_msg("upstream interface changed: %s -> %s", cur_up[0] ? cur_up : "none", new_up[0] ? new_up : "none");
         if (apply_uid_rule(new_up) == 0) snprintf(cur_up, cap, "%s", new_up);
         else g_retry_fast = true;                    /* table not published yet: try again in 2 s */
     }
@@ -421,12 +428,13 @@ static void monitor_main(int stop_fd)
 
     real_iface_refresh();
     pthread_mutex_lock(&g_lock);
+    remove_legacy_uid_rules();
     apply_backup_rule();
     if (get_active_interface(cur_act, sizeof cur_act) < 0) cur_act[0] = 0;
     if (rule_target(cur_up, sizeof cur_up) < 0) cur_up[0] = 0;
-    if (is_workaround() && cur_up[0]) snprintf(cur_act, sizeof cur_act, "%s", cur_up);
+    if (is_auto_mode() && cur_up[0]) snprintf(cur_act, sizeof cur_act, "%s", cur_up);
     if (cur_act[0] || cur_up[0]) {
-        log_msg("initial active interface: %s, upstream: %s", cur_act[0] ? cur_act : "none", cur_up[0] ? cur_up : "none (default network)");
+        log_msg("initial active interface: %s, upstream: %s", cur_act[0] ? cur_act : "none", cur_up[0] ? cur_up : "none");
         if (apply_uid_rule(cur_up) != 0) cur_up[0] = 0;
         ula_apply(cur_act);
     } else log_msg("no active interface at startup");

@@ -18,7 +18,7 @@
 #define BPF_CONFIG   RUN_DIR "/bpf2socks.json"
 #define BPF_PIDFILE  RUN_DIR "/bpf2socks.pid"
 #define BPF_PORT     65532
-#define BPF_GID      MV_XRAY_UID   /* the bridge bypasses its own gid: it must not be 0, or every gid 0 process would */
+#define BPF_GID      MV_XRAY_BPF_GID   /* the bridge bypasses its own gid: it must not be 0 (or 9999), or every gid 0 / nobody process would */
 #define BPF_MAX_UIDS 1024
 #define BPF_TOKEN6   "fd7a:7374:6572:6973::"   /* bpf2socks default tokenIpv6Prefix, /64 */
 

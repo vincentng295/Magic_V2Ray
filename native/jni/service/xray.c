@@ -316,7 +316,7 @@ static pid_t spawn_xray(int *dns_fd_out)
     mv_priv pv;
     /* bpf2socks forces every UDP :53 packet into the bridge BEFORE its uid bypass, so xray's own lookups (localdns)
      * would loop back into xray. Only its gid bypass runs earlier: share the bridge's gid in that engine. */
-    gid_t xgid = use_tun ? MV_XRAY_GID : MV_XRAY_UID;
+    gid_t xgid = use_tun ? MV_XRAY_GID : MV_XRAY_BPF_GID;
     bool drop = mv_priv_prepare(&pv, MV_XRAY_UID, xgid) == 0;
     if (!drop) log_msg("no ambient capabilities on this kernel (%s): xray keeps running as root", strerror(errno));
 

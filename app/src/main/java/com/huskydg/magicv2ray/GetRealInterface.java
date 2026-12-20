@@ -7,7 +7,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 
 /**
- * Root mode, upstream "Auto (Workaround)": prints the interface of the physical (non-VPN) network that Xray
+ * Root mode, upstream "Auto": prints the interface of the physical (non-VPN) network that Xray
  * should be pinned to, or an empty line when there is none.
  *
  *   CLASSPATH=<app.apk> app_process /system/bin com.huskydg.magicv2ray.GetRealInterface

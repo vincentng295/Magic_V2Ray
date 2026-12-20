@@ -163,11 +163,11 @@ let advSettings = {
     // interface list (see applyBypassIfaceForm in main.js).
     bypassVpnService: true,
     // Network tab, "Upstream network interface". The interface Xray's own
-    // egress is pinned to (uid 999909999 -> that interface's table, see iface.c apply_uid_rule).
-    // "auto" (default) = follow the system's default network and re-pin on
-    // every handover; anything else is an interface name such as wlan0 or
-    // rmnet_data0. If the named interface is not up, service.sh falls back
-    // to auto. Read by service.sh (query_settings upstreamIface).
+    // egress is pinned to (uid 9999 -> that interface's table, see iface.c apply_uid_rule).
+    // "auto" (default) = always pinned to the physical network Android reports
+    // and re-pinned on every handover; anything else is an interface name such
+    // as wlan0 or rmnet_data0. If the named interface is not up, the service
+    // falls back to auto. Read by the native service (settings upstreamIface).
     upstreamIface: "auto",
     // Network tab, "Bypass LAN". Space-separated CIDRs the user UNticked, i.e.
     // the LAN/private/special-use ranges that are sent into Xray instead of

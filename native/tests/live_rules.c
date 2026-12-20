@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <assert.h>
 /* live test (needs root): gcc -D_GNU_SOURCE -o /tmp/live_rules native/tests/live_rules.c native/jni/service/netlink.c && unshare -n /tmp/live_rules */
-#define U 999909999u
+#define U 9999u
 int main(void){
   nl_rule r = NL_RULE(AF_INET); r.has_uid = true; r.uid_lo = r.uid_hi = U; r.table = 1002; r.pref = 1000;
   assert(!nl_uid_rule_exists(AF_INET,1000,U,1002));

@@ -34,7 +34,7 @@ The UI is an **HTML/JS WebUI** rendered in a WebView (`app/src/main/assets/webro
 | **proxy_control** | Client applet that sends a verb (`start`, `stop`, `status`, …) to the service's control FIFO. The WebUI always drives the engine through this. |
 | **xraytun0** | TUN device used by the default (`tun`) root engine. |
 | **bpf2socks** | eBPF-to-SOCKS bridge (submodule `native/bpf2socks`), installed as `MODDIR/bin/bpf2socks`; used by the experimental root engine of the same name (§6.5). |
-| **XRAY UID** | Xray runs as uid `999909999` (gid 0), a user that never exists. This uid is what makes Xray bypass the tun (there is **no fwmark** since v7.0). |
+| **XRAY UID** | Xray runs as uid `9999` (nobody, gid 0), just below the app range and inside the system-uid range 0-9999 that Doze / Battery Saver exempt. This uid is what makes Xray bypass the tun (there is **no fwmark** since v7.0). Builds before this change used `999909999`; their rules are removed on upgrade. |
 | **External session** | A temporary node/settings request from another app or website (`magicv2ray://connect`, see `API.md`). |
 | **ksu bridge** | `window.ksu` JS object (`KsuBridge.java`), a KernelSU-WebUI-compatible API implemented by the APK so the same webroot works everywhere. |
 
@@ -58,7 +58,7 @@ The UI is an **HTML/JS WebUI** rendered in a WebView (`app/src/main/assets/webro
               │ ipt.c / netlink.c                │
               │ iptables + ip rule               │
               ▼                                  ▼
-            xray (uid 999909999) ◄── config.v3.json ──► Xray-core fork (core/xray-core)
+            xray (uid 9999) ◄── config.v3.json ──► Xray-core fork (core/xray-core)
 ```
 
 **Golden rule:** the WebUI never talks to iptables or Xray directly. It writes files in DATADIR (settings, `config.v3.json`) and then calls `proxy_control <verb>`; the engine (service daemon or `MagicVpnService`) reads those files.
@@ -173,7 +173,7 @@ This section describes the default `tun` engine (for `bpf2socks`, see §6.5). Ro
    mangle OUTPUT                              mangle PREROUTING
    └─► XRAY_MARK                              └─► HOTSPOT_PREROUTING   (only when "Allow tethering" is on)
         1. jump XRAY_EXCLUDE_APP  (excluded uids: ACCEPT → never marked)
-        2. uid 999909999 (xray)   RETURN      ← the ONLY thing that lets xray bypass the tun
+        2. uid 9999 (xray)   RETURN      ← the ONLY thing that lets xray bypass the tun
         3. -o <bypass iface>      RETURN
         4. DNS (tcp/udp :53, dst ≠ loopback) → MARK, RETURN     (DNS capture)
         5. dst in LAN-bypass list RETURN
@@ -185,9 +185,9 @@ This section describes the default `tun` engine (for `bpf2socks`, see §6.5). Ro
    ip rule pref 1010: fwmark 0x40000000/0x40000000 → table 100
    table 100: default dev xraytun0  (+ blackhole route, metric 4000, so marked packets are dropped, not leaked, while the tun is down)
           ▼
-      xraytun0  ──►  Xray tun-in  ──►  routing / DNS / outbounds  ──►  socket owned by uid 999909999
+      xraytun0  ──►  Xray tun-in  ──►  routing / DNS / outbounds  ──►  socket owned by uid 9999
                                                                           │
-                                           (optional) ip rule pref 1000: uidrange 999909999 → upstream interface table
+                                           (optional) ip rule pref 1000: uidrange 9999 → upstream interface table
                                                                           ▼
                                                                   physical network (wlan0 / rmnet*)
 ```
@@ -196,13 +196,13 @@ Important points:
 
 * **`PROXY_MARK` is a single dedicated bit (bit 30).** It is set with `--set-xmark BIT/BIT` and matched with `fwmark BIT/BIT`, so netd's own mark bits (netId, "explicitly selected", permission bits) survive. Do not replace it with a plain `mark 1`: apps that bind to a `Network` (GMS, Play Store) break.
 * **No fwmark 255 any more** (removed in v7.0). The old `sockopt.mark = 255` is stripped from configs (`config.v2.json` → `config.v3.json`); leftover marks in a Professional-mode config are reported and removed on save.
-* **Xray bypass = uid `999909999`.** Because that uid never exists as an app, no VPN (`tun0`, Tailscale, …) has a `uidrange` rule covering it, so Xray's sockets cannot be looped into another VPN. `runas` runs node probes under the same uid.
-* **Auto (Workaround)** (`upstreamIface = auto_workaround`): for custom ROMs that don't set up netd's default-network rule correctly (`fwmark 0x0/0xffff iif lo`), leaving Xray with no route or on the wrong interface. The daemon asks `GetRealInterface` (app_process) for the physical interface and **always** installs the pref `1000` uid rule to it.
+* **Xray bypass = uid `9999`.** A VPN's `uidrange` rule (`tun0`, Tailscale, …) spans the whole user and therefore covers 9999, so Xray's sockets would be looped into it unless the pref `1000` uid rule (below) is always installed; it sits before every VPN rule. `runas` runs node probes under the same uid.
+* **Auto** (`upstreamIface = auto`, the default; the old `auto_workaround` value means the same): the daemon asks `GetRealInterface` (app_process) for the physical interface and **always** installs the pref `1000` uid rule to it (`from all uidrange 9999 lookup <iface table>`, v4 + v6). A named interface pins the same rule to that interface instead (falling back to Auto while it is not up). This also covers custom ROMs that don't set up netd's default-network rule correctly (`fwmark 0x0/0xffff iif lo`).
   * `GetRealInterface` skips VPN, restricted and non-INTERNET networks, then scores: validated > active > Ethernet > Wi-Fi > cellular. It prints the interface name, or an empty line.
-  * `iface.c` calls it outside `g_lock` and caches the answer: refreshed on route/rule events and `reapply`; on idle ticks after 60 s (5 s while empty).
+  * `iface.c` calls it outside `g_lock` and caches the answer: refreshed on route/rule events and `reapply`; on idle ticks after 60 s (5 s while empty). A pinned interface runs it only when netd offers no network.
   * If the cached interface has no default route (or Java fails), `fallback_upstream()` picks one from netd's tables.
-* **Backup rule** (all upstream modes): `uidrange 999909999 lookup <iface>` at pref `31500`, between netd's default rule (31000) and `unreachable` (32000). The interface is the default network, else the last Java answer, else netd's tables; with none the previous rule stays. In normal modes `GetRealInterface` runs only when netd offers no network. Removed on service shutdown.
-* **Other ip rules** (pref): `1000` uid→upstream table (only when an upstream interface is pinned or Auto (Workaround) is selected), `1010` fwmark → table 100, `5000` `iif lo` goto `6000`, `5010` `iif xraytun0` lookup main (suppress prefix length 0), `5020` `iif xraytun0` goto `6000`, `5025` bypass destinations → main, `5030` LAN source ranges → table 100 (tethering), `6000` no-op landing point. IPv6 mirrors the same prefs when enabled; otherwise IPv6 is made unreachable/dropped.
+* **Backup rule** (all upstream modes): `uidrange 9999 lookup <iface>` at pref `31500`, between netd's default rule (31000) and `unreachable` (32000). The interface is the default network, else the last Java answer, else netd's tables; with none the previous rule stays. Removed on service shutdown.
+* **Other ip rules** (pref): `1000` uid→upstream table (always, while a physical network exists), `1010` fwmark → table 100, `5000` `iif lo` goto `6000`, `5010` `iif xraytun0` lookup main (suppress prefix length 0), `5020` `iif xraytun0` goto `6000`, `5025` bypass destinations → main, `5030` LAN source ranges → table 100 (tethering), `6000` no-op landing point. IPv6 mirrors the same prefs when enabled; otherwise IPv6 is made unreachable/dropped.
 * **Hotspot / tethering:** `HOTSPOT_PREROUTING` marks forwarded traffic that did not come from `xraytun0` (TCP/UDP/ICMP for v4); `5030` rules route tethered LAN sources to table 100; a `nat PREROUTING` rule DNATs tethered DNS (port 53) to `1.1.1.1` so it enters the tun and is hijacked by Xray; TCP MSS is clamped on `-o xraytun0`.
 * **Filter table:** `FORWARD` accepts anything entering/leaving the tun; `OUTPUT` REJECTs (tcp-reset) apps with uid ≥ `HIDE_UID_LO` (except Xray and the app itself) from reaching the proxy inbound `127.17.1.3:808` and the plain pool `127.18.0.0/16:80`; `XRAY_EXCLUDE_TUN` drops excluded uids bound to `xraytun0` (`SO_BINDTODEVICE` leak).
 * **Hold/release:** `XRAY_HOLD` / `XRAY_HOLD_OUT` rules reject traffic during restarts (fail-closed). `root_direct_window()` temporarily lets uid 0 bypass the blackhole so `dnsjson` can resolve outbound domains while the tun is down.
@@ -247,11 +247,11 @@ hotspot client ─► tc ingress/egress ─► bpf2socks bridge ─► (same)
 | `service/tether.c` | Hotspot: attaches the pinned tc programs, reply routes, forward guard |
 | `service/xray.c` | Skips tun creation; switching engines does a full stop/start with traffic held |
 
-**Lifecycle.** Xray starts first, then `apply_routing_rules()` starts the bridge (gid `999909999`). The bridge is considered up if it is still running after 1.5 s. If it cannot start, Xray is stopped so the status is never a false "running". If it exits later, the daemon only logs it; restart the engine.
+**Lifecycle.** Xray starts first, then `apply_routing_rules()` starts the bridge (gid `999909999`, `MV_XRAY_BPF_GID`). The bridge is considered up if it is still running after 1.5 s. If it cannot start, Xray is stopped so the status is never a false "running". If it exits later, the daemon only logs it; restart the engine.
 
-**Policy.** UIDs `999909999`, `1001` and excluded apps bypass the bridge. uid `0` does not: netd lives there and sends the system DNS and Private DNS (DoT) of every app, so those go through xray like the tun path does. The exclude list is read when the bridge starts, so changes need the bridge to be restarted. Bypass interfaces, LAN CIDRs and `networkMode` are passed as ignored interfaces and CIDRs.
+**Policy.** UIDs `9999`, `1001` and excluded apps bypass the bridge. uid `0` does not: netd lives there and sends the system DNS and Private DNS (DoT) of every app, so those go through xray like the tun path does. The exclude list is read when the bridge starts, so changes need the bridge to be restarted. Bypass interfaces, LAN CIDRs and `networkMode` are passed as ignored interfaces and CIDRs.
 
-**Private DNS.** Both engines call `dns_nat_apply()` (the bridge skips LAN destinations; the tun path relies on the DNS capture of `XRAY_MARK`, which marks the packet in `mangle` before this `nat` rule rewrites it, and the re-route keeps the mark): `nat/OUTPUT` chain `XRAY_DNS_NAT` DNATs UDP/TCP 53 to a still-bypassed private range (`10/8`, `100.64/10`, `169.254/16`, `172.16/12`, `192.168/16`) to `1.1.1.1`. Not rewritten: uids `999909999` and `1001`, the Magic V2Ray app (uid `0`, i.e. netd, is rewritten), Exclude apps, `lo` and the bypass interfaces. The chain is dropped by `clear_routing_rules()`.
+**Private DNS.** Both engines call `dns_nat_apply()` (the bridge skips LAN destinations; the tun path relies on the DNS capture of `XRAY_MARK`, which marks the packet in `mangle` before this `nat` rule rewrites it, and the re-route keeps the mark): `nat/OUTPUT` chain `XRAY_DNS_NAT` DNATs UDP/TCP 53 to a still-bypassed private range (`10/8`, `100.64/10`, `169.254/16`, `172.16/12`, `192.168/16`) to `1.1.1.1`. Not rewritten: uids `9999` and `1001`, the Magic V2Ray app (uid `0`, i.e. netd, is rewritten), Exclude apps, `lo` and the bypass interfaces. The chain is dropped by `clear_routing_rules()`.
 
 **IPv6 token route.** The connect hooks rewrite IPv6 destinations into `fd7a:7374:6572:6973::/64`. `bpf.c` installs `local <prefix> dev lo` when the bridge starts and removes it in `bpf_stop()`, with or without a hotspot. IPv4 needs no route because all of `127.0.0.0/8` is already local.
 
@@ -267,7 +267,7 @@ hotspot client ─► tc ingress/egress ─► bpf2socks bridge ─► (same)
 
 * IPv6 marked requests follow `ip -6 rule` pref `900` to table `909999` (fixed), which holds `local default dev lo`. No IPv6 NAT is needed.
 * IPv4 cannot use a private table: `icmp_reply()` will not send from an address that is not in the `local` table, so the ping gets no reply. Keep NAT for IPv4.
-* `OUTPUT` leaves real: UIDs `999909999`, `0`, `1001`, `lo`, the ignored interfaces and the LAN CIDRs. Test from a non-root shell.
+* `OUTPUT` leaves real: UIDs `9999`, `0`, `1001`, `lo`, the ignored interfaces and the LAN CIDRs. Test from a non-root shell.
 * Apps in Exclude Apps are **not** exempted yet; they also get fake replies.
 * Only echo requests are matched (ICMP type 8, ICMPv6 type 128), so NDP and ICMP errors are untouched.
 * `clear_routing_rules()` and `module/uninstall.sh` remove the chains, rule and table.
@@ -472,7 +472,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 | `enableIPv6ULA` | `false` | **Native.** ULA decoy address on the active interface (`ula.c`), both root engines. The `default` route (metric 9999) goes into that interface's own table, with no extra table or rule. Xray sees it too, so without native IPv6 its IPv6 dials go to the decoy and fail |
 | `networkMode` | `0` | **Native.** `0` all networks, `1` Wi-Fi/Ethernet only, `2` mobile only (non-root: re-establishes tunnel per network) |
 | `allowTether` | `true` | **Native.** Enables `HOTSPOT_PREROUTING` marking, `5030` rules, tethered-DNS DNAT |
-| `upstreamIface` | `"auto"` | **Native.** Pins Xray's egress via uid rule (`1000`); `auto` follows the default network; `auto_workaround` always pins the interface reported by `GetRealInterface` |
+| `upstreamIface` | `"auto"` | **Native.** Pins Xray's egress via uid rule (`1000`), always; `auto` pins the interface reported by `GetRealInterface` (legacy `auto_workaround` = `auto`), a name pins that interface |
 | `lanProxyCidrs` | `""` | **Native.** Space-separated LAN ranges the user *unticked* (sent into Xray); empty = all of `LAN_BYPASS_CIDRS` bypassed. Replaces legacy `includeLan` (migrated by `migrateLanBypassSetting`) |
 | `bypassVpnService` | `true` | Adds `tun+` to the bypass-interface list (`bypassIface.txt`) |
 | `shizukuShareWifi`, `shizukuShareUsb`, `shizukuShareAuto` | `true`, `false`, `false` | Non-root hotspot sharing via Shizuku |
@@ -507,7 +507,7 @@ sequenceDiagram
     participant K as KsuBridge / RootShell
     participant PC as proxy_control applet
     participant S as service daemon (control.c)
-    participant X as xray (uid 999909999)
+    participant X as xray (uid 9999)
     participant N as kernel (ipt/netlink)
 
     UI->>UI: convert_uri_to_xray_json(), finalizeConfigDns()
@@ -560,10 +560,10 @@ sequenceDiagram
     participant S as service
     participant X as xray
     NL->>S: default network changed
-    opt upstreamIface = auto_workaround
+    opt upstreamIface = auto (or pinned interface without a network)
         S->>S: GetRealInterface (app_process), cache result
     end
-    S->>S: re-pin uid rule (if upstream = auto), reapply ULA
+    S->>S: re-pin uid rule (always), reapply ULA
     Note over S,X: xray keeps running, no restart
 ```
 
@@ -594,7 +594,7 @@ sequenceDiagram
 ## 16. Open questions (to verify on a device)
 
 - [ ] **Fake ICMP echo (`bpf2socks`).** Verify IPv6 (including ROM `rpfilter` rules in `ip6tables raw`), hotspot clients and IPv4 on a device (§6.5).
-- [ ] **`process` rules in root mode.** Mechanism is known (fork reads `/proc/net/*` as uid `999909999` with ambient capabilities, §6.4), but whether SELinux/ROM policy allows that read on every device, and the behavior for tethered clients (`ErrNotLocal`, no match), needs an on-device check.
+- [ ] **`process` rules in root mode.** Mechanism is known (fork reads `/proc/net/*` as uid `9999` with ambient capabilities, §6.4), but whether SELinux/ROM policy allows that read on every device, and the behavior for tethered clients (`ErrNotLocal`, no match), needs an on-device check.
 - [ ] **Hotspot on root mode.** Documented path is mark in `HOTSPOT_PREROUTING` + table 100; hardware tethering offload bypasses netfilter, so clients may not be proxied or counted on some devices (`H` line of the Traffic Monitor shows interface totals).
 - [ ] Settings keys that are persisted but not in `advSettings` (theme, remote WebUI, notification traffic): not enumerated.
 - [ ] A test strategy for the Xray fork patches (only the DNS commit ships unit tests: `app/dns/dns_internal_test.go`, `dns_test.go`, `infra/conf/dns_test.go`).
