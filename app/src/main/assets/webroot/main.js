@@ -1390,13 +1390,7 @@ function processImport() {
     if (!input) return showToast(t('toast_empty_import'), "error");
 
     if (input.startsWith('http://') || input.startsWith('https://')) {
-        let domain;
-        try {
-            domain = new URL(input).hostname;
-        } catch (e) {
-            return showToast(t('toast_invalid_sub'), "error");
-        }
-        fetchSubscription(domain, input);
+        if (!_importSubscriptionUrl(input)) return;
     } else {
         const xrayConfigs = extractUrisFromText(input);
         parseAndAppendNodes("Manual", xrayConfigs, null);
@@ -1408,16 +1402,48 @@ function processImport() {
 // Categories whose subscription is being fetched right now. Shown by
 // renderProfiles() as a category with a loading row under it, instead of a
 // full-screen overlay: the page stays usable while the fetch runs.
-const _subFetching = new Set();
+const _subFetching = new Map(); // category -> URL, including imports that haven't created a profile yet
 
 function _endSubFetch(category, render = true) {
     _subFetching.delete(category);
     if (render) renderProfiles();
 }
 
+// The hostname is only a suggested display name. Two different links can
+// share it, including when the first request is still in flight.
+function _importSubscriptionUrl(url) {
+    let link;
+    try { link = new URL(url); }
+    catch (e) { showToast(t('toast_invalid_sub'), 'error'); return false; }
+
+    function sameLink(other) {
+        if (!other) return false;
+        try { return new URL(other).href === link.href; } catch (e) { return false; }
+    }
+    for (const pending of _subFetching.values()) {
+        if (sameLink(pending)) return true;
+    }
+    const existing = Object.keys(profiles).find(c => sameLink(profiles[c]?.url));
+    if (existing) {
+        showConfirm(t('confirm_refresh_sub', { name: existing }), { okText: t('menu_reload') }).then(ok => {
+            if (ok && sameLink(profiles[existing]?.url)) reloadCategory(existing);
+        });
+    } else {
+        fetchSubscription(_freeSubscriptionName(link.hostname), url);
+    }
+    return true;
+}
+
+function _freeSubscriptionName(host) {
+    let name = host, i = 2;
+    while (name in profiles || _subFetching.has(name)) name = `${host} (${i++})`;
+    return name;
+}
+
 async function fetchSubscription(category, url, isReload = false) {
     if (_subFetching.has(category)) return;   // this category is already being fetched
-    _subFetching.add(category);
+    const original = profiles[category], originalUrl = original?.url;
+    _subFetching.set(category, url);
     renderProfiles();
 
     const socks = await _socksIfRunning();
@@ -1426,12 +1452,12 @@ async function fetchSubscription(category, url, isReload = false) {
     // unconditionally, which let any on-path attacker substitute the
     // subscription body — and subscription content reaches a root shell.
     // Hosts with a self-signed certificate can opt out per subscription.
-    const allowInsecure = profiles[category]?.insecure === true;
+    const allowInsecure = original?.insecure === true;
     if (allowInsecure) {
         showToast(t('toast_sub_insecure_warn'), 'info');
     }
 
-    const userAgent = (profiles[category]?.useragent || "").trim() || DEFAULT_SUB_USERAGENT;
+    const userAgent = (original?.useragent || "").trim() || DEFAULT_SUB_USERAGENT;
 
     // Made by the app (HttpBridge): the system trust store validates https, and the URL, the
     // user agent and the flag never pass through a shell.
@@ -1470,6 +1496,9 @@ async function fetchSubscription(category, url, isReload = false) {
         // Drop the loading row first; parseAndAppendNodes renders the result
         // (or, when nothing usable came back, the placeholder just disappears).
         _endSubFetch(category, false);
+        // The user can rename, replace or delete a category while the request is in flight.
+        if (original && (profiles[category] !== original || original.url !== originalUrl)) return renderProfiles();
+        if (!original && profiles[category]) category = _freeSubscriptionName(category);
         categoryExpandedState[category] = true;   // show the full node list
         if (!parseAndAppendNodes(category, extractUrisFromText(parsedContent), url, isReload)) {
             categoryExpandedState[category] = false;
@@ -2117,7 +2146,7 @@ function renderProfiles() {
     container.appendChild(_mkDirectNodeItem());
     const categories = Object.keys(profiles).filter(c => profiles[c]?.nodes?.length > 0 || profiles[c]?.custom || _subFetching.has(c));
     // A brand-new subscription has no entry in `profiles` until its nodes arrive.
-    _subFetching.forEach(c => { if (!categories.includes(c)) categories.push(c); });
+    for (const c of _subFetching.keys()) if (!categories.includes(c)) categories.push(c);
     if (categories.length === 0) {
         const p = document.createElement('p');
         p.style.cssText = "color: var(--text-muted); font-size:14px; text-align:center; padding: 24px 0;";
@@ -4212,10 +4241,7 @@ function importFromText(raw) {
     if (!text) { showToast(t('toast_clipboard_empty'), 'error'); return 0; }
 
     if (/^https?:\/\/\S+$/i.test(text)) {
-        let domain;
-        try { domain = new URL(text).hostname; }
-        catch (e) { showToast(t('toast_invalid_sub'), 'error'); return 0; }
-        fetchSubscription(domain, text);
+        _importSubscriptionUrl(text);
         return 0;
     }
 
