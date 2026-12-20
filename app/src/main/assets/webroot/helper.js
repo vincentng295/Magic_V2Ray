@@ -1,3 +1,17 @@
+// Normalize vless/vmess/trojan outbound settings: Xray-core 26.x uses flat
+// settings; older saved configs still carry settings.vnext[0] / settings.servers[0].
+function _flatOutboundSettings(outbound) {
+    const s = (outbound && outbound.settings) || {};
+    if (Array.isArray(s.vnext) && s.vnext[0]) {
+        const v = s.vnext[0], u = (v.users && v.users[0]) || {};
+        return Object.assign({ address: v.address, port: v.port }, u);
+    }
+    if (Array.isArray(s.servers) && s.servers[0]) {
+        return Object.assign({}, s.servers[0]);
+    }
+    return s;
+}
+
 // Happy Eyeballs (RFC 8305) for freedom outbounds ("proxy" in no-proxy mode
 // and "direct"). When a domain resolves to several IPs (UseIP), Xray races
 // IPv4/IPv6 connection attempts instead of waiting for each one to time out.
@@ -1335,15 +1349,12 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
             outbound = {
                 tag: "proxy",
                 protocol: "vmess",
+                // Flat settings (Xray-core 26.x removed "vnext"/"users").
                 settings: {
-                    vnext: [{
-                        address: c.add,
-                        port: +c.port,
-                        users: [{ 
-                            id: c.id, 
-                            alterId: +c.aid || 0 
-                        }]
-                    }]
+                    address: c.add,
+                    port: +c.port,
+                    id: c.id,
+                    alterId: +c.aid || 0
                 },
                 streamSettings: {
                     network: c.net || "tcp",
@@ -1435,13 +1446,14 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
             outbound = {
                 tag: "proxy",
                 protocol: proto,
-                settings: proto === 'trojan' 
-                    ? { servers: [{ address: host, port, password: user }] }
+                // Flat settings (Xray-core 26.x removed "vnext"/"servers" for these).
+                settings: proto === 'trojan'
+                    ? { address: host, port, password: user }
                     // VLESS Encryption (post-quantum, XTLS/Xray-core#5067): the
                     // outbound-side counterpart of the inbound `decryption`
                     // field. Empty/absent means the feature is off — same as
                     // the previous hardcoded "none".
-                    : { vnext: [{ address: host, port, users: [{ id: user, encryption: p.get('encryption') || "none", flow: p.get('flow') || undefined }] }] },
+                    : { address: host, port, id: user, encryption: p.get('encryption') || "none", flow: p.get('flow') || undefined },
                 streamSettings: { 
                     network: net, 
                     security: sec,
@@ -2460,8 +2472,8 @@ function convert_outbound_to_uri(outbound) {
 
     try {
         if (proto === 'vmess') {
-            const vnext = outbound.settings.vnext[0];
-            const user  = vnext.users[0];
+            const vnext = _flatOutboundSettings(outbound);
+            const user  = vnext;
             const tls   = ss.tlsSettings || {};
             const netSettings = ss[`${net}Settings`] || ss.wsSettings || {};
 
@@ -2524,17 +2536,14 @@ function convert_outbound_to_uri(outbound) {
 
         if (proto === 'vless' || proto === 'trojan') {
             let user, host, port;
+            const flat = _flatOutboundSettings(outbound);
             if (proto === 'vless') {
-                const vnext = outbound.settings.vnext[0];
-                user = vnext.users[0].id;
-                host = vnext.address;
-                port = vnext.port;
+                user = flat.id;
             } else {
-                const srv = outbound.settings.servers[0];
-                user = srv.password;
-                host = srv.address;
-                port = srv.port;
+                user = flat.password;
             }
+            host = flat.address;
+            port = flat.port;
 
             const q = {};
             q.type = net;
@@ -2604,9 +2613,9 @@ function convert_outbound_to_uri(outbound) {
             }
 
             if (proto === 'vless') {
-                const flow = outbound.settings.vnext[0].users[0].flow;
+                const flow = flat.flow;
                 if (flow) q.flow = flow;
-                const enc = outbound.settings.vnext[0].users[0].encryption;
+                const enc = flat.encryption;
                 if (enc && enc !== 'none') q.encryption = enc;
             }
 
