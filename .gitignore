@@ -4,6 +4,8 @@
 /module/bin/*/xhuskydg_helper
 /module/bin/*/xhuskydg_helper.version
 /module/bin/*/busybox
+/module/bin/*/bpf2socks
+/module/bin/*/busybox.version
 
 # Android app
 /app/src/main/jniLibs/
