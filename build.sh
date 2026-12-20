@@ -41,7 +41,8 @@
 # own key, or put them (plus MV_KEYSTORE_BASE64) in MV2R_KEYSTORE.env (see
 # MV2R_KEYSTORE_env.example); otherwise the debug key is used.
 # NDK: $ANDROID_NDK_HOME (or ANDROID_NDK_LATEST_HOME / ANDROID_NDK_ROOT),
-# else ./android-ndk-r23b. Override the netd xtables lock with MV_XTABLES_LOCK.
+# else ./android-ndk-r23b. busybox and bpf2socks need NDK r27+; they pick the newest r27+ NDK found
+# (also under <sdk>/ndk/*), whatever ANDROID_NDK_HOME says. Override the netd xtables lock with MV_XTABLES_LOCK.
 #
 set -euo pipefail
 
@@ -184,6 +185,40 @@ find_ndk() {
     exit 1
 }
 
+# Major revision of an NDK directory (Pkg.Revision in source.properties), 0 if unknown.
+ndk_major() {
+    local r; r=$(sed -n 's/^Pkg.Revision *= *\([0-9]*\).*/\1/p' "$1/source.properties" 2>/dev/null | head -n 1)
+    echo "${r:-0}"
+}
+
+# Like find_ndk, but for parts that need a newer NDK (busybox: 16 KB pages; bpf2socks: the BPF object only fits
+# the 512-byte BPF stack with clang 18+, NDK r23's clang 12 overflows it). Scans every NDK we know about (the
+# usual environment variables, ./android-ndk-r23b, and <sdk>/ndk/* of ANDROID_HOME / ANDROID_SDK_ROOT /
+# local.properties / .toolchain) and prints the newest one whose major revision is >= $1.
+find_ndk_min() {
+    local min="$1" d sdk best="" bestrev=0 rev
+    local sdks=("${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$TOOLCHAIN_DIR/android-sdk")
+    sdk=$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null | head -n 1)
+    [[ -n "$sdk" ]] && sdks+=("$sdk")
+    local cands=("${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_LATEST_HOME:-}" "${ANDROID_NDK_ROOT:-}" "./android-ndk-r23b")
+    for sdk in "${sdks[@]}"; do
+        [[ -n "$sdk" && -d "$sdk/ndk" ]] || continue
+        for d in "$sdk"/ndk/*/; do cands+=("${d%/}"); done
+    done
+    for d in "${cands[@]}"; do
+        [[ -n "$d" && -d "$d/toolchains/llvm/prebuilt" ]] || continue
+        rev=$(ndk_major "$d")
+        if (( rev >= min && rev > bestrev )); then best="$d"; bestrev=$rev; fi
+    done
+    if [[ -z "$best" ]]; then
+        echo "an Android NDK r${min}+ is required here, but none was found (checked ANDROID_NDK_HOME, ANDROID_NDK_LATEST_HOME," >&2
+        echo "ANDROID_NDK_ROOT, ./android-ndk-r23b and <sdk>/ndk/*). Install one with ./build.sh --prepare, or:" >&2
+        echo "  sdkmanager \"ndk;27.3.13750724\"   (then export ANDROID_NDK_HOME=<sdk>/ndk/27.3.13750724)" >&2
+        exit 1
+    fi
+    echo "$best"
+}
+
 # native/curl is vendored (curl tool + libcurl + nghttp2/nghttp3/ngtcp2, see native/curl/README.md) and is
 # compiled into its own cached archive (build_curl_lib), so it is hashed separately from the helper sources.
 curl_src_hash() {
@@ -312,8 +347,10 @@ build_helper() {
 build_bpf2socks() {
     local arch="$1" dest="module/bin/$1" ndk
     [[ -f native/bpf2socks/Makefile ]] || { echo "native/bpf2socks is missing (run: git submodule update --init)" >&2; exit 1; }
-    ndk=$(realpath "$(find_ndk)")   # make -C changes directory
-    echo "==> building bpf2socks for ${arch}"
+    # The BPF object overflows the 512-byte BPF stack when compiled with the clang of old NDKs (r23: clang 12),
+    # so this needs r27+ (clang 18) even when ANDROID_NDK_HOME points at an older NDK used for the rest.
+    ndk=$(realpath "$(find_ndk_min 27)")   # make -C changes directory
+    echo "==> building bpf2socks for ${arch} (NDK: ${ndk})"
     ANDROID_NDK_HOME="$ndk" make -C native/bpf2socks android ABI="$arch" ANDROID_API=26 \
         ANDROID_LDFLAGS="$PAGE_LDFLAG"
     mkdir -p "$dest"
@@ -327,7 +364,7 @@ busybox_src_hash() {
     {
         find native/busybox native/busybox-jni -type f \( -name '*.c' -o -name '*.h' -o -name '*.S' -o -name '*.mk' \) \
             -not -path '*/.git/*' -print0 | sort -z | xargs -0 sha256sum
-        cat "$(find_ndk)/source.properties"
+        cat "$(find_ndk_min 27)/source.properties"
     } | sha256sum | cut -d' ' -f1
 }
 
@@ -335,13 +372,11 @@ build_busybox() {
     local arch="$1" root="$PWD"
     local dest="module/bin/${arch}"
     local vfile="${dest}/busybox.version"
-    local ndk hash; ndk=$(find_ndk); hash=$(busybox_src_hash)
+    local ndk hash; ndk=$(find_ndk_min 27); hash=$(busybox_src_hash)
     if [[ "$FORCE_UPDATE_BUSYBOX" != "1" && -x "${dest}/busybox" && -f "$vfile" && "$(cat "$vfile")" == "$hash" ]]; then
         echo "==> ${dest}/busybox is up to date, skipping build"
         return
     fi
-    local rev; rev=$(sed -n 's/^Pkg.Revision *= *\([0-9]*\).*/\1/p' "$ndk/source.properties")
-    (( ${rev:-0} >= 27 )) || { echo "busybox needs NDK r27+ (found r${rev:-?} at $ndk)" >&2; exit 1; }
     echo "==> building busybox for ${arch} (NDK: ${ndk})"
     local out="${root}/native/.build-busybox"
     # -C native/busybox: its Android.mk uses "-include include/autoconf.h" relative to that directory.
