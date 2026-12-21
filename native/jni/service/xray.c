@@ -151,6 +151,27 @@ static int config_to_fd(const char *path)
     return out;
 }
 
+/* fakeip <-> domain map of xray's FakeDNS. The service creates the anonymous file once and never closes it, so every
+ * xray it (re)starts inherits the same content and fake IPs that apps still cache keep resolving. */
+static int fakedns_maps_fd(void)
+{
+    static int fd = -1;                              /* callers hold the start/stop lock */
+    if (fd >= 0) return fd;
+#ifdef __NR_memfd_create
+    fd = (int)syscall(__NR_memfd_create, "fakedns-maps", 1u /* MFD_CLOEXEC */);
+#endif
+    if (fd < 0) {
+        char tmp[64];
+        snprintf(tmp, sizeof tmp, "/dev/.mv_fakedns.%d", (int)getpid());
+        fd = open(tmp, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd >= 0) unlink(tmp);
+    }
+    if (fd < 0) { log_msg("cannot create the fakedns map file: %s", strerror(errno)); return -1; }
+    int hi = fcntl(fd, F_DUPFD_CLOEXEC, 10);         /* above the fds the child dup2()s over */
+    if (hi >= 0) { close(fd); fd = hi; }
+    return fd;
+}
+
 /* The child sets oom_score_adj = -1000 itself right before the drop; this confirms it from the root side
  * (and retries once if the write did not take), so the log tells whether the kernel / lmkd can still kill xray. */
 static void oom_check(pid_t pid)
@@ -275,7 +296,7 @@ static int location_assets_open(void)
  * a successful exec closes it, so EOF there means "xray is running". */
 static pid_t spawn_xray(int *dns_fd_out)
 {
-    char xray[300], cfg[300], envfd[32], envasset[64], envdns[32];
+    char xray[300], cfg[300], envfd[32], envasset[64], envdns[32], envfake[40];
     *dns_fd_out = -1;
     bin(xray, sizeof xray, "xray");
     {   /* only the xray-core this helper was built with may run */
@@ -303,17 +324,21 @@ static pid_t spawn_xray(int *dns_fd_out)
     snprintf(envfd, sizeof envfd, "XRAY_TUN_FD=%d", tun);
     snprintf(envasset, sizeof envasset, "XRAY_LOCATION_ASSET=/proc/self/fd/%d", assetfd);
     if (dns_sv[1] >= 0) snprintf(envdns, sizeof envdns, "MV_DNS_SYSTEM_FD=%d", dns_sv[1]);
+    int fakefd = fakedns_maps_fd();                  /* stays open here: never close it */
+    if (fakefd >= 0) snprintf(envfake, sizeof envfake, "MV_FAKEDNS_MAPS_FD=%d", fakefd);
     int n = 0; while (environ[n]) n++;
-    char **env = malloc((n + 4) * sizeof *env);
+    char **env = malloc((n + 5) * sizeof *env);
     int m = 0;
     for (int i = 0; i < n; i++) {
         if (!strncmp(environ[i], "XRAY_LOCATION_ASSET=", 20) || !strncmp(environ[i], "XRAY_TUN_FD=", 12) ||
-            !strncmp(environ[i], "MV_DNS_SYSTEM_FD=", 17)) continue;
+            !strncmp(environ[i], "MV_DNS_SYSTEM_FD=", 17) ||
+            !strncmp(environ[i], "MV_FAKEDNS_MAPS_FD=", 19)) continue;
         env[m++] = environ[i];
     }
     if (tun >= 0) env[m++] = envfd;
     if (assetfd >= 0) env[m++] = envasset;
     if (dns_sv[1] >= 0) env[m++] = envdns;
+    if (fakefd >= 0) env[m++] = envfake;
     env[m] = NULL;
     char *argv[] = { xray, "run", "-c", "stdin:", "-format", "json", NULL };
     int out = log_fd();
@@ -342,6 +367,7 @@ static pid_t spawn_xray(int *dns_fd_out)
         if (tun >= 0) fcntl(tun, F_SETFD, 0);        /* the fds xray must inherit: the tun ... */
         if (assetfd >= 0) fcntl(assetfd, F_SETFD, 0);/* ... the geo database directory ... */
         if (dns_sv[1] >= 0) fcntl(dns_sv[1], F_SETFD, 0); /* ... and the system DNS socket */
+        if (fakefd >= 0) fcntl(fakefd, F_SETFD, 0); /* ... and the FakeDNS map */
         dup2(cfgfd, 0);                              /* config; dup2 clears CLOEXEC on the copy */
         if (out >= 0) { dup2(out, 1); dup2(out, 2); }
         (void)mv_oom_protect(0);                     /* oom_score_adj -1000, needs root: before the drop; verified below */
