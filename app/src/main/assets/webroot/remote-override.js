@@ -29,6 +29,20 @@
         return r && r.ok && Array.isArray(r.ips) ? r.ips.filter(function (x) { return typeof x === 'string' && x; }) : [];
     };
 
+    // Check HTTP / Check IP only (a real start is untouched): the device resolves the node's server names, as for
+    // TCPing, and they are pinned in the probe's dns.hosts. No shared deadline, and no DoH server names to wait for.
+    window._pinProbeDns = async function (configStr) {
+        var cfg = JSON.parse(configStr);
+        var dns = cfg.dns && typeof cfg.dns === 'object' ? cfg.dns : (cfg.dns = {});
+        var hosts = dns.hosts && typeof dns.hosts === 'object' ? dns.hosts : (dns.hosts = {});
+        await Promise.all(_collectOutboundDomains(cfg).map(async function (d) {
+            if (Object.prototype.hasOwnProperty.call(hosts, d)) return;   // user / built-in entry wins
+            var ips = await window._resolveDomainViaServers(d);
+            if (ips.length) hosts[d] = ips;
+        }));
+        return JSON.stringify(cfg);
+    };
+
     window._startProbeXray = async function (tmpFile, configB64) {
         var m = /\/(\d+)\.json$/.exec(String(tmpFile));
         if (!m) return '';
