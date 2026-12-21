@@ -81,7 +81,7 @@ final class RemoteWebServer {
     private static final String CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
             + "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
     /** Pages and scripts an anonymous visitor may fetch (the login screen and its icon, nothing else). */
-    private static final String[] ANON = {"/login.html", "/remote-login.js", "/remote-login.css", "/favicon.svg", "/favicon.png"};
+    private static final String[] ANON = {"/login.html", "/remote-login.js", "/remote-login.css", "/favicon.svg", "/favicon.png", "/apple-touch-icon.png"};
 
     interface Log {
         void log(String msg);
