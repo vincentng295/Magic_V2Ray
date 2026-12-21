@@ -12,7 +12,7 @@
 // may be (API level 2):
 //   freedom://localhost                            the built-in "no proxy" node (xray as a pure router)
 //   chain://localhost/?hopList=<urlencode(JSON array of node uris)>     a proxy chain of 2..16 hops, entry hop first
-//   policygroup://localhost/?type=<random|roundRobin|leastPing|leastLoad>&members=<urlencode(JSON array of node uris)>
+//   policygroup://localhost/?type=<random|roundRobin|leastPing|leastLoad|failover>&members=<urlencode(JSON array of node uris)>
 //                                                  2..256 nodes that xray load-balances with the strategy (API level 3)
 //   nodeid://<id>                                  one of the user's own nodes, alone or as a hop; only for a verified app that
 //                                                  was allowed to read nodes (ExternalNodes / ExternalNodeAccessActivity)

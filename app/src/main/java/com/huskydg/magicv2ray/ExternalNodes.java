@@ -63,7 +63,7 @@ final class ExternalNodes {
     static final int POLICY_MAX_MEMBERS = 256;
     static final int MAX_POLICY_URI = 1024 * 1024;
     /** Xray balancer strategies, the same four as a saved policy group. */
-    static final String[] POLICY_TYPES = {"random", "roundRobin", "leastPing", "leastLoad"};
+    static final String[] POLICY_TYPES = {"random", "roundRobin", "leastPing", "leastLoad", "failover"};
 
     static final int CHAIN_MIN_HOPS = 2;
     static final int CHAIN_MAX_HOPS = 16;

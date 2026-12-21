@@ -9093,7 +9093,8 @@ const POLICY_GROUP_TYPE_KEYS = {
     random: 'pg_type_random',
     roundRobin: 'pg_type_roundRobin',
     leastPing: 'pg_type_leastPing',
-    leastLoad: 'pg_type_leastLoad'
+    leastLoad: 'pg_type_leastLoad',
+    failover: 'pg_type_failover'
 };
 let currentEditingGroupId = null;
 

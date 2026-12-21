@@ -921,7 +921,7 @@ function _buildExtRuleOutbounds(settings) {
 // matters (group "1" must not swallow "11"), and a chain's earlier hops are tagged
 // `pghop-...` so it never joins the balancer by accident.
 const POLICY_GROUP_PREFIX = "group:";
-const POLICY_GROUP_TYPES = ["random", "roundRobin", "leastPing", "leastLoad"];
+const POLICY_GROUP_TYPES = ["random", "roundRobin", "leastPing", "leastLoad", "failover"];
 const POLICY_PROBE_URL = "https://www.google.com/generate_204";
 
 // Converts one saved node into 1 outbound (N for an N-hop chain), tagged `tag`.
@@ -946,23 +946,30 @@ function _nodeUriToTaggedOutbounds(rawUri, tag, hopTag, inner) {
 // Returns { outbounds, balancers, balancerTagById, observatory, burstObservatory }.
 function _buildPolicyGroupOutbounds(settings) {
     const result = {
-        outbounds: [], balancers: [], balancerTagById: {},
+        outbounds: [], balancers: [], balancerTagById: {}, rules: [],
         observatory: null, burstObservatory: null
     };
     const groups = settings && settings.policyGroupsResolved;
     if (!Array.isArray(groups) || groups.length === 0) return result;
 
     const inner = Object.assign({}, settings, { routingRules: [], routeNodeUris: null, policyGroupsResolved: null });
-    const pingSubjects = [];
-    const loadSubjects = [];
+    // Xray has a single observer feature: every group shares one.
+    const subjects = [];
+    let hasLoad = false;
+    let hasFailover = false;
 
     groups.forEach(g => {
         if (!g || !/^[A-Za-z0-9_-]+$/.test(String(g.id || '')) || !Array.isArray(g.uris)) return;
         const prefix = `pg-${g.id}-`;
+        const failover = g.type === "failover";
+        const memberTags = [];
         let count = 0;
         g.uris.forEach(uri => {
-            const outs = _nodeUriToTaggedOutbounds(uri, `${prefix}${count}`, `pghop-${g.id}-${count}`, inner);
+            // failover selects one member per balancer; the trailing dash stops "-1" matching "-10"
+            const memberTag = `${prefix}${count}` + (failover ? "-" : "");
+            const outs = _nodeUriToTaggedOutbounds(uri, memberTag, `pghop-${g.id}-${count}`, inner);
             if (!outs) return;
+            memberTags.push(memberTag);
             result.outbounds.push(...outs);
             count++;
         });
@@ -970,39 +977,59 @@ function _buildPolicyGroupOutbounds(settings) {
 
         const type = POLICY_GROUP_TYPES.includes(g.type) ? g.type : "random";
         const tag = `pgb-${g.id}`;
-        result.balancers.push({
-            tag: tag,
-            selector: [prefix],
-            // If every member is observed dead, fall back to the main node
-            // rather than dropping traffic.
-            fallbackTag: "proxy",
-            strategy: { type: type }
-        });
         result.balancerTagById[g.id] = tag;
-        if (type === "leastPing") pingSubjects.push(prefix);
-        if (type === "leastLoad") loadSubjects.push(prefix);
+        subjects.push(prefix);
+        if (type === "leastLoad") hasLoad = true;
+
+        if (!failover) {
+            result.balancers.push({
+                tag: tag,
+                selector: [prefix],
+                // If every member is observed dead, fall back to the main node
+                // rather than dropping traffic.
+                fallbackTag: "proxy",
+                strategy: { type: type }
+            });
+            return;
+        }
+
+        // failover: one balancer per member. A dead member falls back to a
+        // loopback outbound that re-enters routing and hits the next balancer.
+        hasFailover = true;
+        memberTags.forEach((memberTag, i) => {
+            const last = i === memberTags.length - 1;
+            const hop = `pgl-${g.id}-${i + 1}`;
+            result.balancers.push({
+                tag: i === 0 ? tag : `${tag}-f${i}`,
+                selector: [memberTag],
+                fallbackTag: last ? "proxy" : hop,
+                strategy: { type: "random" }
+            });
+            if (last) return;
+            result.outbounds.push({ protocol: "loopback", tag: hop, settings: { inboundTag: `${hop}-in` } });
+            result.rules.push({ type: "field", inboundTag: [`${hop}-in`], balancerTag: `${tag}-f${i + 1}` });
+        });
     });
 
-    // leastPing needs `observatory`, leastLoad needs `burstObservatory`.
-    // Xray accepts one of each, so every group of that type shares it.
-    if (pingSubjects.length) {
-        result.observatory = {
-            subjectSelector: pingSubjects,
-            probeUrl: POLICY_PROBE_URL,
-            probeInterval: "1m",
-            enableConcurrency: true
-        };
-    }
-    if (loadSubjects.length) {
+    if (!subjects.length) return result;
+    // random / roundRobin also need an observer because they have a fallbackTag.
+    if (hasLoad) {
         result.burstObservatory = {
-            subjectSelector: loadSubjects,
+            subjectSelector: subjects,
             pingConfig: {
                 destination: POLICY_PROBE_URL,
                 connectivity: "",
-                interval: "5m",
-                sampling: 10,
+                interval: hasFailover ? "10s" : "5m",
+                sampling: hasFailover ? 3 : 10,
                 timeout: "5s"
             }
+        };
+    } else {
+        result.observatory = {
+            subjectSelector: subjects,
+            probeUrl: POLICY_PROBE_URL,
+            probeInterval: hasFailover ? "10s" : "1m",
+            enableConcurrency: true
         };
     }
     return result;
@@ -2437,6 +2464,9 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
             ]
         }
     };
+
+    // Failover hops go first so that no other rule (e.g. port 53) catches the re-dispatched traffic.
+    fullConfig.routing.rules.unshift(...policyGroups.rules);
 
     // Active policy group: every rule that would send traffic to the main
     // `proxy` outbound goes through the group's balancer instead.

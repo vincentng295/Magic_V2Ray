@@ -331,7 +331,7 @@ policygroup://localhost/?type=<strategy>&members=<urlencode(JSON array of node u
 
 | Part | Meaning |
 |---|---|
-| `type` | `random` (default), `roundRobin`, `leastPing`, `leastLoad` |
+| `type` | `random` (default), `roundRobin`, `leastPing`, `leastLoad`, `failover` (members in order) |
 | `members` | 2 to 256 node URIs (`vless://`, `trojan://`, `ss://`, ...) or `nodeid://<id>` |
 
 - Members cannot be a `chain://`, `freedom://` or another group. `nodeid://` members follow the same rule as in a chain: only a verified app that was granted node access may use them; the user's real node is shown in the dialog but never returned to the app.
