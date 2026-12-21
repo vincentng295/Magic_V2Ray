@@ -81,6 +81,8 @@ int  tproxy_apply(int port, const tp_policy *p);
 void tproxy_clear(void);
 void tproxy_webui_sync(int port);
 void tproxy_root_direct(bool on);
+void tproxy_fake_icmp_attach(void);
+void fake_icmp_hs_iface(const char *ifn, bool ipv6, bool add);   /* routing.c */
 
 /* routing.c */
 int  apply_routing_rules(void);

@@ -623,6 +623,22 @@ static void fake_icmp_apply(const cfg_t *c, const char *const *ifaces, int n, co
     }
 }
 
+/* tproxy engine: hotspot interfaces are only known at run time (the AP may even be wlan0), so its monitor adds and
+ * removes the per-interface rules one by one, after the RETURNs that fake_icmp_apply() put in the chain. */
+void fake_icmp_hs_iface(const char *ifn, bool ipv6, bool add)
+{
+    ipt_spec r4 = SPEC(.in_if = ifn, .proto = IPPROTO_ICMP, .icmp = true, .icmp_type = ECHO_V4, .target = MVT_REDIRECT);
+    ipt_spec r6 = SPEC(.in_if = ifn, .proto = IPPROTO_ICMPV6, .icmp = true, .icmp_type = ECHO_V6, .target = MVT_MARK, .set_mark = ICMP_MARK, .set_mask = ICMP_MARK);
+    for (int f = 0; f < (ipv6 ? 2 : 1); f++) {
+        ipt_tx *t = ipt_tx_begin(f ? AF_INET6 : AF_INET, f ? "mangle" : "nat");
+        if (!t) continue;
+        const ipt_spec *r = f ? &r6 : &r4;
+        while (ipt_delete(t, ICMP_HS_CHAIN, r) == 0) {}
+        if (add) NOP(ipt_append(t, ICMP_HS_CHAIN, r));
+        commit(t, "fake icmp hotspot");
+    }
+}
+
 static void fake_icmp_clear(void)
 {
     static const struct { int fam; const char *table; } T[] = {
@@ -779,9 +795,8 @@ static int apply_tproxy_rules(const cfg_t *c, int tp_port)
         commit(t, "v4 filter (tproxy)");
     }
 
-    int n_hs = 0;
-    const char *const *hs = c->tether ? tether_selectors(&n_hs) : NULL;
-    fake_icmp_apply(c, ifaces, n, skip6, n6, hs, n_hs);
+    fake_icmp_apply(c, ifaces, n, skip6, n6, NULL, 0);
+    tproxy_fake_icmp_attach();          /* hotspot rules: the interfaces tproxy itself detected */
     setup_ula(c);
     return 0;
 }
