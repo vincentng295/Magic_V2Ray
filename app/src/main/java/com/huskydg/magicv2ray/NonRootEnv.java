@@ -627,7 +627,9 @@ final class NonRootEnv {
             mainOut.put("tag", "main");
             mainOut.put("protocol", "socks");
             mainOut.put("settings", new JSONObject().put("servers", new JSONArray().put(server)));
-            JSONObject block = new JSONObject().put("tag", "block").put("protocol", "blackhole");
+            JSONObject reject = new JSONObject().put("action", "block").put("delay", 0).put("logLevel", "none");
+            JSONObject block = new JSONObject().put("tag", "block").put("protocol", "freedom")
+                    .put("settings", new JSONObject().put("firewall", new JSONArray().put(reject)));
             cfg.put("outbounds", new JSONArray().put(mainOut).put(block));
 
             JSONArray rules = new JSONArray();

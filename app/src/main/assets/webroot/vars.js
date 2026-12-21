@@ -501,8 +501,8 @@ const customConfigTemplate = () => `{
     },
     {
       "tag": "block",
-      "protocol": "blackhole",
-      "settings": { "response": { "type": "http" } }
+      "protocol": "freedom",
+      "settings": { "firewall": [{ "action": "block", "delay": 0, "logLevel": "none", "reply": { "type": "http" } }] }
     }
   ],
   "routing": {

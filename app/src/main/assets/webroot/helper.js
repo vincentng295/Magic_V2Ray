@@ -2336,10 +2336,11 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 }
             },
             {
-                "protocol": "blackhole",
+                "protocol": "freedom",
                 "tag": "block",
                 "settings": {
-                    "response": { "type": "http" }
+                    // delay 0 + no log: same behavior as the old blackhole (firewall default delay is 30-90 s)
+                    "firewall": [{ "action": "block", "delay": 0, "logLevel": "none", "reply": { "type": "http" } }]
                 }
             },
             ...(hijackDns ? [{ "protocol": "dns", "tag": "dns-out" }] : []),

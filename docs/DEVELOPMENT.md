@@ -330,6 +330,10 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 4. Result is written (base64, via `writeFileB64`) to `config.v3.json`.
 5. WebUI calls `proxy_control start|reload|restart`.
 
+### The `block` outbound
+
+`block` is a `freedom` outbound with a catch-all `firewall` rule; the `blackhole` protocol is deprecated in Xray. It is defined in `helper.js`, `vars.js` (Professional-mode template) and `NonRootEnv.java` (hotspot bridge). Keep `delay: 0` (the default holds each blocked connection for 30-90 s) and never set `sockopt.dialerProxy` on it, because Xray then ignores `firewall` and the traffic goes out. User-supplied `blackhole` outbounds are still accepted.
+
 ### Security rules for WebUI code (enforced by CI)
 
 * Never interpolate untrusted values into `execShell(\`…\`)`; use `writeFileB64()` for file contents.
