@@ -5186,7 +5186,9 @@ function bindSettingsToFormView() {
     refreshUpstreamIfaceOptions(advSettings.upstreamIface);
     document.getElementById('set-allowtether').checked = advSettings.allowTether !== false;
     updateTetherOffloadWarning();
-    document.getElementById('set-rootengine').value = advSettings.rootEngine === 'bpf2socks' ? 'bpf2socks' : 'tun';
+    document.getElementById('set-rootengine').value =
+        (advSettings.rootEngine === 'bpf2socks' || advSettings.rootEngine === 'tproxy')
+            ? advSettings.rootEngine : 'tun';
     document.getElementById('set-bypassvpn').checked = advSettings.bypassVpnService !== false;
     migrateLanBypassSetting();
     renderLanBypassList();
@@ -5286,7 +5288,10 @@ function saveNetworkSettingsForm() {
     advSettings.enableIPv6 = document.getElementById('set-enableipv6').checked;
     advSettings.enableIPv6ULA = document.getElementById('set-enableipv6ula').checked;
     advSettings.allowTether = document.getElementById('set-allowtether').checked;
-    advSettings.rootEngine = document.getElementById('set-rootengine').value;
+    {
+        const re = document.getElementById('set-rootengine').value;
+        advSettings.rootEngine = (re === 'bpf2socks' || re === 'tproxy') ? re : 'tun';
+    }
     advSettings.bypassVpnService = document.getElementById('set-bypassvpn').checked;
     advSettings.lanProxyCidrs = collectLanProxyCidrs();
     delete advSettings.includeLan;

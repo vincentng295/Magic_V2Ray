@@ -2196,9 +2196,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     // Policy groups (routing.balancers) used by rules.
     const policyGroups = _buildPolicyGroupOutbounds(settings);
 
-    // bpf2socks root engine: the service recognises it by the flow account. The inbound keeps the tag
-    // "tun-in", so every routing and DNS-hijack rule applies to it unchanged.
+    // Root engine selection: bpf2socks (recognised by flow account) or tproxy (recognised by
+    // sockopt.tproxy === "tproxy"). Both keep tag "tun-in" so routing and DNS rules apply unchanged.
     const useBpf = !is_nonroot && settings.rootEngine === "bpf2socks";
+    const useTproxy = !is_nonroot && settings.rootEngine === "tproxy";
 
     const fullConfig = {
         log: { 
@@ -2246,6 +2247,24 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "enabled": settings.sniffing,
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
+                }
+            } : useTproxy ? {
+                "tag": "tun-in",
+                "port": 810,
+                "protocol": "dokodemo-door",
+                "settings": {
+                    "network": "tcp,udp",
+                    "followRedirect": true
+                },
+                "sniffing": {
+                    "enabled": settings.sniffing,
+                    "destOverride": sniffDestOverride,
+                    "routeOnly": settings.routeOnly
+                },
+                "streamSettings": {
+                    "sockopt": {
+                        "tproxy": "tproxy"
+                    }
                 }
             } : {
                 // Real device-wide traffic path (replaces hev-socks5-tunnel).
@@ -2394,9 +2413,14 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         });
     }
 
-    // bpf2socks hooks IPv6 even when it is switched off (the tun engine drops it in the firewall instead).
+    // bpf2socks hooks IPv6 even when it is switched off; tproxy keeps IPv6 :53 open for dns-out
+    // while blocking non-DNS IPv6 in both the firewall and Xray routing.
     if (useBpf && settings.enableIPv6 !== true) {
         fullConfig.routing.rules.unshift({ "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block" });
+    } else if (useTproxy && settings.enableIPv6 !== true) {
+        const blk6 = { "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block" };
+        if (hijackDns && fullConfig.routing.rules.length > 0) fullConfig.routing.rules.splice(1, 0, blk6);
+        else fullConfig.routing.rules.unshift(blk6);
     }
 
     if (policyGroups.observatory) fullConfig.observatory = policyGroups.observatory;

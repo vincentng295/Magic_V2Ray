@@ -66,6 +66,22 @@ void tether_guard(bool on);                    /* reject forwarded traffic excep
 int  tether_start(void);                       /* after the bridge is up; 0, or -1 when its tc programs are missing */
 void tether_stop(void);                        /* detach everything; the guard stays until tether_guard(false) */
 
+/* tproxy.c - the "tproxy" root engine (kernel xt_TPROXY + policy routing to lo) */
+#define TPROXY_PORT    810          /* default dokodemo-door TPROXY inbound port (helper.js) */
+typedef struct {
+    bool ipv6, tether;
+    int mode;                                          /* networkMode: 0 all, 1 Wi-Fi/Eth, 2 Mobile */
+    const char *const *bypass; int n_bypass;           /* outgoing interfaces left alone */
+    const char *const *mobile; int n_mobile;           /* cellular / 464xlat CLAT interface prefixes */
+    const char *const *skip4;  int n4;                 /* bypassed IPv4 LAN CIDRs */
+    const char *const *skip6;  int n6;                 /* bypassed IPv6 LAN CIDRs */
+} tp_policy;
+bool tproxy_config_port(int *port_out);                /* true: the active config wants TPROXY */
+int  tproxy_apply(int port, const tp_policy *p);
+void tproxy_clear(void);
+void tproxy_webui_sync(int port);
+void tproxy_root_direct(bool on);
+
 /* routing.c */
 int  apply_routing_rules(void);
 void webui_rules_sync(void);          /* routing.c: move the WebUI bypass rules to the port in webui_remote.json */

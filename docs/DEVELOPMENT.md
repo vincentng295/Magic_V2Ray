@@ -228,6 +228,15 @@ Important points:
 
 **Updating the fork:** rebase the 5 commits onto the new upstream tag, `go test ./app/dns/... ./infra/conf/...`, push `huskydg/xhuskydg`, bump the submodule pointer, rebuild with `./build.sh --update-xray`. Keep this table in sync.
 
+### 6.4b Root engine `tproxy` (experimental)
+
+Selected with **Root engine = TPROXY** (`rootEngine = "tproxy"`); root mode only. No TUN device: the kernel's `xt_TPROXY` hands marked packets to Xray's `dokodemo-door` inbound (tag `tun-in`, port `TPROXY_PORT` = 810, `sockopt.tproxy = "tproxy"`), so every routing / DNS rule keeps working unchanged. Implemented in `tproxy.c`:
+
+* **Local traffic** is filtered in `mangle/OUTPUT` (`XRAY_TP_OUT`): Xray itself (uid `9999`, plus the unique gid `MV_XRAY_BPF_GID` as a fallback on kernels < 4.3 without ambient capabilities), Exclude Apps, bypass interfaces, `networkMode`, radio (1001), clatd, IPsec/VoWiFi and the device's own addresses return unmarked; the rest is marked `PROXY_MARK`.
+* **Marked packets** match `ip rule pref 990 fwmark ... lookup 100` (`local default dev lo`) and re-enter `mangle/PREROUTING` (`XRAY_TP_PRE`) on `lo`, where `TPROXY` delivers them to the listener. Pref `990`/`995` stay ahead of the uid → upstream rule at pref `1000`.
+* **Hotspot clients** (`allowTether`) are intercepted only on detected AP/USB/BT-PAN interfaces, with a connected-subnet reply table (106). A netlink monitor keeps `XRAY_TP_LOCAL`, the hotspot hooks and the reply routes in sync on handovers.
+* IPv6 non-DNS traffic is dropped by `XRAY_TP_V6BLK` (and by a routing rule) while IPv6 is off.
+
 ### 6.5 Root engine `bpf2socks` (experimental)
 
 Selected with **Root engine** in the WebUI (`rootEngine`, default `tun`); root mode only. eBPF hooks redirect app sockets to the `bpf2socks` bridge, which forwards TCP/UDP to an Xray SOCKS inbound. There is no TUN device, `PROXY_MARK` or table 100. **ICMP is not carried**; echo requests are answered on the device (see **Fake ICMP echo** below).
@@ -468,7 +477,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 
 | Key | Default | Effect |
 |---|---|---|
-| `rootEngine`, `bpfToken` | `"tun"`, `""` | Root engine (`tun`/`bpf2socks`) and the generated bridge token (§6.5) |
+| `rootEngine`, `bpfToken` | `"tun"`, `""` | Root engine (`tun`/`tproxy`/`bpf2socks`) and the generated bridge token (§6.4b, §6.5) |
 | `enableIPv6` | `false` | **Native.** Adds v6 tun address, v6 mark rules; off = v6 unreachable/dropped |
 | `enableIPv6ULA` | `false` | **Native.** ULA decoy address on the active interface (`ula.c`), both root engines. The `default` route (metric 9999) goes into that interface's own table, with no extra table or rule. Xray sees it too, so without native IPv6 its IPv6 dials go to the decoy and fail |
 | `networkMode` | `0` | **Native.** `0` all networks, `1` Wi-Fi/Ethernet only, `2` mobile only (non-root: re-establishes tunnel per network) |

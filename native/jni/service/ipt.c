@@ -19,10 +19,31 @@
 /* NDK's kernel headers omit xt_TCPMSS.h (it collides with xt_tcpmss.h on
  * case-insensitive filesystems). The target payload is just this (stable ABI): */
 struct xt_tcpmss_info { uint16_t mss; };
+/* Same for xt_TPROXY.h / xt_socket.h: keep stable kernel ABI layouts inline so
+ * NDK sysroots on case-insensitive filesystems never miss uppercase headers. */
+struct mv_xt_tproxy_info_v0 { uint32_t mark_mask, mark_value, laddr; uint16_t lport; };
+struct mv_xt_tproxy_info_v1 {
+    uint32_t mark_mask, mark_value;
+    union { uint32_t all[4]; struct in_addr in; struct in6_addr in6; } laddr;
+    uint16_t lport;
+};
+_Static_assert(sizeof(struct mv_xt_tproxy_info_v0) == 16, "xt_tproxy_target_info ABI");
+_Static_assert(sizeof(struct mv_xt_tproxy_info_v1) == 28, "xt_tproxy_target_info_v1 ABI");
+struct mv_xt_socket_mtinfo1 { uint8_t flags; };
+enum { MV_XT_SOCKET_TRANSPARENT = 1 << 0, MV_XT_SOCKET_NOWILDCARD = 1 << 1 };
 #include <linux/netfilter_ipv4/ip_tables.h>
 #include <linux/netfilter_ipv4/ipt_REJECT.h>
 #include <linux/netfilter_ipv6/ip6_tables.h>
 #include <linux/netfilter_ipv6/ip6t_REJECT.h>
+
+#ifndef IPT_SO_GET_REVISION_MATCH
+#define IPT_SO_GET_REVISION_MATCH  (IPT_BASE_CTL + 2)
+#define IPT_SO_GET_REVISION_TARGET (IPT_BASE_CTL + 3)
+#endif
+#ifndef IP6T_SO_GET_REVISION_MATCH
+#define IP6T_SO_GET_REVISION_MATCH  (IP6T_BASE_CTL + 2)
+#define IP6T_SO_GET_REVISION_TARGET (IP6T_BASE_CTL + 3)
+#endif
 
 /* Android's iptables takes this lock around every change; so do we, to stay
  * serialised with netd. Verify the path on your ROM; if absent we skip it. */
@@ -173,6 +194,35 @@ static const ipt_backend BE_SOCK = { be_load, be_store };
 static const ipt_backend *BE = &BE_SOCK;
 void ipt_set_backend(const ipt_backend *b) { BE = b ? b : &BE_SOCK; }
 
+static int probe_ext(int family, const char *name, bool is_target, int min_rev, int max_rev)
+{
+    if (!name || !*name || min_rev < 0 || max_rev < min_rev || max_rev > 255) return -EINVAL;
+    if (BE != &BE_SOCK) return max_rev;   /* offline fake-kernel backend in unit tests */
+    const fam_t *f = family == AF_INET ? &F4 : &F6;
+    int opt = family == AF_INET
+        ? (is_target ? IPT_SO_GET_REVISION_TARGET : IPT_SO_GET_REVISION_MATCH)
+        : (is_target ? IP6T_SO_GET_REVISION_TARGET : IP6T_SO_GET_REVISION_MATCH);
+    int fd = socket(f->domain, SOCK_RAW | SOCK_CLOEXEC, IPPROTO_RAW);
+    if (fd < 0) return -errno;
+    int last_err = -ENOENT;
+    for (int r = max_rev; r >= min_rev; r--) {
+        struct xt_get_revision rev;
+        socklen_t len = sizeof rev;
+        memset(&rev, 0, sizeof rev);
+        snprintf(rev.name, sizeof rev.name, "%s", name);
+        rev.revision = (uint8_t)r;
+        if (getsockopt(fd, f->level, opt, &rev, &len) == 0) { close(fd); return r; }
+        last_err = -errno;
+    }
+    close(fd);
+    return last_err < 0 ? last_err : -ENOENT;
+}
+
+int ipt_probe_target(int family, const char *name, int min_rev, int max_rev)
+{ return probe_ext(family, name, true, min_rev, max_rev); }
+int ipt_probe_match(int family, const char *name, int min_rev, int max_rev)
+{ return probe_ext(family, name, false, min_rev, max_rev); }
+
 /* ================================================================ model === */
 
 typedef struct xchain xchain;
@@ -190,7 +240,7 @@ struct xchain {
     uint32_t first_off;
 };
 
-typedef struct { ipt_spec s; char in_if[24], out_if[24], src[64], dst[64], jump[32], dnat[48], mac[20]; } spec_store;
+typedef struct { ipt_spec s; char in_if[24], out_if[24], src[64], dst[64], jump[32], dnat[48], mac[20], tproxy[64]; } spec_store;
 enum { OP_NEW, OP_FLUSH, OP_DEL_CHAIN, OP_APPEND, OP_INSERT, OP_DELETE, OP_ZERO, OP_ZERO_SRC, OP_ZERO_DST, OP_DEL_MAC, OP_PURGE_SRC, OP_PURGE_DST,
        OP_DEDUP_CHAIN, OP_DEDUP_RULE };
 struct op { int kind; char chain[32]; int pos; spec_store sp; };
@@ -588,7 +638,7 @@ static int add_match(buf_t *b, const char *name, uint8_t rev, const void *data, 
     struct xt_entry_match *m = (struct xt_entry_match *)p;
     m->u.match_size = sz; snprintf(m->u.user.name, sizeof m->u.user.name, "%s", name);
     m->u.user.revision = rev;
-    memcpy(m->data, data, dl);
+    if (dl) memcpy(m->data, data, dl);
     return 0;
 }
 static int add_target(buf_t *b, const char *name, uint8_t rev, const void *data, size_t dl)
@@ -649,10 +699,28 @@ static int build_rule(ipt_tx *t, const ipt_spec *s, xrule *out)
         struct xt_mark_mtinfo1 d = { s->mark_val, s->mark_mask ? s->mark_mask : 0xffffffffu, s->mark_inv };
         if ((rc = add_match(&b, "mark", 1, &d, sizeof d)) < 0) goto fail;
     }
-    if (s->owner) {
+    if (s->owner || s->gid_owner) {
         struct xt_owner_match_info d; memset(&d, 0, sizeof d);
-        d.uid_min = s->uid_lo; d.uid_max = s->uid_hi; d.match = XT_OWNER_UID; d.invert = s->owner_inv ? XT_OWNER_UID : 0;
+        if (s->owner) {
+            d.uid_min = s->uid_lo; d.uid_max = s->uid_hi;
+            d.match |= XT_OWNER_UID;
+            if (s->owner_inv) d.invert |= XT_OWNER_UID;
+        }
+        if (s->gid_owner) {
+            d.gid_min = s->gid_lo; d.gid_max = s->gid_hi;
+            d.match |= XT_OWNER_GID;
+            if (s->gid_inv) d.invert |= XT_OWNER_GID;
+        }
         if ((rc = add_match(&b, "owner", 1, &d, sizeof d)) < 0) goto fail;
+    }
+    if (s->sock_match) {
+        struct mv_xt_socket_mtinfo1 d = { 0 };
+        if (s->sock_transparent) d.flags |= MV_XT_SOCKET_TRANSPARENT;
+        if (s->sock_nowildcard) d.flags |= MV_XT_SOCKET_NOWILDCARD;
+        int rev = BE != &BE_SOCK ? 1 : ipt_probe_match(f->family, "socket", f->family == AF_INET && !d.flags ? 0 : 1, 3);
+        if (rev < 0) { rc = rev; goto fail; }
+        if (rev == 0) { if ((rc = add_match(&b, "socket", 0, NULL, 0)) < 0) goto fail; }
+        else if ((rc = add_match(&b, "socket", (uint8_t)rev, &d, sizeof d)) < 0) goto fail;
     }
     if (s->mac) {
         struct xt_mac_info d; memset(&d, 0, sizeof d);
@@ -709,6 +777,32 @@ static int build_rule(ipt_tx *t, const ipt_spec *s, xrule *out)
         memset(&d, 0, sizeof d);
         d.rangesize = 1;
         rc = add_target(&b, "REDIRECT", 0, &d, sizeof d); break; }
+    case MVT_TPROXY: {
+        if ((s->proto != IPPROTO_TCP && s->proto != IPPROTO_UDP) || !s->tproxy_port) { rc = -EINVAL; goto fail; }
+        uint32_t mask = s->set_mask ? s->set_mask : (s->set_mark ? 0xffffffffu : 0);
+        uint32_t val = s->set_mark & mask;
+        int rev = 1;
+        if (f->family == AF_INET && BE == &BE_SOCK) {
+            rev = ipt_probe_target(AF_INET, "TPROXY", 0, 1);
+            if (rev < 0) { rc = rev; goto fail; }
+        }
+        if (rev == 0) {
+            struct mv_xt_tproxy_info_v0 d;
+            memset(&d, 0, sizeof d);
+            d.mark_mask = mask; d.mark_value = val; d.lport = htons(s->tproxy_port);
+            if (s->tproxy_ip && *s->tproxy_ip && inet_pton(AF_INET, s->tproxy_ip, &d.laddr) != 1) { rc = -EINVAL; goto fail; }
+            rc = add_target(&b, "TPROXY", 0, &d, sizeof d);
+        } else {
+            struct mv_xt_tproxy_info_v1 d;
+            memset(&d, 0, sizeof d);
+            d.mark_mask = mask; d.mark_value = val; d.lport = htons(s->tproxy_port);
+            if (s->tproxy_ip && *s->tproxy_ip) {
+                void *dst = f->family == AF_INET ? (void *)&d.laddr.in : (void *)&d.laddr.in6;
+                if (inet_pton(f->family, s->tproxy_ip, dst) != 1) { rc = -EINVAL; goto fail; }
+            }
+            rc = add_target(&b, "TPROXY", 1, &d, sizeof d);
+        }
+        break; }
     default: rc = -EINVAL;
     }
     if (rc < 0) goto fail;
@@ -941,7 +1035,7 @@ static void sp_copy(spec_store *d, const ipt_spec *s)
 {
     d->s = *s;
 #define CP(field, buf) do { if (s->field) { snprintf(d->buf, sizeof d->buf, "%s", s->field); d->s.field = d->buf; } } while (0)
-    CP(in_if, in_if); CP(out_if, out_if); CP(src, src); CP(dst, dst); CP(jump_chain, jump); CP(dnat_to, dnat); CP(mac, mac);
+    CP(in_if, in_if); CP(out_if, out_if); CP(src, src); CP(dst, dst); CP(jump_chain, jump); CP(dnat_to, dnat); CP(mac, mac); CP(tproxy_ip, tproxy);
 #undef CP
 }
 
@@ -956,6 +1050,7 @@ static void sp_fix(spec_store *d)
     if (d->s.jump_chain) d->s.jump_chain = d->jump;
     if (d->s.dnat_to) d->s.dnat_to = d->dnat;
     if (d->s.mac) d->s.mac = d->mac;
+    if (d->s.tproxy_ip) d->s.tproxy_ip = d->tproxy;
 }
 
 static int run_op(ipt_tx *t, const struct op *o)

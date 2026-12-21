@@ -124,8 +124,10 @@ static bool list_has(const char *pkg, int user)
  * profile (10+), Samsung Secure Folder (150), Xiaomi / Redmi "Dual apps" (999), ... Each instance is another uid
  * (user * 100000 + appId) and needs its own rule. An entry of the exclude list names one instance (see
  * parse_entry). Map file name: "<pkg>" for user 0 (as before), "<pkg>@<user>" for the others. */
-#define USER_DIR "/data/user"
-#define MAX_USERS 32
+#define USER_DIR    "/data/user"
+#define USER_DE_DIR "/data/user_de"
+#define PKG_LIST    "/data/system/packages.list"
+#define MAX_USERS   32
 
 static int list_users(int *ids)
 {
@@ -147,19 +149,47 @@ static void inst_dir(char *out, size_t cap, const char *pkg, int user)
     if (user == 0) snprintf(out, cap, APP_DATA_DIR "/%s", pkg);
     else snprintf(out, cap, USER_DIR "/%d/%s", user, pkg);
 }
+static void inst_de_dir(char *out, size_t cap, const char *pkg, int user)
+{
+    snprintf(out, cap, USER_DE_DIR "/%d/%s", user, pkg);
+}
 static void inst_key(char *out, size_t cap, const char *pkg, int user)
 {
     if (user == 0) snprintf(out, cap, "%s", pkg);
     else snprintf(out, cap, "%s@%d", pkg, user);
 }
 
+/* Fallback for Direct Boot / unmounted CE storage: read base appId from packages.list. */
+static long pkg_list_uid(const char *pkg, int user)
+{
+    FILE *f = fopen(PKG_LIST, "re");
+    if (!f) return -1;
+    char line[512], name[256];
+    unsigned long base = 0;
+    long found = -1;
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, "%255s %lu", name, &base) == 2 && !strcmp(name, pkg) && base >= 1000 && base < 100000) {
+            found = (long)user * 100000L + (long)base;
+            break;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
 static long inst_uid(const char *pkg, int user, int tries)
 {
-    char p[300]; struct stat st;
-    inst_dir(p, sizeof p, pkg, user);
+    char p_ce[300], p_de[300]; struct stat st;
+    inst_dir(p_ce, sizeof p_ce, pkg, user);
+    inst_de_dir(p_de, sizeof p_de, pkg, user);
     for (int n = 0;;) {
-        /* installd creates the dir first and chowns it a moment later */
-        if (stat(p, &st) == 0 && st.st_uid >= 1000) return st.st_uid;
+        /* DE storage is mounted before first screen unlock (Direct Boot); CE follows after unlock. */
+        if (stat(p_de, &st) == 0 && st.st_uid >= 1000u) return (long)st.st_uid;
+        if (stat(p_ce, &st) == 0 && st.st_uid >= 1000u) return (long)st.st_uid;
+        if (user == 0 || stat(p_de, &st) == 0 || stat(p_ce, &st) == 0) {
+            long u = pkg_list_uid(pkg, user);
+            if (u >= 1000) return u;
+        }
         if (++n >= tries) return -1;
         u_msleep(200);
     }
@@ -253,10 +283,14 @@ static void reconcile(xtx *x)
 {
     int n; char **v = read_list(&n, settings_is_true("excludeApps"));
     for (int i = 0; i < n; i++) {
-        char pkg[300], p[340]; int user; struct stat st;
+        char pkg[300], p_ce[340], p_de[340]; int user; struct stat st;
         if (!parse_entry(v[i], pkg, sizeof pkg, &user)) continue;
-        inst_dir(p, sizeof p, pkg, user);
-        if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) inst_add(pkg, user, 1, x);
+        inst_dir(p_ce, sizeof p_ce, pkg, user);
+        inst_de_dir(p_de, sizeof p_de, pkg, user);
+        bool present = (stat(p_de, &st) == 0 && S_ISDIR(st.st_mode)) ||
+                       (stat(p_ce, &st) == 0 && S_ISDIR(st.st_mode)) ||
+                       (user == 0 && pkg_list_uid(pkg, 0) >= 1000);
+        if (present) inst_add(pkg, user, 1, x);
         else inst_remove(pkg, user, x);
     }
     free_list(v, n);

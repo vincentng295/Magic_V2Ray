@@ -21,6 +21,9 @@
 
 extern char **environ;
 static pid_t g_xray;
+enum { ENG_TUN = 0, ENG_BPF = 1, ENG_TPROXY = 2 };
+static int g_active_eng = ENG_TUN;
+static int g_active_tp_port;
 
 static void bin(char *out, size_t n, const char *name) { snprintf(out, n, "%s/bin/%s", g_moddir, name); }
 
@@ -281,7 +284,9 @@ static pid_t spawn_xray(int *dns_fd_out)
     }
     u_ov_path(cfg, sizeof cfg, CONFIG_NAME, DATADIR "/" CONFIG_NAME);   /* override session first */
     char token[33];
-    bool use_tun = !bpf_config_token(token);
+    bool use_bpf = bpf_config_token(token);
+    bool use_tproxy = !use_bpf && tproxy_config_port(NULL);
+    bool use_tun = !use_bpf && !use_tproxy;
     int tun = use_tun ? open_tun_retry() : -1;
     if (use_tun && tun < 0) return -1;
     int cfgfd = config_to_fd(cfg);
@@ -316,9 +321,9 @@ static pid_t spawn_xray(int *dns_fd_out)
     mv_priv pv;
     /* bpf2socks forces every UDP :53 packet into the bridge BEFORE its uid bypass, so xray's own lookups (localdns)
      * would loop back into xray. Only its gid bypass runs earlier: share the bridge's gid in that engine. */
-    gid_t xgid = use_tun ? MV_XRAY_GID : MV_XRAY_BPF_GID;
+    gid_t xgid = use_bpf ? MV_XRAY_BPF_GID : MV_XRAY_GID;
     bool drop = mv_priv_prepare(&pv, MV_XRAY_UID, xgid) == 0;
-    if (!drop) log_msg("no ambient capabilities on this kernel (%s): xray keeps running as root", strerror(errno));
+    if (!drop) log_msg("no ambient capabilities on this kernel (%s): xray keeps running as root (gid %d)", strerror(errno), (int)MV_XRAY_BPF_GID);
 
     int ep[2];
     if (pipe2(ep, O_CLOEXEC) < 0) {
@@ -347,6 +352,10 @@ static pid_t spawn_xray(int *dns_fd_out)
                 (void)!write(ep[1], rec, sizeof rec);
                 _exit(126);
             }
+        } else {
+            /* Changing gid while staying uid 0 keeps all root capabilities across execve(). The unique gid is what
+             * XRAY_SELF_GID / tproxy's gid guard recognise when xray cannot drop to MV_XRAY_UID (kernel < 4.3). */
+            (void)setresgid(MV_XRAY_BPF_GID, MV_XRAY_BPF_GID, MV_XRAY_BPF_GID);
         }
         execve(xray, argv, env);
         rec[0] = -1; rec[1] = errno;
@@ -446,13 +455,19 @@ int start_xray(void)
     if (g_xray <= 0) { g_xray = 0; sysdns_detach(true); return -1; }
     sysdns_attach(dns_fd);
     u_writef(PIDFILE, "%d\n", (int)g_xray);
-    log_msg("xray (tun=%s) started with pid %d", TUN_NAME, (int)g_xray);
     char token[33];
-    if (apply_routing_rules() != 0 && bpf_config_token(token)) {
+    int tp_port = 0;
+    int eng = bpf_config_token(token) ? ENG_BPF : (tproxy_config_port(&tp_port) ? ENG_TPROXY : ENG_TUN);
+    if (eng == ENG_TPROXY) log_msg("xray (tproxy=:%d) started with pid %d", tp_port, (int)g_xray);
+    else if (eng == ENG_BPF) log_msg("xray (bpf2socks) started with pid %d", (int)g_xray);
+    else log_msg("xray (tun=%s) started with pid %d", TUN_NAME, (int)g_xray);
+    if (apply_routing_rules() != 0 && eng != ENG_TUN) {
         /* nothing would capture traffic: do not report "running" */
         stop_xray();
         return -1;
     }
+    g_active_eng = eng;
+    g_active_tp_port = tp_port;
     /* upstream setting is saved with settings that force a full restart and
      * the monitor only reacts to route events: re-pin the uid rule here */
     refresh_uid_rule();
@@ -471,6 +486,8 @@ int stop_xray(void)
     sysdns_detach(true);
     unlink(PIDFILE);
     g_xray = 0;
+    g_active_eng = ENG_TUN;
+    g_active_tp_port = 0;
     enabled_set(false);
     log_msg("xray stopped");
     notify_app_state();
@@ -485,17 +502,22 @@ int restart_xray(void)
 {
     if (!config_ok()) { log_msg("refusing to reload: %s missing or empty", CONFIG_NAME); return -1; }
     char token[33];
-    bool bpf = bpf_config_token(token), was_bpf = proc_pid("bpf2socks") != 0;
-    if (bpf != was_bpf) {                       /* the engine changed: nothing of the old firewall can be kept */
+    int tp_port = 0;
+    int eng = bpf_config_token(token) ? ENG_BPF : (tproxy_config_port(&tp_port) ? ENG_TPROXY : ENG_TUN);
+    int was_eng = proc_pid("bpf2socks") != 0 ? ENG_BPF : g_active_eng;
+    if (eng != was_eng || (eng == ENG_TPROXY && tp_port != g_active_tp_port)) {
+        /* the engine (or TPROXY listener port) changed: rebuild the firewall cleanly */
         hold_traffic();
         stop_xray();
         int r = start_xray();
         release_traffic();
         return r;
     }
-    if (!bpf) {
+    if (eng == ENG_TUN) {
         root_direct_window(true);               /* uid 0 (dnsjson) keeps the real network while the tun is down */
         install_tun_blackhole();                /* fail closed for everyone else while the tun is gone */
+    } else if (eng == ENG_TPROXY) {
+        root_direct_window(true);               /* xt_TPROXY already drops when listener is closed; keep uid 0 direct */
     }
     kill_tracked_xray();
     kill_stale_pidfile();
@@ -504,14 +526,21 @@ int restart_xray(void)
     xlog_flush();
     int dns_fd = -1;
     g_xray = spawn_xray(&dns_fd);
-    if (g_xray <= 0) { g_xray = 0; sysdns_detach(true); if (!bpf) root_direct_window(false); return -1; }
+    if (g_xray <= 0) {
+        g_xray = 0; sysdns_detach(true);
+        if (eng != ENG_BPF) root_direct_window(false);
+        return -1;
+    }
     sysdns_attach(dns_fd);
     u_writef(PIDFILE, "%d\n", (int)g_xray);
-    log_msg("xray reloaded with pid %d (tun=%s re-created, firewall/ip-rule left untouched)", (int)g_xray, TUN_NAME);
+    log_msg("xray reloaded with pid %d (engine=%s, firewall/ip-rule left untouched)",
+            (int)g_xray, eng == ENG_TPROXY ? "tproxy" : (eng == ENG_BPF ? "bpf2socks" : TUN_NAME));
     int rc = 0;
-    if (!bpf) {
+    if (eng == ENG_TUN) {
         rc = configure_tun_iface();
         root_direct_window(false);              /* tun is back: uid 0 returns to normal routing */
+    } else if (eng == ENG_TPROXY) {
+        root_direct_window(false);
     } else if (!bpf_running_with(token)) rc = apply_routing_rules() ? -1 : 0;
     if (rc < 0) return -1;
     enabled_set(true);

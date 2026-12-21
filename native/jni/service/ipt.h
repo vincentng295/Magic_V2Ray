@@ -10,6 +10,7 @@
 
 typedef enum { MVT_ACCEPT = 1, MVT_DROP, MVT_RETURN, MVT_JUMP, MVT_MARK, MVT_REJECT,
                MVT_TCPMSS, MVT_DNAT, MVT_REDIRECT /* IPv4 nat only */,
+               MVT_TPROXY /* mangle PREROUTING only (v4 + v6) */,
                MVT_COUNT /* no target: counter-only rule, the packet keeps walking the chain */ } mv_target_t;
 enum { MVR_DEFAULT = 0, MVR_TCP_RESET, MVR_6_NO_ROUTE };
 
@@ -24,15 +25,19 @@ typedef struct ipt_spec {
     int tcp_flags_mask, tcp_flags_cmp;   /* -1 = none ("--tcp-flags MASK CMP") */
     bool mark_match, mark_inv; uint32_t mark_val, mark_mask;   /* -m mark */
     bool owner, owner_inv; uint32_t uid_lo, uid_hi;            /* -m owner --uid-owner lo[-hi] */
+    bool gid_owner, gid_inv; uint32_t gid_lo, gid_hi;          /* -m owner --gid-owner lo[-hi] */
+    bool sock_match, sock_transparent, sock_nowildcard;        /* -m socket [--transparent] [--nowildcard] */
     const char *mac; bool mac_inv;       /* -m mac --mac-source aa:bb:cc:dd:ee:ff (PREROUTING / FORWARD / INPUT only) */
     bool quota_on; uint64_t quota;       /* -m quota --quota N: matches while bytes are left, then stops matching */
     bool icmp; uint8_t icmp_type;        /* -p icmp|ipv6-icmp --icmp(v6)-type N (needs proto) */
     mv_target_t target;
     const char *jump_chain;              /* MVT_JUMP */
-    uint32_t set_mark, set_mask;         /* MVT_MARK: --set-xmark value[/mask] (mask 0 => 0xffffffff) */
+    uint32_t set_mark, set_mask;         /* MVT_MARK / MVT_TPROXY: value[/mask] (mask 0 => 0xffffffff when set_mark != 0) */
     int reject_with;                     /* IPT_REJECT_* */
     uint16_t mss;                        /* MVT_TCPMSS */
     const char *dnat_to;                 /* MVT_DNAT, IPv4 address */
+    const char *tproxy_ip;               /* MVT_TPROXY: --on-ip (NULL => 0.0.0.0 / ::) */
+    uint16_t tproxy_port;                /* MVT_TPROXY: --on-port (host byte order, > 0) */
 } ipt_spec;
 
 #define IPT_SPEC(...) ((ipt_spec){ .dport_lo = -1, .dport_hi = -1, .sport_lo = -1, .sport_hi = -1, .tcp_flags_mask = -1, \
@@ -49,6 +54,10 @@ void ipt_tx_abort(ipt_tx *t);
 /* Explains why loading a table failed with EPROTO (which invariant broke, plus the
  * table geometry). Always fills `out`. */
 int  ipt_diagnose(int family, const char *table, char *out, size_t cap);
+/* Queries the running kernel for an xtables target / match revision in [min_rev, max_rev].
+ * Returns the highest supported revision, or -errno when unavailable. */
+int  ipt_probe_target(int family, const char *name, int min_rev, int max_rev);
+int  ipt_probe_match(int family, const char *name, int min_rev, int max_rev);
 
 /* Per-op results are -errno-like: -EEXIST, -ENOENT, -ENOTEMPTY, -EMFILE, -EINVAL.
  * Failures leave the table untouched, matching how service.sh ignores them. */

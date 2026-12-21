@@ -68,6 +68,8 @@ static const struct { uint32_t lo, hi; } UID_LIST[] = { { 0, 2147483647u } };
  * (XRAY_SELF), before the DNS capture, because it is what makes xray bypass the tun (there is no fwmark). */
 static const uint32_t UID_EXCLUDE[] = { 1001 };
 #define XRAY_SELF SPEC(.owner = true, .uid_lo = MV_XRAY_UID, .uid_hi = MV_XRAY_UID, .target = MVT_RETURN)
+/* fallback for kernels < 4.3 without ambient capabilities: xray then keeps uid 0 and only its (unique) gid tells it apart */
+#define XRAY_SELF_GID SPEC(.gid_owner = true, .gid_lo = MV_XRAY_BPF_GID, .gid_hi = MV_XRAY_BPF_GID, .target = MVT_RETURN)
 /* apps start at 10000 (AID_APP_START). MV_XRAY_UID (9999) is just below that range, so the REJECT of hide_rules()
  * never matches xray (it must reach its own local ports) and needs no carve-out */
 #define HIDE_UID_LO 10000u
@@ -77,7 +79,12 @@ _Static_assert(MV_XRAY_UID < HIDE_UID_LO, "xray's uid must stay outside the hidd
 /* filter/OUTPUT -> XRAY_EXCLUDE_TUN (filled by exclude.c): excluded apps may not bind a socket to the tun */
 #define TUN_BLOCK_CHAIN "XRAY_EXCLUDE_TUN"
 #define TUN_BLOCK_HOOK  SPEC(.out_if = TUN_NAME, .target = MVT_JUMP, .jump_chain = TUN_BLOCK_CHAIN)
-static const char *MOBILE_IF[] = { "rmnet+", "ccmni+", "pdp+", "wwan+" };
+/* Universal cellular + 464xlat CLAT prefixes across Qualcomm, MediaTek, Exynos, Tensor, UNISOC, Kirin. */
+static const char *MOBILE_IF[] = {
+    "rmnet+", "r_rmnet+", "ccmni+", "ccemni+", "cc2mni+", "pdp+", "wwan+", "seth+", "usb_rmnet+",
+    "v4-rmnet+", "v4-r_rmnet+", "v4-ccmni+", "v4-pdp+", "v4-wwan+", "v4-seth+"
+};
+#define N_MOBILE_IF ((int)(sizeof MOBILE_IF / sizeof *MOBILE_IF))
 
 typedef struct {
     bool ipv6, tether;
@@ -298,19 +305,20 @@ static void web_rules(ipt_tx *t, int port, bool add)
 void webui_rules_sync(void)
 {
     int port = webui_port();
+    tproxy_webui_sync(port);
     ipt_tx *t;
     if (port != g_web_port) {
         t = begin(AF_INET, "mangle");
         if (!t) return;
         if (g_web_port) web_rules(t, g_web_port, false);
-        if (port) web_rules(t, port, true);
+        if (port && ipt_check(t, "OUTPUT", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_MARK")) == 0) web_rules(t, port, true);
         commit(t, "webui bypass");
         g_web_port = port;
     }
     if (g_v6_rules && port != g_web_port6) {          /* the WebUI listens on :: too: same two rules in ip6tables */
         if ((t = begin(AF_INET6, "mangle"))) {
             if (g_web_port6) web_rules(t, g_web_port6, false);
-            if (port) web_rules(t, port, true);
+            if (port && ipt_check(t, "OUTPUT", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_MARK")) == 0) web_rules(t, port, true);
             commit(t, "webui bypass v6");
             g_web_port6 = port;
         }
@@ -335,21 +343,32 @@ static void build_xray_mark(ipt_tx *t, bool v6, const cfg_t *c)
     NOP(ipt_new_chain(t, "XRAY_MARK"));
     NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_EXCLUDE_APP")));
     NOP(ipt_append(t, "XRAY_MARK", &XRAY_SELF));      /* xray bypasses the tun by its uid: before the DNS capture */
+    NOP(ipt_append(t, "XRAY_MARK", &XRAY_SELF_GID));  /* fallback for kernels < 4.3 without ambient capabilities */
     for (int i = 0; i < c->nb; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = c->bypass[i], .target = MVT_RETURN)));
+    /* networkMode interface bypass BEFORE DNS capture so non-proxied networks keep their native DNS */
+    if (c->mode == 1) {
+        for (int i = 0; i < N_MOBILE_IF; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[i], .target = MVT_RETURN)));
+    }
     /* DNS capture: every local UDP/TCP 53 packet goes into the tun, except to loopback resolvers */
     static const int protos[2] = { IPPROTO_UDP, IPPROTO_TCP };
     for (int i = 0; i < 2; i++) {
-        NOP(ipt_append(t, "XRAY_MARK", &SPEC(.proto = protos[i], .dport_lo = 53, .dst = always, .dst_inv = true, .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
-        NOP(ipt_append(t, "XRAY_MARK", &SPEC(.proto = protos[i], .dport_lo = 53, .dst = always, .dst_inv = true, .target = MVT_RETURN)));
+        if (c->mode == 2) {
+            for (int m = 0; m < N_MOBILE_IF; m++) {
+                NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[m], .proto = protos[i], .dport_lo = 53, .dst = always, .dst_inv = true, .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
+                NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[m], .proto = protos[i], .dport_lo = 53, .dst = always, .dst_inv = true, .target = MVT_RETURN)));
+            }
+        } else {
+            NOP(ipt_append(t, "XRAY_MARK", &SPEC(.proto = protos[i], .dport_lo = 53, .dst = always, .dst_inv = true, .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
+            NOP(ipt_append(t, "XRAY_MARK", &SPEC(.proto = protos[i], .dport_lo = 53, .dst = always, .dst_inv = true, .target = MVT_RETURN)));
+        }
     }
     for (int i = 0; i < ns; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.dst = skip[i], .target = MVT_RETURN)));
     for (size_t i = 0; i < sizeof UID_EXCLUDE / sizeof *UID_EXCLUDE; i++)
         NOP(ipt_append(t, "XRAY_MARK", &SPEC(.owner = true, .uid_lo = UID_EXCLUDE[i], .uid_hi = UID_EXCLUDE[i], .target = MVT_RETURN)));
-    if (c->mode == 1) {                  /* Wi-Fi/Ethernet only: bypass mobile */
-        for (int i = 0; i < 4; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[i], .target = MVT_RETURN)));
+    if (c->mode == 1) {                  /* Wi-Fi/Ethernet only: mobile already returned above */
         mark_uid(t, NULL);
     } else if (c->mode == 2) {           /* mobile only: mark only there, everything else falls through */
-        for (int i = 0; i < 4; i++) mark_uid(t, MOBILE_IF[i]);
+        for (int i = 0; i < N_MOBILE_IF; i++) mark_uid(t, MOBILE_IF[i]);
         NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_RETURN)));
     } else mark_uid(t, NULL);
     NOP(ipt_append(t, "OUTPUT", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_MARK")));
@@ -362,15 +381,16 @@ static void build_v6_block(ipt_tx *t, const cfg_t *c)
     NOP(ipt_new_chain(t, "XRAY_MARK"));
     NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_EXCLUDE_APP")));
     NOP(ipt_append(t, "XRAY_MARK", &XRAY_SELF));      /* xray bypasses the tun by its uid: before the DNS capture */
+    NOP(ipt_append(t, "XRAY_MARK", &XRAY_SELF_GID));
     /* Same exemption as the IPv4 chain (build_xray_mark). The carrier's IMS bearer (VoLTE/SMS) is often IPv6-only, so
      * dropping the radio uid here can leave the phone unable to re-register IMS after its PDN is rebuilt. */
     for (size_t i = 0; i < sizeof UID_EXCLUDE / sizeof *UID_EXCLUDE; i++)
         NOP(ipt_append(t, "XRAY_MARK", &SPEC(.owner = true, .uid_lo = UID_EXCLUDE[i], .uid_hi = UID_EXCLUDE[i], .target = MVT_RETURN)));
     if (c->mode == 1) {
-        for (int i = 0; i < 4; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[i], .target = MVT_RETURN)));
+        for (int i = 0; i < N_MOBILE_IF; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[i], .target = MVT_RETURN)));
         NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_DROP)));
     } else if (c->mode == 2) {
-        for (int i = 0; i < 4; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[i], .target = MVT_DROP)));
+        for (int i = 0; i < N_MOBILE_IF; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[i], .target = MVT_DROP)));
         NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_RETURN)));
     } else NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_DROP)));
     NOP(ipt_append(t, "OUTPUT", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_MARK")));
@@ -572,10 +592,10 @@ static void setup_ula(const cfg_t *c)
 
 static int apply_bpf_rules(const cfg_t *c, const char *token)
 {
-    const char *ifaces[16]; int n = 0;
-    for (int i = 0; i < c->nb; i++) ifaces[n++] = c->bypass[i];
-    if (c->mode == 1) for (size_t i = 0; i < sizeof MOBILE_IF / sizeof *MOBILE_IF; i++) ifaces[n++] = MOBILE_IF[i];
-    if (c->mode == 2) { ifaces[n++] = "wlan+"; ifaces[n++] = "eth+"; }
+    const char *ifaces[32]; int n = 0;
+    for (int i = 0; i < c->nb && n < 32; i++) ifaces[n++] = c->bypass[i];
+    if (c->mode == 1) for (int i = 0; i < N_MOBILE_IF && n < 32; i++) ifaces[n++] = MOBILE_IF[i];
+    if (c->mode == 2) { if (n < 32) ifaces[n++] = "wlan+"; if (n < 32) ifaces[n++] = "eth+"; }
 
     /* the loopback proxy inbounds stay closed to ordinary apps, as in tun mode */
     ipt_tx *t = begin(AF_INET, "filter");
@@ -608,11 +628,53 @@ static int apply_bpf_rules(const cfg_t *c, const char *token)
     return 0;
 }
 
+static int apply_tproxy_rules(const cfg_t *c, int tp_port)
+{
+    const char *bifs[8]; int nbi = 0;
+    for (int i = 0; i < c->nb && nbi < 8; i++) bifs[nbi++] = c->bypass[i];
+    const char *ifaces[32]; int n = 0;
+    for (int i = 0; i < c->nb && n < 32; i++) ifaces[n++] = c->bypass[i];
+    if (c->mode == 1) for (int i = 0; i < N_MOBILE_IF && n < 32; i++) ifaces[n++] = MOBILE_IF[i];
+    if (c->mode == 2) { if (n < 32) ifaces[n++] = "wlan+"; if (n < 32) ifaces[n++] = "eth+"; }
+
+    const char *skip6[32]; int n6 = 0;
+    for (int i = 0; i < c->n6; i++) if (strcmp(c->skip6[i], "::ffff:0:0/96")) skip6[n6++] = c->skip6[i];
+
+    enable_forward(c->ipv6);
+    tp_policy p = {
+        .ipv6 = c->ipv6, .tether = c->tether, .mode = c->mode,
+        .bypass = bifs, .n_bypass = nbi,
+        .mobile = MOBILE_IF, .n_mobile = N_MOBILE_IF,
+        .skip4 = c->skip4, .n4 = c->n4,
+        .skip6 = skip6, .n6 = n6,
+    };
+    if (tproxy_apply(tp_port, &p) != 0) return 1;
+
+    /* Hide socks-test-in / plain pool from ordinary apps, allowing Magic V2Ray's own uid. */
+    ipt_tx *t = begin(AF_INET, "filter");
+    if (t) {
+        hide_rules(t, true);
+        pthread_mutex_lock(&g_allow_mu);
+        g_allowed_uid = -1;
+        proxy_allow_locked(t, self_app_uid(1));
+        pthread_mutex_unlock(&g_allow_mu);
+        commit(t, "v4 filter (tproxy)");
+    }
+
+    int n_hs = 0;
+    const char *const *hs = c->tether ? tether_selectors(&n_hs) : NULL;
+    fake_icmp_apply(c, ifaces, n, skip6, n6, hs, n_hs);
+    setup_ula(c);
+    return 0;
+}
+
 int apply_routing_rules(void)
 {
     cfg_t c; load_cfg(&c);
     char token[33];
     if (bpf_config_token(token)) return apply_bpf_rules(&c, token);
+    int tp_port = 0;
+    if (tproxy_config_port(&tp_port)) return apply_tproxy_rules(&c, tp_port);
 
     setup_ula(&c);
 
@@ -761,6 +823,7 @@ static void root_direct_rules(int fam, bool on)
 
 void root_direct_window(bool on)
 {
+    tproxy_root_direct(on);
     root_direct_rules(AF_INET, on);
     root_direct_rules(AF_INET6, on);
     log_msg("soft restart: uid 0 %s", on ? "uses the network directly" : "back under normal routing");
@@ -782,6 +845,7 @@ void hold_traffic(void)
          * also jumped to from FORWARD (the kernel refuses a chain that reaches `-m owner` from FORWARD) */
         NOP(ipt_new_chain(t, "XRAY_HOLD_OUT")); NOP(ipt_flush_chain(t, "XRAY_HOLD_OUT"));
         NOP(ipt_append(t, "XRAY_HOLD_OUT", &XRAY_SELF));
+        NOP(ipt_append(t, "XRAY_HOLD_OUT", &XRAY_SELF_GID));
         NOP(ipt_append(t, "XRAY_HOLD_OUT", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_HOLD")));
         ipt_spec jo = SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_HOLD_OUT");
         ipt_spec j = SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_HOLD");
@@ -826,6 +890,7 @@ void clear_routing_rules(void)
 {
     ipt_tx *t;
     bpf_stop();
+    tproxy_clear();
     tether_guard(false);
     fake_icmp_clear();
     dns_nat_clear();

@@ -60,7 +60,7 @@ drop_rule() {
     while $bin "$@" 2>/dev/null; do :; done
 }
 
-for chain in XRAY_MARK HOTSPOT_PREROUTING MV2R_GATEWAY MV2R_DNS; do
+for chain in XRAY_MARK HOTSPOT_PREROUTING MV2R_GATEWAY MV2R_DNS XRAY_TP_OUT XRAY_TP_PRE; do
     drop_chain "$iptables"  mangle OUTPUT     "$chain"
     drop_chain "$iptables"  mangle PREROUTING "$chain"
     drop_chain "$iptables"  nat    PREROUTING "$chain"
@@ -68,6 +68,15 @@ for chain in XRAY_MARK HOTSPOT_PREROUTING MV2R_GATEWAY MV2R_DNS; do
     drop_chain "$ip6tables" mangle OUTPUT     "$chain"
     drop_chain "$ip6tables" mangle PREROUTING "$chain"
     drop_chain "$ip6tables" filter FORWARD    "$chain"
+done
+for bin in "$iptables" "$ip6tables"; do
+    drop_chain "$bin" filter INPUT   XRAY_TP_IN
+    drop_chain "$bin" filter OUTPUT  XRAY_TP_V6BLK
+    drop_chain "$bin" filter FORWARD XRAY_TP_FWD
+    for sub in XRAY_TP_HS XRAY_TP_NET XRAY_TP_LOCAL; do
+        $bin -t mangle -F "$sub" 2>/dev/null
+        $bin -t mangle -X "$sub" 2>/dev/null
+    done
 done
 drop_chain "$iptables"  mangle FORWARD MV2R_MSS
 drop_chain "$ip6tables" mangle FORWARD HOTSPOT_FORWARD
@@ -127,15 +136,17 @@ log "removed netfilter rules"
 # --- 3. Policy routing rules ----------------------------------------------
 # Every priority this module has ever used, deleted until none remain so
 # duplicates from repeated applies cannot survive.
-for pref in 1000 1010 5000 5010 5020 5025 5026 5027 5030 5040 5050 5060 6000; do
+for pref in 990 995 1000 1010 5000 5010 5020 5025 5026 5027 5030 5040 5050 5060 6000; do
     while $ip    rule del pref "$pref" 2>/dev/null; do :; done
     while $ip -6 rule del pref "$pref" 2>/dev/null; do :; done
 done
 while $ip rule del fwmark "$FWMARK" 2>/dev/null; do :; done
 while $ip -6 rule del fwmark "$FWMARK" 2>/dev/null; do :; done
 
-$ip    route flush table 100 2>/dev/null
-$ip -6 route flush table 100 2>/dev/null
+for tbl in 100 105 106; do
+    $ip    route flush table "$tbl" 2>/dev/null
+    $ip -6 route flush table "$tbl" 2>/dev/null
+done
 log "removed policy routing rules"
 
 # --- 4. TUN device ---------------------------------------------------------

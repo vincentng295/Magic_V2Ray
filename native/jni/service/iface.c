@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -171,7 +172,23 @@ int apply_uid_rule(const char *iface)
 
 static bool is_mobile_name(const char *n)
 {
-    return !strncmp(n, "rmnet", 5) || !strncmp(n, "ccmni", 5) || !strncmp(n, "pdp", 3) || !strncmp(n, "wwan", 4);
+    if (!strncmp(n, "v4-", 3)) n += 3;
+    return !strncmp(n, "rmnet", 5) || !strncmp(n, "r_rmnet", 7) ||
+           !strncmp(n, "ccmni", 5) || !strncmp(n, "ccemni", 6) || !strncmp(n, "cc2mni", 6) ||
+           !strncmp(n, "pdp", 3)   || !strncmp(n, "wwan", 4)   || !strncmp(n, "seth", 4) ||
+           !strncmp(n, "usb_rmnet", 9);
+}
+
+static bool is_iface_up(const char *n)
+{
+    int s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (s < 0) return true;
+    struct ifreq ifr;
+    memset(&ifr, 0, sizeof ifr);
+    snprintf(ifr.ifr_name, sizeof ifr.ifr_name, "%.*s", (int)sizeof ifr.ifr_name - 1, n);
+    bool up = ioctl(s, SIOCGIFFLAGS, &ifr) == 0 && (ifr.ifr_flags & IFF_UP) != 0;
+    close(s);
+    return up;
 }
 
 static bool table_usable(int tbl)
@@ -187,6 +204,7 @@ static int fallback_upstream(char *out, size_t cap)
     for (struct if_nameindex *i = ni; i->if_index && i->if_name; i++) {
         const char *n = i->if_name;
         if (!strcmp(n, "lo") || !strcmp(n, TUN_NAME) || !strncmp(n, "dummy", 5) || !strncmp(n, "tun", 3)) continue;
+        if (!is_iface_up(n)) continue;
         int tbl = table_for_iface(n);
         if (tbl < 0 || !nl_rule_exists(AF_INET, NETD_IMPLICIT_PREF, false, 0, tbl)) continue;
         if (!table_usable(tbl)) continue;
@@ -233,7 +251,7 @@ void real_iface_refresh(void)
     if (!ok) log_msg("auto: GetRealInterface failed");
     if (strlen(res) >= IF_NAMESIZE || !strncmp(res, "tun", 3) || !strcmp(res, TUN_NAME) || !if_nametoindex(res)) res[0] = 0;
     pthread_mutex_lock(&g_real_mu);
-    snprintf(g_real, sizeof g_real, "%s", res);
+    snprintf(g_real, sizeof g_real, "%.*s", (int)sizeof g_real - 1, res);
     g_real_at = u_mono_ms();
     pthread_mutex_unlock(&g_real_mu);
 }
@@ -339,7 +357,7 @@ int get_upstream_interface(char *out, size_t cap)
             return auto_upstream(out, cap);
         }
     char p[160]; snprintf(p, sizeof p, "/sys/class/net/%s", want);
-    if (strcmp(want, TUN_NAME) && access(p, F_OK) == 0 && table_for_iface(want) >= 0) {
+    if (strcmp(want, TUN_NAME) && access(p, F_OK) == 0 && is_iface_up(want) && table_for_iface(want) >= 0) {
         g_upstream_warned[0] = 0;
         snprintf(out, cap, "%s", want);
         return 0;
