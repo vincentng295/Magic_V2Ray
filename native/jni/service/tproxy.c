@@ -587,6 +587,7 @@ static void build_tproxy_mangle(ipt_tx *t, bool v6, int port, const tp_policy *p
                                                  .target = MVT_TPROXY, .tproxy_ip = on_ip, .tproxy_port = (uint16_t)port,
                                                  .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
         if (!v6 || p->ipv6) {
+            NOP(ipt_new_chain(t, UPSTREAM_CHAIN)); NOP(ipt_append(t, TP_HS_CHAIN, &SPEC(.target = MVT_JUMP, .jump_chain = UPSTREAM_CHAIN)));
             for (int i = 0; i < ns; i++) {
                 if (v6 && !strcmp(skip[i], "::ffff:0:0/96")) continue;
                 NOP(ipt_append(t, TP_HS_CHAIN, &SPEC(.dst = skip[i], .target = MVT_RETURN)));
@@ -655,6 +656,7 @@ static void build_tproxy_mangle(ipt_tx *t, bool v6, int port, const tp_policy *p
     }
     /* 7. General TCP/UDP marking (for IPv6, only when enableIPv6 is on; otherwise filter/OUTPUT rejects non-DNS IPv6). */
     if (!v6 || p->ipv6) {
+        NOP(ipt_new_chain(t, UPSTREAM_CHAIN)); NOP(ipt_append(t, TP_OUT_CHAIN, &SPEC(.target = MVT_JUMP, .jump_chain = UPSTREAM_CHAIN)));
         for (int i = 0; i < ns; i++) {
             if (v6 && !strcmp(skip[i], "::ffff:0:0/96")) continue;
             NOP(ipt_append(t, TP_OUT_CHAIN, &SPEC(.dst = skip[i], .target = MVT_RETURN)));

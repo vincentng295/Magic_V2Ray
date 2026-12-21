@@ -446,6 +446,7 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
 static void on_event(char *cur_act, char *cur_up, size_t cap)
 {
     on_event_inner(cur_act, cur_up, cap);
+    upstream_bypass_sync(cur_up);
     apply_backup_rule();
 }
 

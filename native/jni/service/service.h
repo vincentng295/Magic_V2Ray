@@ -149,4 +149,8 @@ int  control_submit(const char *cmd);  /* write a command into the FIFO */
 /* service_main.c */
 void service_shutdown(void);           /* `stop_svc`: tear everything down; the caller then exits */
 int  service_stop_request(void);       /* `service --stop`: ask the running service to stop */
+/* routing.c - the upstream's own subnets are always bypassed */
+#define UPSTREAM_CHAIN "XRAY_UPSTREAM"
+void upstream_bypass_sync(const char *ifn);
+
 #endif

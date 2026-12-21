@@ -2,6 +2,8 @@
  * via the native xtables engine. Semantics mirror the shell script rule for
  * rule; the only structural change is that every table's edits are committed
  * in ONE kernel call instead of one fork+exec per rule. */
+#include <ifaddrs.h>
+#include <pthread.h>
 #include "service.h"
 #include "ipt.h"
 #include "netlink.h"
@@ -363,6 +365,7 @@ static void build_xray_mark(ipt_tx *t, bool v6, const cfg_t *c)
         }
     }
     for (int i = 0; i < ns; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.dst = skip[i], .target = MVT_RETURN)));
+    NOP(ipt_new_chain(t, UPSTREAM_CHAIN)); NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_JUMP, .jump_chain = UPSTREAM_CHAIN)));
     for (size_t i = 0; i < sizeof UID_EXCLUDE / sizeof *UID_EXCLUDE; i++)
         NOP(ipt_append(t, "XRAY_MARK", &SPEC(.owner = true, .uid_lo = UID_EXCLUDE[i], .uid_hi = UID_EXCLUDE[i], .target = MVT_RETURN)));
     if (c->mode == 1) {                  /* Wi-Fi/Ethernet only: mobile already returned above */
@@ -412,6 +415,121 @@ static void commit(ipt_tx *t, const char *what)
     int rc = ipt_tx_commit(t);
     if (rc < 0) log_msg("firewall: %s failed: %s", what, strerror(-rc));
     else LOGD("firewall: %s committed", what);
+}
+
+/* ============================================= upstream on-link prefixes === */
+/* The upstream's own subnets (e.g. 10.108.17.96/27, 2001:ee0:294:157b::/64) are intranet: always bypassed, next to
+ * the LAN list. They change with the network, so they live in their own mangle chain (XRAY_UPSTREAM, ACCEPT = leave
+ * the table unmarked) and their own ip rules, refreshed by the interface monitor without rebuilding anything else. */
+#define UP_MAX 8
+static pthread_mutex_t g_up_mu = PTHREAD_MUTEX_INITIALIZER;
+static bool g_up_on, g_up_tun, g_up_tether, g_up_v6;
+static char g_up_cur[2][UP_MAX][INET6_ADDRSTRLEN + 5];
+static int g_up_n[2];
+
+static int upstream_prefixes(const char *ifn, int fam, char out[][INET6_ADDRSTRLEN + 5])
+{
+    struct ifaddrs *list, *a; int n = 0;
+    if (!ifn || !*ifn || getifaddrs(&list)) return 0;
+    for (a = list; a && n < UP_MAX; a = a->ifa_next) {
+        if (!a->ifa_addr || !a->ifa_netmask || a->ifa_addr->sa_family != fam || strcmp(a->ifa_name, ifn)) continue;
+        uint8_t ip[16], mask[16]; int len = fam == AF_INET ? 4 : 16, plen = 0;
+        if (fam == AF_INET) {
+            memcpy(ip, &((struct sockaddr_in *)a->ifa_addr)->sin_addr, 4);
+            memcpy(mask, &((struct sockaddr_in *)a->ifa_netmask)->sin_addr, 4);
+        } else {
+            memcpy(ip, &((struct sockaddr_in6 *)a->ifa_addr)->sin6_addr, 16);
+            memcpy(mask, &((struct sockaddr_in6 *)a->ifa_netmask)->sin6_addr, 16);
+            if ((ip[0] & 0xe0) != 0x20) continue;          /* global unicast only: not fe80::, not the ULA decoy */
+        }
+        for (int i = 0; i < len; i++) { ip[i] &= mask[i]; plen += __builtin_popcount(mask[i]); }
+        if (!plen) continue;
+        char text[INET6_ADDRSTRLEN], p[INET6_ADDRSTRLEN + 5]; bool dup = false;
+        if (!inet_ntop(fam, ip, text, sizeof text)) continue;
+        snprintf(p, sizeof p, "%s/%d", text, plen);
+        for (int i = 0; i < n; i++) if (!strcmp(out[i], p)) dup = true;
+        if (!dup) strcpy(out[n++], p);
+    }
+    freeifaddrs(list);
+    return n;
+}
+
+/* 5026: to <prefix> lookup main (own pref, apart from the LAN list at 5025); 5031: from <prefix> lookup 100.
+ * Rules are added and deleted by their exact prefix. */
+static void upstream_rule(int fam, const char *prefix, bool from, bool add)
+{
+    nl_rule r = NL_RULE(fam);
+    uint8_t ip[16]; char tmp[INET6_ADDRSTRLEN + 5];
+    snprintf(tmp, sizeof tmp, "%s", prefix);
+    char *sl = strchr(tmp, '/');
+    if (!sl) return;
+    *sl = 0;
+    if (inet_pton(fam, tmp, ip) != 1) return;
+    r.pref = from ? 5031 : 5026;
+    r.table = from ? 100 : RT_TABLE_MAIN;
+    r.suppress_plen = -1;
+    if (from) { r.src = ip; r.src_len = atoi(sl + 1); }
+    else { r.dst = ip; r.dst_len = atoi(sl + 1); }
+    int rc = add ? nl_rule_add(&r) : nl_rule_del(&r);
+    if (add && rc < 0 && rc != -EEXIST) log_msg("upstream bypass: ip rule %u failed: %s", r.pref, strerror(-rc));
+}
+
+static void upstream_rules(int fam, int k, bool add)
+{
+    for (int i = 0; i < g_up_n[k]; i++) {
+        upstream_rule(fam, g_up_cur[k][i], false, add);
+        if (g_up_tether) upstream_rule(fam, g_up_cur[k][i], true, add);
+    }
+}
+
+static void upstream_apply_locked(const char *ifn, bool force)
+{
+    for (int k = 0; k < 2; k++) {
+        int fam = k ? AF_INET6 : AF_INET;
+        if (k && !g_up_v6) continue;
+        char now[UP_MAX][INET6_ADDRSTRLEN + 5];
+        int n = upstream_prefixes(ifn, fam, now);
+        bool same = n == g_up_n[k];
+        for (int i = 0; same && i < n; i++) same = !strcmp(now[i], g_up_cur[k][i]);
+        if (same && !force) continue;
+
+        ipt_tx *t = begin(fam, "mangle");
+        if (!t) continue;
+        NOP(ipt_new_chain(t, UPSTREAM_CHAIN));
+        NOP(ipt_flush_chain(t, UPSTREAM_CHAIN));
+        for (int i = 0; i < n; i++) NOP(ipt_append(t, UPSTREAM_CHAIN, &SPEC(.dst = now[i], .target = MVT_ACCEPT)));
+        commit(t, "upstream bypass");
+
+        if (g_up_tun) upstream_rules(fam, k, false);      /* the previous prefixes */
+        g_up_n[k] = n;
+        for (int i = 0; i < n; i++) { strcpy(g_up_cur[k][i], now[i]); log_msg("upstream bypass: %s (%s)", now[i], ifn); }
+        if (g_up_tun) upstream_rules(fam, k, true);
+    }
+}
+
+void upstream_bypass_sync(const char *ifn)
+{
+    pthread_mutex_lock(&g_up_mu);
+    if (g_up_on) upstream_apply_locked(ifn, false);
+    pthread_mutex_unlock(&g_up_mu);
+}
+
+static void upstream_bypass_clear(void)
+{
+    pthread_mutex_lock(&g_up_mu);
+    g_up_on = false;
+    for (int k = 0; k < 2; k++) {
+        int fam = k ? AF_INET6 : AF_INET;
+        if (g_up_tun) upstream_rules(fam, k, false);
+        ipt_tx *t = ipt_tx_begin(fam, "mangle");
+        if (t) {
+            NOP(ipt_flush_chain(t, UPSTREAM_CHAIN));
+            NOP(ipt_delete_chain(t, UPSTREAM_CHAIN));
+            commit(t, "upstream bypass clear");
+        }
+        g_up_n[k] = 0;
+    }
+    pthread_mutex_unlock(&g_up_mu);
 }
 
 /* ================================================================ apply === */
@@ -668,7 +786,7 @@ static int apply_tproxy_rules(const cfg_t *c, int tp_port)
     return 0;
 }
 
-int apply_routing_rules(void)
+static int apply_engine_rules(void)
 {
     cfg_t c; load_cfg(&c);
     char token[33];
@@ -692,6 +810,7 @@ int apply_routing_rules(void)
         build_xray_mark(t, false, &c);
         NOP(ipt_new_chain(t, "HOTSPOT_PREROUTING"));
         for (int i = 0; i < c.n4; i++) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.dst = c.skip4[i], .target = MVT_RETURN)));
+        NOP(ipt_new_chain(t, UPSTREAM_CHAIN)); NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.target = MVT_JUMP, .jump_chain = UPSTREAM_CHAIN)));
         if (c.tether) {               /* ICMP too, so it reaches table 100 like tcp/udp */
             static const int hp[3] = { IPPROTO_TCP, IPPROTO_UDP, IPPROTO_ICMP };
             for (int i = 0; i < 3; i++)
@@ -745,6 +864,7 @@ int apply_routing_rules(void)
             build_xray_mark(t, true, &c);
             NOP(ipt_new_chain(t, "HOTSPOT_PREROUTING"));
             for (int i = 0; i < c.n6; i++) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .dst = c.skip6[i], .target = MVT_RETURN)));
+            NOP(ipt_new_chain(t, UPSTREAM_CHAIN)); NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.target = MVT_JUMP, .jump_chain = UPSTREAM_CHAIN)));
             if (c.tether) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .target = MVT_MARK, .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
             NOP(ipt_insert(t, "PREROUTING", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_PREROUTING")));
             g_v6_rules = true;
@@ -786,6 +906,23 @@ int apply_routing_rules(void)
             commit(t, "v6 filter");
         }
     }
+    return 0;
+}
+
+int apply_routing_rules(void)
+{
+    int rc = apply_engine_rules();
+    if (rc) return rc;
+    char token[33], ifn[64] = ""; int port = 0;
+    bool bpf = bpf_config_token(token);
+    if (bpf) return 0;                                /* bpf2socks takes its lists from its own config: not covered */
+    pthread_mutex_lock(&g_up_mu);
+    g_up_on = true;
+    g_up_tun = !tproxy_config_port(&port);
+    g_up_tether = settings_is_true("allowTether");
+    g_up_v6 = settings_is_true("enableIPv6");
+    if (get_upstream_interface(ifn, sizeof ifn) == 0) upstream_apply_locked(ifn, true);
+    pthread_mutex_unlock(&g_up_mu);
     return 0;
 }
 
@@ -912,7 +1049,7 @@ void clear_routing_rules(void)
         commit(t, "v4 filter clear");
     }
     rule_del(AF_INET, 5000, false); rule_del(AF_INET, 5010, false); rule_del(AF_INET, 5020, false);
-    rule_del(AF_INET, 5025, true); rule_del(AF_INET, 5030, true); rule_del(AF_INET, 6000, false);
+    rule_del(AF_INET, 5025, true); rule_del(AF_INET, 5026, true); rule_del(AF_INET, 5030, true); rule_del(AF_INET, 5031, true); rule_del(AF_INET, 6000, false);
     if ((t = ipt_tx_begin(AF_INET, "nat"))) {
         for (const char **p = LAN_V4; *p; p++) {
             NOP(ipt_delete(t, "PREROUTING", &SPEC(.in_if = TUN_NAME, .in_inv = true, .dst = *p, .proto = IPPROTO_UDP, .dport_lo = 53, .target = MVT_DNAT, .dnat_to = "1.1.1.1")));
@@ -929,7 +1066,7 @@ void clear_routing_rules(void)
         g_v6_rules = false;
         commit(t, "v6 mangle clear");
     }
-    rule_del(AF_INET6, 1010, true); rule_del(AF_INET6, 5025, true); rule_del(AF_INET6, 5030, true);
+    rule_del(AF_INET6, 1010, true); rule_del(AF_INET6, 5025, true); rule_del(AF_INET6, 5026, true); rule_del(AF_INET6, 5030, true); rule_del(AF_INET6, 5031, true);
     if ((t = ipt_tx_begin(AF_INET6, "filter"))) {
         forward_rules(t, false);
         drop_chain(t, "FORWARD", "HOTSPOT_FORWARD");
@@ -940,5 +1077,6 @@ void clear_routing_rules(void)
     /* nothing references table 100 any more: drop the fail-closed fallback */
     NOP(nl_route_flush_table(AF_INET, 100)); NOP(nl_route_flush_table(AF_INET6, 100));
     NOP(link_set_up(TUN_NAME, false));
+    upstream_bypass_clear();             /* after every chain that jumps to it is gone */
     traffic_remove();                    /* Traffic Monitor counters hang off xraytun0 */
 }

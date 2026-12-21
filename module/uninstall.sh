@@ -136,7 +136,7 @@ log "removed netfilter rules"
 # --- 3. Policy routing rules ----------------------------------------------
 # Every priority this module has ever used, deleted until none remain so
 # duplicates from repeated applies cannot survive.
-for pref in 990 995 1000 1010 5000 5010 5020 5025 5026 5027 5030 5040 5050 5060 6000; do
+for pref in 990 995 1000 1010 5000 5010 5020 5025 5026 5027 5030 5031 5040 5050 5060 6000; do
     while $ip    rule del pref "$pref" 2>/dev/null; do :; done
     while $ip -6 rule del pref "$pref" 2>/dev/null; do :; done
 done
