@@ -237,6 +237,14 @@ jobs:
           gradle-version: '9.4.1'
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/alpha' }}
 
+      # BoringSSL AAR for the curl applet: Maven Central sometimes answers 429 to shared runner IPs.
+      - name: Cache BoringSSL
+        uses: actions/cache@v4
+        with:
+          path: native/curl/.deps
+          key: boringssl-${{ hashFiles('build.sh') }}
+          restore-keys: boringssl-
+
       # build.sh skips the xray and helper builds when the binaries in
       # module/bin/<arch>/ match their .version stamps, so restoring those files is
       # all that is needed. The key hashes the sources they are built from.
