@@ -530,10 +530,9 @@ async function resolveOutboundViaSystemDns(configStr, opts = {}) {
         if (!servers.length) return configStr;
 
         const resolveOne = opts.cache ? _resolveDomainCached : _resolveDomainViaServers;
-        const work = Promise.all(domains.map(async d => [d, await resolveOne(d, servers)]));
-        const timeout = new Promise(r => setTimeout(() => r(null), opts.timeoutMs || SYSDNS_TOTAL_TIMEOUT_MS));
-        const results = await Promise.race([work, timeout]);
-        if (!results) return configStr;
+        // One deadline, applied per domain: a slow DoH server name must not throw away the node's own answer.
+        const timeout = new Promise(r => setTimeout(() => r([]), opts.timeoutMs || SYSDNS_TOTAL_TIMEOUT_MS));
+        const results = await Promise.all(domains.map(async d => [d, await Promise.race([resolveOne(d, servers), timeout])]));
 
         if (!cfg.dns || typeof cfg.dns !== 'object') cfg.dns = {};
         const hosts = (cfg.dns.hosts && typeof cfg.dns.hosts === 'object') ? cfg.dns.hosts : {};
