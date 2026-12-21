@@ -188,6 +188,7 @@ let advSettings = {
     fragment_packets: "tlshello",
     fragment_length: "50-100",
     fragment_interval: "10-20",
+    tcpFastOpen: false,
     mtu: 1350,
     // Traffic Settings > "Expose SOCKS5 port to LAN". When on, Xray gets one
     // extra `socks` inbound (tag socks-in) listening on 0.0.0.0 and :: at
@@ -409,6 +410,7 @@ const TRAFFIC_SETTING_KEYS = [
     "dnsViaProxy", "hijackDns",
     "mux", "mux_connections",
     "fragment", "fragment_packets", "fragment_length", "fragment_interval",
+    "tcpFastOpen",
     "mtu",
     "exposeSocks", "exposeSocksPort", "exposeSocksAuth", "exposeSocksUser", "exposeSocksPass",
     "localDns", "fakeDnsLocal", "foreignDns", "directDns", "directDnsDomains",

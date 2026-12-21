@@ -293,6 +293,7 @@ final class ExternalSession {
             "queryStrategy", "e:UseIP|UseIPv4|UseIPv6|UseSystem", "dnsViaProxy", "b", "hijackDns", "b",
             "mux", "b", "mux_connections", "i:1:1024",
             "fragment", "b", "fragment_packets", "s:32", "fragment_length", "s:32", "fragment_interval", "s:32",
+            "tcpFastOpen", "b",
             "mtu", "i:1280:9000", "localDns", "b", "fakeDnsLocal", "b",
             "foreignDns", "s:4000", "directDns", "s:500", "directDnsDomains", "s:8000",
             // API level 4: DNS servers (comma / space separated, "localdns" = the device's resolvers) that only resolve the

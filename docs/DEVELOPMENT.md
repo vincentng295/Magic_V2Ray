@@ -456,6 +456,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 | `hijackDns` | `true` | Port-53 traffic from `tun-in`/`socks-test-in` → `dns-out` → Xray DNS module (prevents leaks) |
 | `mux`, `mux_connections` | `false`, `8` | Mux on the proxy outbound |
 | `fragment`, `fragment_packets`, `fragment_length`, `fragment_interval` | `false`, `"tlshello"`, `"50-100"`, `"10-20"` | Freedom fragment |
+| `tcpFastOpen` | `false` | `streamSettings.sockopt.tcpFastOpen = true` on every proxy outbound (not `direct`) |
 | `mtu` | `1350` | Tun MTU (**Native**; valid 1280–9000) |
 | `exposeSocks`, `exposeSocksPort`, `exposeSocksAuth`, `exposeSocksUser`, `exposeSocksPass` | `false`, `10808`, `false`, `""`, `""` | Extra `socks-in` inbound on `0.0.0.0`/`::` for LAN devices (`buildExposedSocksInbounds`) |
 | `localDns`, `fakeDnsLocal` | `false`, `false` | Local DNS pinning / FakeDNS (not available on the built-in `freedom://` node) |

@@ -1298,6 +1298,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         fragment_packets: "tlshello",
         fragment_length: "50-100",
         fragment_interval: "10-20",
+        tcpFastOpen: false,
         mtu: 1350,
         dnsViaProxy: true,
         hijackDns: true,
@@ -2060,6 +2061,11 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
             length: settings.fragment_length || "50-100",
             interval: settings.fragment_interval || "10-20"
         };
+    }
+
+    // TCP Fast Open: streamSettings.sockopt.tcpFastOpen = true on every proxy outbound (not on `direct`)
+    if (settings.tcpFastOpen && !isDirectOnly) {
+        outbound.streamSettings.sockopt.tcpFastOpen = true;
     }
 
     const dnsOutboundTag = settings.dnsViaProxy ? "proxy" : "direct";

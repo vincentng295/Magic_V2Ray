@@ -230,6 +230,13 @@
                 </div>
 
                 <div class="settings-group-box">
+                    <div class="setting-item-row toggle-row">
+                        <label for="set-tcpfastopen"><span data-i18n="lbl_tcpfastopen">TCP Fast Open</span><small data-i18n="desc_tcpfastopen">Send data in the SYN of the connection to the server (sockopt.tcpFastOpen). Needs kernel and server support.</small></label>
+                        <input type="checkbox" id="set-tcpfastopen">
+                    </div>
+                </div>
+
+                <div class="settings-group-box">
                     <h4 data-i18n="group_network">Network Interfaces</h4>
                     <div class="setting-item-row">
                         <label data-i18n="lbl_mtu">Maximum Transmission Unit (MTU)</label>
