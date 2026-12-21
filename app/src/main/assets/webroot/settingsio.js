@@ -129,6 +129,8 @@
                 window.MVTheme.set(upd);
             }
             if (id === 'appearance' && !(d.adv && 'lang' in d.adv)) delete advSettings.lang;   // file says "follow system"
+            // Backups made before the built-in DNS sets: let migrateDnsSettings() infer the set from the lists.
+            if (id === 'dns' && d.adv && !('dnsPreset' in d.adv)) delete advSettings.dnsPreset;
             mergeAdv(id, d.adv);
             touchedAdv = true;
             if (id !== 'appearance') touchedEngine = true;

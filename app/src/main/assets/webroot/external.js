@@ -437,7 +437,13 @@ function _extOvForLog(ov) {
 // The user's settings with the overrides applied, as a new object. advSettings itself is not changed.
 function _extMergeSettings(ov) {
     const m = JSON.parse(JSON.stringify(advSettings));
-    if (ov.traffic) Object.assign(m, ov.traffic);
+    if (ov.traffic) {
+        // Overridden DNS lists must beat a built-in set: materialize the set, then continue as Custom.
+        if (['foreignDns', 'directDns', 'directDnsDomains', 'dnsOutboundDomain'].some(k => k in ov.traffic)) {
+            Object.assign(m, applyDnsPreset(m), { dnsPreset: 'custom' });
+        }
+        Object.assign(m, ov.traffic);
+    }
     if (ov.network) {
         const { bypassIfaces, ...rest } = ov.network;
         Object.assign(m, rest);

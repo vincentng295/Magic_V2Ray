@@ -310,7 +310,13 @@
 
                         <div class="setting-item-row" id="dns-row-servers">
                             <label><span data-i18n="lbl_dns_servers">DNS servers</span><small id="dns-servers-summary"></small></label>
-                            <button type="button" class="btn-dns-configure" onclick="openDnsModal()" data-i18n="btn_configure">Configure</button>
+                            <select id="set-dns-preset" onchange="syncDnsPreset()">
+                                <option value="global" data-i18n="dns_preset_global">Global</option>
+                                <option value="chinese" data-i18n="dns_preset_chinese">Chinese</option>
+                                <option value="russian" data-i18n="dns_preset_russian">Russian</option>
+                                <option value="custom" data-i18n="dns_preset_custom">Custom</option>
+                            </select>
+                            <button type="button" class="btn-dns-configure" id="btn-dns-configure" onclick="openDnsModal()" data-i18n="btn_configure">Configure</button>
                         </div>
 
                         <h4 class="dns-engine-heading" data-i18n="group_dns_engine">DNS Engine Options</h4>

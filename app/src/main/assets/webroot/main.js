@@ -2086,10 +2086,10 @@ function _resolveRouteTargets() {
 
 // "DNS Configuration" off: its settings are ignored and the defaults apply (the saved values are kept).
 function dnsSettingsFor(settings) {
-    return settings && settings.localDns ? settings : Object.assign({}, settings, DNS_SETTINGS_DEFAULTS);
+    return applyDnsPreset(settings && settings.localDns ? settings : Object.assign({}, settings, DNS_SETTINGS_DEFAULTS));
 }
 function dnsSetting(key) {
-    return advSettings.localDns ? advSettings[key] : DNS_SETTINGS_DEFAULTS[key];
+    return dnsSettingsFor(advSettings)[key];
 }
 
 function _resolveXrayConfig(rawUri) {
@@ -4940,6 +4940,23 @@ function migrateDnsSettings() {
     if (typeof advSettings.dnsOutboundDomain !== 'string' || !advSettings.dnsOutboundDomain.trim()) {
         advSettings.dnsOutboundDomain = LOCAL_DNS_HOST + ", " + DEFAULT_FOREIGN_DNS;
     }
+    // Saved before the built-in sets existed: untouched lists are the Chinese set, anything else is Custom.
+    if (typeof advSettings.dnsPreset !== 'string') {
+        const chinese = DNS_PRESETS.chinese;
+        const sameLists = ['directDns', 'directDnsDomains', 'foreignDns']
+            .every(k => advSettings[k] === chinese[k]);
+        const sameOutbound = advSettings.dnsOutboundDomain === chinese.dnsOutboundDomain
+            || (advSettings.dnsSystemResolveOutbound !== false
+                && advSettings.dnsOutboundDomain === LOCAL_DNS_HOST + ", " + DEFAULT_FOREIGN_DNS);
+        advSettings.dnsPreset = sameLists && sameOutbound ? 'chinese' : 'custom';
+    }
+}
+
+// Follows the (not yet saved) selector: Configure is for Custom only.
+function syncDnsPreset() {
+    const custom = document.getElementById('set-dns-preset').value === 'custom';
+    document.getElementById('btn-dns-configure').style.display = custom ? '' : 'none';
+    updateDnsSummary();
 }
 
 const DNS_LIST_DEFS = [
@@ -4969,11 +4986,13 @@ function parseDnsEntries(str) {
 function updateDnsSummary() {
     const el = document.getElementById('dns-servers-summary');
     if (!el) return;
+    const select = document.getElementById('set-dns-preset');
+    const s = applyDnsPreset(Object.assign({}, advSettings, { dnsPreset: select ? select.value : advSettings.dnsPreset }));
     el.textContent = t('dns_summary', {
-        direct: parseDnsEntries(advSettings.directDns).length,
-        domains: parseDnsEntries(advSettings.directDnsDomains).length,
-        proxy: parseDnsEntries(advSettings.foreignDns).length,
-        outbound: parseDnsEntries(advSettings.dnsOutboundDomain).length
+        direct: parseDnsEntries(s.directDns).length,
+        domains: parseDnsEntries(s.directDnsDomains).length,
+        proxy: parseDnsEntries(s.foreignDns).length,
+        outbound: parseDnsEntries(s.dnsOutboundDomain).length
     });
 }
 
@@ -5212,7 +5231,9 @@ function bindSettingsToFormView() {
     // DNS group
     document.getElementById('set-localdns').checked = advSettings.localDns || false;
     document.getElementById('set-fakedns-local').checked = advSettings.fakeDnsLocal || false;
-    updateDnsSummary();
+    document.getElementById('set-dns-preset').value =
+        Object.prototype.hasOwnProperty.call(DNS_PRESETS, advSettings.dnsPreset) ? advSettings.dnsPreset : 'custom';
+    syncDnsPreset();
     updateDnsGroupVisibility();
     
     document.getElementById('set-mux').checked = advSettings.mux;
@@ -5286,6 +5307,7 @@ function saveAdvancedSettingsForm(isLangOnly = false) {
     // DNS group
     advSettings.localDns = document.getElementById('set-localdns').checked;
     advSettings.fakeDnsLocal = document.getElementById('set-fakedns-local').checked;
+    advSettings.dnsPreset = document.getElementById('set-dns-preset').value;
     delete advSettings.vpnDns; // removed setting: drop leftovers from older saved configs
     // The three DNS lists are edited in the DNS servers modal (saveDnsModal)
     // and already live on advSettings.

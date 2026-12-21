@@ -363,6 +363,44 @@ const DEFAULT_FOREIGN_DNS = LEGACY_DNS.join(", ");
 // DNS servers modal). Same pair the domestic server was hardcoded to before.
 const DEFAULT_DIRECT_DNS_DOMAINS = "geosite:cn, geosite:private";
 
+// Built-in DNS server sets (settings.dnsPreset). A set replaces the four DNS lists only while the config is
+// generated: the user's own lists stay saved and are used again with "custom" (or any unknown value).
+const DNS_PRESETS = Object.freeze({
+    global: Object.freeze({
+        directDns: "",
+        directDnsDomains: "",
+        foreignDns: DEFAULT_FOREIGN_DNS,
+        dnsOutboundDomain: "localdns"
+    }),
+    chinese: Object.freeze({
+        directDns: "quic+local://223.5.5.5",
+        directDnsDomains: DEFAULT_DIRECT_DNS_DOMAINS,
+        foreignDns: DEFAULT_FOREIGN_DNS,
+        dnsOutboundDomain: "localdns"
+    }),
+    russian: Object.freeze({
+        // Yandex DNS (basic). Sent "direct" by _buildDnsUpstreamRoutingRules().
+        directDns: "https://common.dot.dns.yandex.net/dns-query",
+        directDnsDomains: "geosite:category-ru, geosite:private",
+        foreignDns: DEFAULT_FOREIGN_DNS,
+        dnsOutboundDomain: "localdns"
+    })
+});
+
+// The settings with the selected set's lists filled in, as a copy.
+function applyDnsPreset(settings) {
+    const preset = settings && Object.prototype.hasOwnProperty.call(DNS_PRESETS, settings.dnsPreset)
+        ? DNS_PRESETS[settings.dnsPreset] : null;
+    return preset ? Object.assign({}, settings, preset) : settings;
+}
+
+// Direct DNS domain lists whose answers must also be in the matching geoip.
+const DNS_DOMAIN_EXPECT_IPS = Object.freeze({
+    "geosite:cn": "geoip:cn",
+    "geosite:category-ru": "geoip:ru",
+    "geosite:private": "geoip:private"
+});
+
 // Splits a comma-separated DNS list (as typed in a text field) into a clean
 // array: trims each entry and drops empty ones.
 function splitDnsList(str) {
@@ -2195,14 +2233,13 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         // 2. Direct DNS — resolves the "domains using direct DNS" list and is
         // routed direct. With an empty domain list there is nothing for it to
         // answer, so it is left out. expectIPs (reject answers outside the
-        // matching geoip) only applies while the list is made of geosite:cn /
-        // geosite:private alone; custom domains may legitimately resolve anywhere.
+        // matching geoip) only applies while every entry is in DNS_DOMAIN_EXPECT_IPS;
+        // custom domains may legitimately resolve anywhere.
         const directDnsList = splitDnsList(settings.directDns);
         const directDomains = splitDnsList(settings.directDnsDomains);
         if (directDnsList.length && directDomains.length) {
-            const geoOnly = directDomains.every(d => d === "geosite:cn" || d === "geosite:private");
-            const expectIPs = geoOnly
-                ? directDomains.map(d => d === "geosite:cn" ? "geoip:cn" : "geoip:private")
+            const expectIPs = directDomains.every(d => DNS_DOMAIN_EXPECT_IPS[d])
+                ? directDomains.map(d => DNS_DOMAIN_EXPECT_IPS[d])
                 : null;
             directDnsList.forEach(addr => dnsServers.push({
                 address: addr,
