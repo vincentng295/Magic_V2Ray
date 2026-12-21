@@ -26,6 +26,7 @@ int  nl_rule_del_all(const nl_rule *r);    /* removes all, returns how many */
 /* true when the kernel really holds a rule with this pref (+ fwmark and/or table when given) */
 bool nl_rule_exists(int family, uint32_t pref, bool has_mark, uint32_t mark, int table);
 /* same, for a rule that matches the uid range [uid, uid] */
+#define NL_TABLE_UNREACH (-2)       /* nl_uid_rule_exists(): match an `unreachable` rule instead of a table */
 bool nl_uid_rule_exists(int family, uint32_t pref, uint32_t uid, int table);
 /* table of the uid rule with this pref, or -1 when no such rule */
 int  nl_uid_rule_table(int family, uint32_t pref, uint32_t uid);

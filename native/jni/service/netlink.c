@@ -615,12 +615,14 @@ static int ex_cb(struct nlmsghdr *h, void *arg)
         struct fib_rule_uid_range *u = RTA_DATA(tb[FRA_UID_RANGE]);
         if (u->start != Q->uid || u->end != Q->uid) return 0;
     }
-    if (Q->table >= 0) {
+    if (Q->table == NL_TABLE_UNREACH) {
+        if (f->action != FR_ACT_UNREACHABLE) return 0;
+    } else if (Q->table >= 0) {
         int t = tb[FRA_TABLE] ? (int)*(uint32_t *)RTA_DATA(tb[FRA_TABLE]) : f->table;
-        if (t != Q->table) return 0;
+        if (f->action != FR_ACT_TO_TBL || t != Q->table) return 0;
     }
     Q->found = true;
-    Q->found_table = tb[FRA_TABLE] ? (int)*(uint32_t *)RTA_DATA(tb[FRA_TABLE]) : f->table;
+    Q->found_table = f->action != FR_ACT_TO_TBL ? -1 : tb[FRA_TABLE] ? (int)*(uint32_t *)RTA_DATA(tb[FRA_TABLE]) : f->table;
     return 1;
 }
 

@@ -117,10 +117,27 @@ static bool uid_rule_present(int fam, int table)
     return nl_uid_rule_exists(fam, RULE_PRIORITY, MV_XRAY_UID, table);
 }
 
-/* iface == NULL / "" : no rule (no physical network at all). Returns 0 when the wanted state holds. */
+/* No physical network: `uidrange MV_XRAY_UID unreachable` at the same pref, so xray's sockets fail at once with
+ * ENETUNREACH instead of leaking into a VPN's table or a stale one. Replaced as soon as a network is found. */
+static int apply_uid_unreachable(void)
+{
+    if (uid_rule_present(AF_INET, NL_TABLE_UNREACH) && uid_rule_present(AF_INET6, NL_TABLE_UNREACH)) return 0;
+    remove_uid_rule();
+    nl_rule r4 = NL_RULE(AF_INET), r6 = NL_RULE(AF_INET6);
+    r4.has_uid = r6.has_uid = true; r4.uid_lo = r4.uid_hi = r6.uid_lo = r6.uid_hi = MV_XRAY_UID;
+    r4.pref = r6.pref = RULE_PRIORITY; r4.action = r6.action = FR_ACT_UNREACHABLE;
+    int a4 = nl_rule_add(&r4), a6 = nl_rule_add(&r6);
+    if (a4 < 0 && a4 != -EEXIST) log_msg("uid rule v4 (unreachable) add failed: %s", strerror(-a4));
+    if (a6 < 0 && a6 != -EEXIST) log_msg("uid rule v6 (unreachable) add failed: %s", strerror(-a6));
+    if (!uid_rule_present(AF_INET, NL_TABLE_UNREACH)) { log_msg("uid %u unreachable rule NOT present in kernel after add", (unsigned)MV_XRAY_UID); return -1; }
+    log_msg("no network: uid %u -> unreachable", (unsigned)MV_XRAY_UID);
+    return 0;
+}
+
+/* iface == NULL / "" : no physical network at all -> unreachable rule. Returns 0 when the wanted state holds. */
 int apply_uid_rule(const char *iface)
 {
-    if (!iface || !*iface) { remove_uid_rule(); return 0; }
+    if (!iface || !*iface) return apply_uid_unreachable();
     /* Never point the rule at our own TUN: that would loop xray's egress. */
     if (!strcmp(iface, TUN_NAME)) { log_msg("ignoring %s as upstream interface", TUN_NAME); return -1; }
     int idx = table_for_iface(iface);
@@ -352,7 +369,7 @@ int refresh_uid_rule(void)
 {
     apply_backup_rule();
     char up[64];
-    if (rule_target(up, sizeof up) < 0) { log_msg("no network to apply"); return -1; }
+    if (rule_target(up, sizeof up) < 0) up[0] = 0;   /* no network: unreachable */
     return apply_uid_rule(up);
 }
 
@@ -379,9 +396,9 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
         /* netd/IpClient may have flushed addresses during a reconnect */
         ula_apply(cur_act);
         /* the monitor also wakes on rule events: if something removed our uid rule, put it back */
-        int idx = cur_up[0] ? table_for_iface(cur_up) : -1;
-        if (idx >= 0 && !uid_rule_present(AF_INET, idx)) {
-            log_msg("uid %u rule vanished, re-applying for %s", (unsigned)MV_XRAY_UID, cur_up);
+        int idx = cur_up[0] ? table_for_iface(cur_up) : NL_TABLE_UNREACH;
+        if (idx != -1 && !uid_rule_present(AF_INET, idx)) {
+            log_msg("uid %u rule vanished, re-applying for %s", (unsigned)MV_XRAY_UID, cur_up[0] ? cur_up : "unreachable");
             apply_uid_rule(cur_up);
         }
         return;
@@ -391,6 +408,7 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
         cur_act[0] = cur_up[0] = 0;
         g_retry_fast = true;
         unlink(ADDR_INFO_FILE);
+        apply_uid_rule("");
         return;
     }
     if (strcmp(new_up, cur_up)) {
@@ -437,7 +455,10 @@ static void monitor_main(int stop_fd)
         log_msg("initial active interface: %s, upstream: %s", cur_act[0] ? cur_act : "none", cur_up[0] ? cur_up : "none");
         if (apply_uid_rule(cur_up) != 0) cur_up[0] = 0;
         ula_apply(cur_act);
-    } else log_msg("no active interface at startup");
+    } else {
+        log_msg("no active interface at startup");
+        apply_uid_rule("");                           /* unreachable until a network shows up */
+    }
     pthread_mutex_unlock(&g_lock);
 
     for (;;) {

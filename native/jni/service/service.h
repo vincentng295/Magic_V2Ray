@@ -15,7 +15,7 @@ bool worker_wait(int stop_fd, unsigned ms);
 int  get_active_interface(char *out, size_t cap);     /* 0 ok, -1 none */
 int  get_upstream_interface(char *out, size_t cap);
 int  read_table_index(const char *iface);             /* -1 if absent */
-int  apply_uid_rule(const char *iface);               /* uidrange MV_XRAY_UID lookup <iface table>; ""/NULL = remove */
+int  apply_uid_rule(const char *iface);               /* uidrange MV_XRAY_UID lookup <iface table>; ""/NULL = unreachable (no network) */
 int  refresh_uid_rule(void);
 int  get_routed_interface(char *out, size_t cap);
 void real_iface_refresh(void);                          /* "auto": ask Java (GetRealInterface); call WITHOUT g_lock */
