@@ -163,6 +163,7 @@ public class MagicVpnService extends VpnService {
                     refreshNotification();
                 }
                 VpnController.setRunning();
+                SubUpdateJobService.syncJob(this);    // also when only the tile / Always-on VPN started us
                 ProxyNotifier.syncTraffic(this);      // opt-in speed in the notification
                 watchNetwork();
                 ShizukuHotspot.onEngineUp(this);
