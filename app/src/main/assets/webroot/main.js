@@ -1640,6 +1640,8 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
     }
 
     const previous = isReload && !silent ? profiles[category]?.nodes : null;
+    // The order before this reload, for a category the user sorted by hand.
+    const customOrder = isReload && profiles[category]?.customOrder ? profiles[category].nodes : null;
     // Flags already looked up survive a reload: node ids are stable hashes.
     const _oldFlags = new Map();
     if (isReload && profiles[category]) {
@@ -1680,6 +1682,8 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
         }
     });
 
+    if (customOrder) profiles[category].nodes = _keepNodeOrder(customOrder, profiles[category].nodes);
+
     if (isReload) {
         if (!silent) showToast(t('toast_reload_success', { count: profiles[category].nodes.length, cat: category }), "success");
         if (activeConfig && activeConfig.startsWith(category + ':')) {
@@ -1709,6 +1713,32 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
         autoFetchFlags(category);
     }
     return true;
+}
+
+// Sorts the freshly imported `nodes` of a subscription back into the order of `previous` (the list the
+// user arranged by hand). A node is recognised by its id (a hash of its settings) plus name, then by id
+// alone (renamed by the provider), then by protocol + name when that pair is unique on both sides (the
+// provider rotated the server or the credentials). Nodes that are really new go to the end, in the
+// provider's order; nodes that are gone simply drop out.
+function _keepNodeOrder(previous, nodes) {
+    const rank = new Map();             // node -> index in `previous`
+    const taken = new Set();
+    const match = (keyOf, uniqueOnly) => {
+        const olds = new Map(), news = new Map();
+        const add = (map, key, value) => map.has(key) ? map.get(key).push(value) : map.set(key, [value]);
+        previous.forEach((n, i) => { if (!taken.has(i)) add(olds, keyOf(n), i); });
+        nodes.forEach(n => { if (!rank.has(n)) add(news, keyOf(n), n); });
+        news.forEach((list, key) => {
+            const from = olds.get(key);
+            if (!from || (uniqueOnly && (from.length > 1 || list.length > 1))) return;
+            list.slice(0, from.length).forEach((n, i) => { rank.set(n, from[i]); taken.add(from[i]); });
+        });
+    };
+    match(n => JSON.stringify([n.id, n.name]));
+    match(n => n.id);
+    match(n => JSON.stringify([n.protocol, n.name]), true);
+    const at = n => rank.has(n) ? rank.get(n) : previous.length;
+    return nodes.slice().sort((a, b) => at(a) - at(b));     // stable: new nodes keep their order
 }
 
 function reloadCategory(category) {
@@ -2261,6 +2291,7 @@ function _mkCategoryLoadingRow() {
 function renderProfiles() {
     _migrateLegacyPolicyGroups();
     const container = document.getElementById('profiles-container');
+    _initLongPressSort(container);
     container.innerHTML = "";
     container.appendChild(_mkDirectNodeItem());
     const categories = Object.keys(profiles).filter(c => profiles[c]?.nodes?.length > 0 || profiles[c]?.custom || _subFetching.has(c));
@@ -2389,6 +2420,8 @@ function renderProfiles() {
             const isChain = node.protocol === 'chain';
             const item = document.createElement('div');
             item.className = `config-item${isSelected ? ' selected' : ''}`;
+            _attachLongPressSort(listNode, item,
+                (from, to) => dropNode(category, catData.nodes, from, to));
 
             // Chain nodes show hop labels instead of address:port
             const isGroup = _isGroupNode(node);
@@ -5688,6 +5721,8 @@ function _startDragSort(e, container, item, itemSelector, opts) {
     };
 
     const tick = () => {
+        // The list was rebuilt underneath the drag (e.g. a background subscription update).
+        if (!item.isConnected) return finish(false);
         // Auto-scroll when the finger is near the top/bottom edge of the scroll area.
         const box = scroller === document.scrollingElement || scroller === document.documentElement
             ? { top: 0, bottom: window.innerHeight }
@@ -5717,6 +5752,7 @@ function _startDragSort(e, container, item, itemSelector, opts) {
         const toIndex = siblings().indexOf(item);
         if (commit && toIndex !== fromIndex && toIndex >= 0) opts.onDrop(fromIndex, toIndex);
         else if (toIndex !== fromIndex && opts.onCancel) opts.onCancel();
+        if (opts.onEnd) opts.onEnd();
     };
     const onUp = (ev) => { if (ev.pointerId === e.pointerId) finish(true); };
     // A cancel that fires only because the item was moved in the DOM must not end
@@ -5725,6 +5761,78 @@ function _startDragSort(e, container, item, itemSelector, opts) {
     document.addEventListener('pointermove', onMove, true);
     document.addEventListener('pointerup', onUp, true);
     document.addEventListener('pointercancel', onCancel, true);
+}
+
+// Node rows have no grip: holding a row still starts the drag, so a swipe over it still scrolls the page.
+const LONG_PRESS_MS = 400;
+const LONG_PRESS_SLOP = 10;         // px of finger jitter allowed while holding
+let _longPressDragging = false;
+let _longPressClickBlockUntil = 0;  // the release after a long press must not select the node
+
+function _initLongPressSort(container) {
+    if (container._longPressSortReady) return;
+    container._longPressSortReady = true;
+    // Once a drag has started the finger moves the row, not the page.
+    container.addEventListener('touchmove', (e) => {
+        if (_longPressDragging) e.preventDefault();
+    }, { passive: false });
+    container.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('.nodes-list .config-item')) e.preventDefault();
+    });
+    container.addEventListener('click', (e) => {
+        if (Date.now() < _longPressClickBlockUntil) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+}
+
+function _attachLongPressSort(list, item, onDrop) {
+    item.addEventListener('pointerdown', (e) => {
+        if (_longPressDragging || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        if (e.target.closest('.node-menu-container')) return;
+        _longPressClickBlockUntil = 0;
+        const { pointerId, clientX, clientY } = e;
+        const abort = () => {
+            clearTimeout(timer);
+            document.removeEventListener('pointermove', onMove, true);
+            document.removeEventListener('pointerup', abort, true);
+            document.removeEventListener('pointercancel', abort, true);
+        };
+        const onMove = (ev) => {
+            if (ev.pointerId === pointerId &&
+                Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > LONG_PRESS_SLOP) abort();
+        };
+        const timer = setTimeout(() => {
+            abort();
+            if (!item.isConnected || _longPressDragging) return;
+            _longPressClickBlockUntil = Infinity;
+            _startDragSort({
+                currentTarget: item, pointerId, clientY, pointerType: e.pointerType, button: 0,
+                preventDefault() {}, stopPropagation() {}
+            }, list, item, '.config-item', {
+                onDrop,
+                onCancel: renderProfiles,
+                onEnd: () => {
+                    _longPressDragging = false;
+                    _longPressClickBlockUntil = Date.now() + 350;
+                }
+            });
+            _longPressDragging = item.classList.contains('drag-sorting');
+        }, LONG_PRESS_MS);
+        document.addEventListener('pointermove', onMove, true);
+        document.addEventListener('pointerup', abort, true);
+        document.addEventListener('pointercancel', abort, true);
+    });
+}
+
+// Moves one node inside its category. The array order is the display order and is what gets saved;
+// customOrder makes later subscription updates keep it (see _keepNodeOrder).
+function dropNode(category, nodes, from, to) {
+    const cat = profiles[category];
+    if (!cat || cat.nodes !== nodes || !nodes[from]) return renderProfiles();
+    const [moved] = nodes.splice(from, 1);
+    nodes.splice(to, 0, moved);
+    cat.customOrder = true;
+    saveProfiles();
+    renderProfiles();
 }
 
 // Moves one routing rule to a new position (drag & drop). The list re-renders

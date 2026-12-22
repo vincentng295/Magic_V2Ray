@@ -358,6 +358,7 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 | Traffic Monitor | `traffic.c` (per-client counters at hotspot interface; block/limit by MAC) | tunnel totals via `TrafficMeter` only |
 | `process` routing rules | Xray fork reads `/proc/net/*` and matches the socket's owner **UID** (§6.4) | `UidLookupServer` over abstract socket `MV_UID_SOCK` (`getConnectionOwnerUid`) |
 | Subscription auto-update | `subupdate.c` (hourly worker) | `SubUpdateJobService` (hourly job) → `SubUpdater.java`, same files as root |
+| Manual node order | WebUI only: long-press a node and drag (`_attachLongPressSort`, `main.js`). The `nodes` array order in `profiles.base64` is the display order; `customOrder` on the category makes subscription reloads and background imports keep it (`_keepNodeOrder`; new nodes go to the end) | same |
 | Latency monitor | `latency.c` (HTTP `generate_204` through SOCKS inbound on one kept-alive connection, time to first byte, no TLS) | `LatencyProbe.java` via `ksu.latencyProbe` (same method) |
 | Node tests | `tcping`, `obsprobe` run via `runas` as the Xray uid | same applets |
 | Remote WebUI | `webui.c` supervises an `app_process` daemon | `RemoteWebService` foreground service |

@@ -3651,6 +3651,12 @@ input.traffic-limit-input { flex: 1; }
     outline: 2px solid var(--md-primary);
     outline-offset: -2px;
 }
+/* Node rows are dragged by long press: holding one must not select its text or open a callout. */
+.nodes-list .config-item {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
 /* While a category is dragged, collapse every node list so the groups are short. */
 .sorting-categories .nodes-list { display: none !important; }
 .sorting-categories, .sorting-categories * { -webkit-user-select: none; user-select: none; }
