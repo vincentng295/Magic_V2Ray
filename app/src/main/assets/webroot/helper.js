@@ -1181,6 +1181,39 @@ function _copySpoofToQuery(q, settings) {
     if (t) q.spoofTTL = String(t);
 }
 
+// "50-100, 10" -> ["50-100", "10"]; entries that are not a number or a range are dropped.
+function _fragmentRanges(value, fallback) {
+    const list = String(value || "").split(",").map(v => v.trim()).filter(v => /^\d+(-\d+)?$/.test(v));
+    return list.length ? list : [fallback];
+}
+
+// The global Fragment setting as a finalmask TCP layer (xray-core no longer reads
+// sockopt.fragment). Appended last, so it is the outermost layer, next to the wire.
+function _addFragmentMask(streamSettings, settings) {
+    const tcp = (streamSettings.finalmask && streamSettings.finalmask.tcp) || [];
+    // the node's own fragment mask wins
+    if (tcp.some(m => m && m.type === "fragment")) return;
+    // Spoofing needs the bare TCP connection, which a mask would hide from it
+    const sec = streamSettings.tlsSettings || streamSettings.realitySettings || {};
+    if (sec.spoof) return;
+
+    const lengths = _fragmentRanges(settings.fragment_length, "50-100");
+    // xray-core refuses to start when the last length can be 0
+    if (parseInt(lengths[lengths.length - 1], 10) === 0) lengths.push("50-100");
+    const maxSplit = String(settings.fragment_maxsplit || "").trim();
+    _mergeFinalMask(streamSettings, {
+        tcp: [{
+            type: "fragment",
+            settings: {
+                packets: settings.fragment_packets || "tlshello",
+                lengths,
+                delays: _fragmentRanges(settings.fragment_interval, "10-20"),
+                ...(/^\d+(-\d+)?$/.test(maxSplit) ? { maxSplit } : {})
+            }
+        }]
+    });
+}
+
 // dns.queryStrategy. Honors the explicit value; settings saved by older
 // versions only have the boolean `preferIpv6`, so fall back to what that
 // flag used to produce (UseIPv6 / UseIPv4) and keep behavior unchanged.
@@ -1395,6 +1428,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         fragment_packets: "tlshello",
         fragment_length: "50-100",
         fragment_interval: "10-20",
+        fragment_maxsplit: "",
         tcpFastOpen: false,
         mtu: 1350,
         dnsViaProxy: true,
@@ -2158,11 +2192,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     }
 
     if (settings.fragment && !isDirectOnly) {
-        outbound.streamSettings.sockopt.fragment = {
-            packets: settings.fragment_packets || "tlshello",
-            length: settings.fragment_length || "50-100",
-            interval: settings.fragment_interval || "10-20"
-        };
+        _addFragmentMask(outbound.streamSettings, settings);
     }
 
     // TCP Fast Open: streamSettings.sockopt.tcpFastOpen = true on every proxy outbound (not on `direct`)

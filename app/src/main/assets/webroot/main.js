@@ -5247,6 +5247,7 @@ function bindSettingsToFormView() {
     document.getElementById('set-fragment-packets').value = advSettings.fragment_packets || "tlshello";
     document.getElementById('set-fragment-length').value = advSettings.fragment_length || "50-100";
     document.getElementById('set-fragment-interval').value = advSettings.fragment_interval || "10-20";
+    document.getElementById('set-fragment-maxsplit').value = advSettings.fragment_maxsplit || "";
     toggleSubSettingField('set-fragment', 'fragment-sub-fields');
     document.getElementById('set-tcpfastopen').checked = !!advSettings.tcpFastOpen;
 
@@ -5322,6 +5323,7 @@ function saveAdvancedSettingsForm(isLangOnly = false) {
     advSettings.fragment_packets = document.getElementById('set-fragment-packets').value;
     advSettings.fragment_length = document.getElementById('set-fragment-length').value || "50-100";
     advSettings.fragment_interval = document.getElementById('set-fragment-interval').value || "10-20";
+    advSettings.fragment_maxsplit = document.getElementById('set-fragment-maxsplit').value.trim();
     advSettings.tcpFastOpen = document.getElementById('set-tcpfastopen').checked;
 
     { const m = parseInt(document.getElementById('set-mtu').value, 10); advSettings.mtu = (m >= 1280 && m <= 9000) ? m : 1350; }
