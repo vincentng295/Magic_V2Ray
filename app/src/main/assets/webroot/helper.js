@@ -597,6 +597,12 @@ function _setChainDialer(o, prevTag) {
         delete so.domainStrategy;
         delete so.happyEyeballs;
         so.dialerProxy = prevTag;
+        // a hop dialed through another one has no TCP socket for decoy222
+        const tls = o.streamSettings.tlsSettings;
+        if (tls && _autoSpoofed.has(tls)) {
+            delete tls.spoof;
+            delete tls.spoofMethod;
+        }
     }
 }
 
@@ -1181,6 +1187,32 @@ function _copySpoofToQuery(q, settings) {
     if (t) q.spoofTTL = String(t);
 }
 
+// Auto Spoof SNI: when a TLS node connects to a domain that differs from its SNI
+// (e.g. address www.speedtest.net, SNI your own host), that domain becomes the
+// decoy222 SNI. Nodes with their own spoof, or that decoy222 can't run on, are left alone.
+const _autoSpoofed = new WeakSet();
+function _addAutoSpoof(outbound) {
+    const ss = outbound.streamSettings;
+    const tls = ss && ss.security === "tls" && ss.tlsSettings;
+    if (!tls || tls.spoof) return;
+    // decoy222 needs a plain TCP connection
+    if (/^(kcp|mkcp|quic|hysteria)$/.test(ss.network || "") || outbound.protocol === "masque") return;
+    if ([].concat(tls.alpn || []).join(",") === "h3") return;
+    if (ss.finalmask && ss.finalmask.tcp && ss.finalmask.tcp.length) return;
+    if (ss.sockopt && ss.sockopt.dialerProxy && ss.sockopt.dialerProxy !== "direct") return;
+
+    const st = outbound.settings || {};
+    const server = (st.vnext && st.vnext[0]) || (st.servers && st.servers[0]) || st;
+    const name = String(server.address || "").trim().replace(/\.$/, "").toLowerCase();
+    // a domain, not an IP address
+    if (!/^([a-z0-9_-]+\.)+[a-z][a-z0-9-]*$/.test(name)) return;
+    if (name === String(tls.serverName || "").toLowerCase() || !tls.serverName) return;
+
+    tls.spoof = name;
+    tls.spoofMethod = "decoy222";
+    _autoSpoofed.add(tls);
+}
+
 // "50-100, 10" -> ["50-100", "10"]; entries that are not a number or a range are dropped.
 function _fragmentRanges(value, fallback) {
     const list = String(value || "").split(",").map(v => v.trim()).filter(v => /^\d+(-\d+)?$/.test(v));
@@ -1430,6 +1462,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         fragment_length: "50-100",
         fragment_interval: "10-20",
         fragment_maxsplit: "",
+        auto_spoof_sni: false,
         tcpFastOpen: false,
         mtu: 1350,
         dnsViaProxy: true,
@@ -2192,12 +2225,18 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         };
     }
 
+    // before Fragment and TCP Fast Open, which step aside for decoy222
+    if (settings.auto_spoof_sni && !isDirectOnly) {
+        _addAutoSpoof(outbound);
+    }
+
     if (settings.fragment && !isDirectOnly) {
         _addFragmentMask(outbound.streamSettings, settings);
     }
 
     // TCP Fast Open: streamSettings.sockopt.tcpFastOpen = true on every proxy outbound (not on `direct`)
-    if (settings.tcpFastOpen && !isDirectOnly) {
+    const tlsOpts = outbound.streamSettings.tlsSettings;
+    if (settings.tcpFastOpen && !isDirectOnly && !(tlsOpts && tlsOpts.spoofMethod === "decoy222")) {
         outbound.streamSettings.sockopt.tcpFastOpen = true;
     }
 

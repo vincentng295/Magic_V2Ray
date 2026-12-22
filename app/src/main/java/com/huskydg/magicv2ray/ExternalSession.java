@@ -292,7 +292,7 @@ final class ExternalSession {
             "loglevel", "e:debug|info|warning|error|none", "sniffing", "b", "routeOnly", "b",
             "queryStrategy", "e:UseIP|UseIPv4|UseIPv6|UseSystem", "dnsViaProxy", "b", "hijackDns", "b",
             "mux", "b", "mux_connections", "i:1:1024",
-            "fragment", "b", "fragment_packets", "s:32", "fragment_length", "s:32", "fragment_interval", "s:32", "fragment_maxsplit", "s:32",
+            "fragment", "b", "fragment_packets", "s:32", "fragment_length", "s:32", "fragment_interval", "s:32", "fragment_maxsplit", "s:32", "auto_spoof_sni", "b",
             "tcpFastOpen", "b",
             "mtu", "i:1280:9000", "localDns", "b", "fakeDnsLocal", "b",
             "foreignDns", "s:4000", "directDns", "s:500", "directDnsDomains", "s:8000",

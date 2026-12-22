@@ -5243,6 +5243,7 @@ function bindSettingsToFormView() {
     document.getElementById('set-mux-connections').value = advSettings.mux_connections;
     toggleSubSettingField('set-mux', 'mux-sub-fields');
 
+    document.getElementById('set-auto-spoof').checked = !!advSettings.auto_spoof_sni;
     document.getElementById('set-fragment').checked = advSettings.fragment;
     document.getElementById('set-fragment-packets').value = advSettings.fragment_packets || "tlshello";
     document.getElementById('set-fragment-length').value = advSettings.fragment_length || "50-100";
@@ -5319,6 +5320,7 @@ function saveAdvancedSettingsForm(isLangOnly = false) {
     advSettings.mux = document.getElementById('set-mux').checked;
     advSettings.mux_connections = parseInt(document.getElementById('set-mux-connections').value) || 8;
 
+    advSettings.auto_spoof_sni = document.getElementById('set-auto-spoof').checked;
     advSettings.fragment = document.getElementById('set-fragment').checked;
     advSettings.fragment_packets = document.getElementById('set-fragment-packets').value;
     advSettings.fragment_length = document.getElementById('set-fragment-length').value || "50-100";

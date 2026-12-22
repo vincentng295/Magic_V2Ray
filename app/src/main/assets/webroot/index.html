@@ -208,6 +208,13 @@
 
                 <div class="settings-group-box">
                     <div class="setting-item-row toggle-row">
+                        <label for="set-auto-spoof"><span data-i18n="lbl_auto_spoof">Auto Spoof SNI</span><small data-i18n="hint_auto_spoof">TLS nodes that connect to a domain other than their SNI send that domain as a decoy SNI (decoy222).</small></label>
+                        <input type="checkbox" id="set-auto-spoof">
+                    </div>
+                </div>
+
+                <div class="settings-group-box">
+                    <div class="setting-item-row toggle-row">
                         <h4 data-i18n="group_fragment">Firewall Fragment (Anti-DPI)</h4>
                         <input type="checkbox" id="set-fragment" onchange="toggleSubSettingField('set-fragment', 'fragment-sub-fields')">
                     </div>
