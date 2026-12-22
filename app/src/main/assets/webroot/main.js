@@ -984,7 +984,7 @@ function updateSpoofUi() {
     const count = document.getElementById('edit-spoof-count');
     if (count) count.disabled = decoy;
     const ttl = document.getElementById('edit-spoof-ttl');
-    if (ttl) ttl.placeholder = decoy ? 'auto' : '3';
+    if (ttl) ttl.placeholder = 'auto';
 }
 
 // Run mode (root / non-root). The mode box only exists in the APK host. In non-root mode the
