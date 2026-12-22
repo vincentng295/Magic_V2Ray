@@ -1193,9 +1193,10 @@ function _addFragmentMask(streamSettings, settings) {
     const tcp = (streamSettings.finalmask && streamSettings.finalmask.tcp) || [];
     // the node's own fragment mask wins
     if (tcp.some(m => m && m.type === "fragment")) return;
-    // Spoofing needs the bare TCP connection, which a mask would hide from it
+    // decoy222 writes on the bare TCP connection itself; the other spoof methods
+    // send their fake apart from it, so only the real data gets fragmented
     const sec = streamSettings.tlsSettings || streamSettings.realitySettings || {};
-    if (sec.spoof) return;
+    if (sec.spoof && sec.spoofMethod === "decoy222") return;
 
     const lengths = _fragmentRanges(settings.fragment_length, "50-100");
     // xray-core refuses to start when the last length can be 0
