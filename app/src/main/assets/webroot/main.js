@@ -969,20 +969,22 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
  
-// Spoof SNI toggle of the node editor: the fields only show while it is on. It needs the root engine (raw
-// packets), so in non-root mode it is greyed out and cannot be switched on.
+// Spoof SNI toggle of the node editor: the fields only show while it is on. Every method except
+// decoy222 needs the root engine (raw packets), so non-root mode offers decoy222 only.
 function updateSpoofUi() {
     const on = !!document.getElementById('edit-spoof-enabled')?.checked;
     const box = document.getElementById('spoof-fields');
     if (box) box.style.display = on ? '' : 'none';
-}
-function lockSpoofToggleForNonRoot() {
-    const cb = document.getElementById('edit-spoof-enabled');
-    const row = cb ? cb.closest('.setting-item-row') : null;
-    if (!cb || !row) return;
-    cb.disabled = !!MV_NONROOT;
-    row.classList.toggle('root-only-disabled', !!MV_NONROOT);
-    row.title = MV_NONROOT ? t('hint_root_only') : '';
+    const method = document.getElementById('edit-spoof-method');
+    if (!method) return;
+    for (const o of method.options) o.disabled = !!MV_NONROOT && o.value !== 'decoy222';
+    if (MV_NONROOT && on) method.value = 'decoy222';
+    // decoy222 ignores spoofCount, and measures the TTL itself when it is empty
+    const decoy = method.value === 'decoy222';
+    const count = document.getElementById('edit-spoof-count');
+    if (count) count.disabled = decoy;
+    const ttl = document.getElementById('edit-spoof-ttl');
+    if (ttl) ttl.placeholder = decoy ? 'auto' : '3';
 }
 
 // Run mode (root / non-root). The mode box only exists in the APK host. In non-root mode the
@@ -3054,7 +3056,7 @@ function serializeNodeDetailsToUri(d, protocol) {
                 params.set('spoof', d.spoof);
                 params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
                 params.set('spoofCount', d.spoofCount || '1');
-                if (d.spoofMethod === 'low-ttl' && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+                if ((d.spoofMethod === 'low-ttl' || d.spoofMethod === 'decoy222') && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
             }
         }
         if (d.security === 'tls') {
@@ -3280,7 +3282,7 @@ function serializeNodeDetailsToUri(d, protocol) {
                 params.set('spoof', d.spoof);
                 params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
                 params.set('spoofCount', d.spoofCount || '1');
-                if (d.spoofMethod === 'low-ttl' && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+                if ((d.spoofMethod === 'low-ttl' || d.spoofMethod === 'decoy222') && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
             }
         }
         if (d.security === 'tls') {
@@ -3575,12 +3577,11 @@ function _populateEditModal(node, isNew = false) {
     document.getElementById('edit-sni').value = d.sni;
     document.getElementById('edit-fingerprint').value = d.fingerprint;
     document.getElementById('edit-spoof').value = d.spoof || '';
-    document.getElementById('edit-spoof-enabled').checked = !MV_NONROOT && !!d.spoof;
-    lockSpoofToggleForNonRoot();
-    updateSpoofUi();
     document.getElementById('edit-spoof-method').value = d.spoofMethod || 'wrong-sequence';
+    document.getElementById('edit-spoof-enabled').checked = !!d.spoof && (!MV_NONROOT || d.spoofMethod === 'decoy222');
     document.getElementById('edit-spoof-count').value = d.spoofCount || '1';
     document.getElementById('edit-spoof-ttl').value = d.spoofTTL || '';
+    updateSpoofUi();
     _setAlpnSelect('edit-alpn', d.alpn);
     document.getElementById('edit-allowinsecure').checked = !!d.allowInsecure;
     document.getElementById('edit-pcs').value = d.pcs || '';
@@ -3801,7 +3802,9 @@ function _collectEditFormData() {
         sni: document.getElementById('edit-sni').value.trim(),
         fingerprint: document.getElementById('edit-fingerprint').value,
         // non-root: the toggle is locked off and its fields hidden, so keep whatever the node already had
-        spoof: (MV_NONROOT || document.getElementById('edit-spoof-enabled').checked) ? document.getElementById('edit-spoof').value.trim() : '',
+        // non-root shows a root-only method as off: keep its saved values
+        spoof: (document.getElementById('edit-spoof-enabled').checked
+            || (MV_NONROOT && document.getElementById('edit-spoof-method').value !== 'decoy222')) ? document.getElementById('edit-spoof').value.trim() : '',
         spoofMethod: document.getElementById('edit-spoof-method').value,
         spoofCount: document.getElementById('edit-spoof-count').value.trim() || "1",
         spoofTTL: document.getElementById('edit-spoof-ttl').value.trim(),

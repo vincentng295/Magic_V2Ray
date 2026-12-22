@@ -1150,11 +1150,12 @@ function _mergeFinalMask(streamSettings, userMask) {
 }
 
 // SNI spoofing (tlsSettings / realitySettings): spoof, spoofMethod, spoofCount,
-// spoofTTL. spoofTTL only exists for the "low-ttl" method (xray-core rejects it
-// for the others), and is left out when empty so the core default (3) applies.
+// spoofTTL. spoofTTL only exists for "low-ttl" and "decoy222" (xray-core rejects
+// it for the others), and is left out when empty so the core default applies
+// (low-ttl: 3, decoy222: measured automatically).
 // Returns {} when no spoof domain is set, so nothing is emitted.
 function _spoofTtlValue(method, ttl) {
-    if (method !== "low-ttl") return 0;
+    if (method !== "low-ttl" && method !== "decoy222") return 0;
     const n = parseInt(ttl, 10);
     return n >= 1 && n <= 255 ? n : 0;
 }
