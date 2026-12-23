@@ -129,6 +129,134 @@ let profiles = {};
 // the textarea has something to show without a re-read on every keystroke.
 let customConfigText = "";
 let activeConfig = null;
+// Base list every routing preset is derived from (buildRoutingPreset).
+const BASE_ROUTING_RULES = [
+        {
+            "remarks": "block exclude apps",
+            "locked": false,
+            "domain": "",
+            "ip": "",
+            "port": "",
+            "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
+            "sourcePort": "",
+            "process" : "__unknown_apps__", // come from the Exclude Apps tab
+            "protocol": "",
+            "outboundTag": "block",
+            "enabled": false
+        },
+        {
+            "remarks": "代理Google",
+            "locked": false,
+            "domain": "geosite:google",
+            "ip": "",
+            "port": "",
+            "protocol": "",
+            "network": "",
+            "outboundTag": "proxy",
+            "enabled": true
+        },
+        {
+            "remarks": "Gateway Magic domain",
+            "locked": false,
+            "domain": "domain:gateway-magic.huskydg.dpdns.org",
+            "ip": "",
+            "port": "",
+            "protocol": "",
+            "network": "",
+            "outboundTag": "direct",
+            "enabled": true
+        },
+        {
+            "remarks": "Gateway Magic IP",
+            "locked": false,
+            "domain": "",
+            "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
+            "port": "",
+            "protocol": "",
+            "network": "",
+            "outboundTag": "direct",
+            "enabled": true
+        },
+        {
+            "remarks": "绕过局域网IP",
+            "locked": false,
+            "domain": "",
+            "ip": "geoip:private",
+            "port": "",
+            "protocol": "",
+            "network": "",
+            "outboundTag": "direct",
+            "enabled": true
+        },
+        {
+            "remarks": "绕过局域网域名",
+            "locked": false,
+            "domain": "geosite:private",
+            "ip": "",
+            "port": "",
+            "protocol": "",
+            "network": "",
+            "outboundTag": "direct",
+            "enabled": true
+        },
+        {
+            // After the private/LAN bypasses but before the country bypasses: QUIC to those sites is blocked
+            // too, so apps fall back to TCP, where Xray sniffs the domain more reliably.
+            "remarks": "阻断udp443",
+            "locked": false,
+            "domain": "",
+            "ip": "",
+            "port": "443",
+            "protocol": "",
+            "network": "udp",
+            "outboundTag": "block",
+            "enabled": true
+        },
+        {
+            "remarks": "绕过中国公共DNSIP",
+            "locked": false,
+            "domain": "",
+            "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
+            "port": "",
+            "protocol": "",
+            "network": "",
+            "outboundTag": "direct",
+            "enabled": false
+        },
+        {
+            "remarks": "绕过中国公共DNS域名",
+            "locked": false,
+            "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
+            "ip": "",
+            "port": "",
+            "protocol": "",
+            "network": "",
+            "outboundTag": "direct",
+            "enabled": false
+        },
+        {
+            "remarks": "绕过中国IP",
+            "locked": false,
+            "domain": "",
+            "ip": "geoip:cn",
+            "port": "",
+            "protocol": "",
+            "network": "",
+            "outboundTag": "direct",
+            "enabled": false
+        },
+        {
+            "remarks": "绕过中国域名",
+            "locked": false,
+            "domain": "geosite:cn",
+            "ip": "",
+            "port": "",
+            "protocol": "",
+            "network": "",
+            "outboundTag": "direct",
+            "enabled": false
+        }
+];
 let advSettings = {
     loglevel: "info",
     sniffing: true,
@@ -230,9 +358,9 @@ let advSettings = {
     // Professional mode: when true, config.json is taken verbatim from
     // CONFIG_JSON instead of being generated from the selected node.
     proMode: false,
-    // Built-in DNS server set: "global" | "chinese" | "russian" | "custom" (DNS_PRESETS in helper.js).
+    // Built-in DNS server set: "auto" (by country) | "global" | "chinese" | "russian" | "custom" (DNS_PRESETS in helper.js).
     // The four DNS lists below are only used with "custom".
-    dnsPreset: "chinese",
+    dnsPreset: "auto",
     // Comma-separated list; defaults to every LEGACY_DNS entry (helper.js).
     foreignDns: DEFAULT_FOREIGN_DNS,
     directDns: "quic+local://223.5.5.5",
@@ -245,133 +373,8 @@ let advSettings = {
     // Policy groups -> routing.balancers (see main.js). Not part of the
     // routing-rule defaults, so "reset rules" leaves them alone.
     policyGroups: [],
-    routingRules: [
-        {
-            "remarks": "block exclude apps",
-            "locked": false,
-            "domain": "",
-            "ip": "",
-            "port": "",
-            "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
-            "sourcePort": "",
-            "process" : "__unknown_apps__", // come from the Exclude Apps tab
-            "protocol": "",
-            "outboundTag": "block",
-            "enabled": false
-        },
-        {
-            "remarks": "代理Google",
-            "locked": false,
-            "domain": "geosite:google",
-            "ip": "",
-            "port": "",
-            "protocol": "",
-            "network": "",
-            "outboundTag": "proxy",
-            "enabled": true
-        },
-        {
-            "remarks": "Gateway Magic domain",
-            "locked": false,
-            "domain": "domain:gateway-magic.huskydg.dpdns.org",
-            "ip": "",
-            "port": "",
-            "protocol": "",
-            "network": "",
-            "outboundTag": "direct",
-            "enabled": true
-        },
-        {
-            "remarks": "Gateway Magic IP",
-            "locked": false,
-            "domain": "",
-            "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
-            "port": "",
-            "protocol": "",
-            "network": "",
-            "outboundTag": "direct",
-            "enabled": true
-        },
-        {
-            "remarks": "绕过局域网IP",
-            "locked": false,
-            "domain": "",
-            "ip": "geoip:private",
-            "port": "",
-            "protocol": "",
-            "network": "",
-            "outboundTag": "direct",
-            "enabled": true
-        },
-        {
-            "remarks": "绕过局域网域名",
-            "locked": false,
-            "domain": "geosite:private",
-            "ip": "",
-            "port": "",
-            "protocol": "",
-            "network": "",
-            "outboundTag": "direct",
-            "enabled": true
-        },
-        {
-            "remarks": "绕过中国公共DNSIP",
-            "locked": false,
-            "domain": "",
-            "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
-            "port": "",
-            "protocol": "",
-            "network": "",
-            "outboundTag": "direct",
-            "enabled": false
-        },
-        {
-            "remarks": "绕过中国公共DNS域名",
-            "locked": false,
-            "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
-            "ip": "",
-            "port": "",
-            "protocol": "",
-            "network": "",
-            "outboundTag": "direct",
-            "enabled": false
-        },
-        {
-            "remarks": "绕过中国IP",
-            "locked": false,
-            "domain": "",
-            "ip": "geoip:cn",
-            "port": "",
-            "protocol": "",
-            "network": "",
-            "outboundTag": "direct",
-            "enabled": false
-        },
-        {
-            "remarks": "绕过中国域名",
-            "locked": false,
-            "domain": "geosite:cn",
-            "ip": "",
-            "port": "",
-            "protocol": "",
-            "network": "",
-            "outboundTag": "direct",
-            "enabled": false
-        },
-        {
-            // After every direct bypass rule: only QUIC that would be proxied is blocked,
-            // domestic / LAN QUIC (HTTP/3) keeps working instead of waiting for a timeout.
-            "remarks": "阻断udp443",
-            "locked": false,
-            "domain": "",
-            "ip": "",
-            "port": "443",
-            "protocol": "",
-            "network": "udp",
-            "outboundTag": "block",
-            "enabled": true
-        }
-    ]
+    // null = no rules yet: built from the country preset on load. [] = the user has no rules; keep it empty.
+    routingRules: null
 };
 // Ranges listed in the Network tab's "Bypass LAN" section. Must mirror
 // LAN_BYPASS_V4 / LAN_BYPASS_V6 in service.sh (that file is what actually
@@ -439,9 +442,32 @@ const DNS_SETTING_KEYS = [
 const DNS_SETTINGS_DEFAULTS = Object.freeze(
     Object.fromEntries(DNS_SETTING_KEYS.map(k => [k, advSettings[k]]))
 );
-// Same idea for the Routing tab's "Reset to default rules": a serialized copy
-// of the built-in rule list, taken before any saved settings are loaded.
-const ROUTING_RULES_DEFAULTS_JSON = JSON.stringify(advSettings.routingRules);
+// Routing presets: "auto" | "global" | "china" | "russia" | "iran", all derived from the built-in list.
+function buildRoutingPreset(name, timeZone) {
+    if (name === "auto") name = { cn: "china", ru: "russia", ir: "iran" }[detectCountry(timeZone)] || "global";
+    const rules = JSON.parse(JSON.stringify(BASE_ROUTING_RULES));
+    const isChina = r => r.remarks.startsWith("绕过中国");
+    if (name === "china") {
+        rules.forEach(r => { if (isChina(r)) r.enabled = true; });
+        return rules;
+    }
+    const base = rules.filter(r => !isChina(r));
+    const udp443 = base.findIndex(r => r.port === "443" && r.network === "udp");
+    const local = {
+        russia: ["Russia", "geosite:category-ru", "geoip:ru"],
+        iran: ["Iran", "geosite:category-ir", "geoip:ir"]
+    }[name];
+    if (!local) {   // global: bypass private addresses only, and leave UDP 443 open
+        base[udp443].enabled = false;
+        return base;
+    }
+    const rule = (remarks, domain, ip) =>
+        ({ remarks, locked: false, domain, ip, port: "", protocol: "", network: "", outboundTag: "direct", enabled: true });
+    base.splice(udp443 + 1, 0,
+        rule("Bypass " + local[0] + " domains", local[1], ""),
+        rule("Bypass " + local[0] + " IP", "", local[2]));
+    return base;
+}
 const TRAFFIC_SETTINGS_DEFAULTS = Object.freeze(
     Object.fromEntries(TRAFFIC_SETTING_KEYS.map(k => [k, advSettings[k]]))
 );

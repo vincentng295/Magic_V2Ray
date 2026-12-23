@@ -5024,7 +5024,9 @@ function updateDnsSummary() {
     if (!el) return;
     const select = document.getElementById('set-dns-preset');
     const s = applyDnsPreset(Object.assign({}, advSettings, { dnsPreset: select ? select.value : advSettings.dnsPreset }));
-    el.textContent = t('dns_summary', {
+    const auto = select && select.value === 'auto';
+    el.textContent = (auto ? (resolveDnsPresetName('auto') === 'chinese' ? t('dns_preset_chinese')
+        : resolveDnsPresetName('auto') === 'russian' ? t('dns_preset_russian') : t('dns_preset_global')) + ' · ' : '') + t('dns_summary', {
         direct: parseDnsEntries(s.directDns).length,
         domains: parseDnsEntries(s.directDnsDomains).length,
         proxy: parseDnsEntries(s.foreignDns).length,
@@ -5268,7 +5270,8 @@ function bindSettingsToFormView() {
     document.getElementById('set-localdns').checked = advSettings.localDns || false;
     document.getElementById('set-fakedns-local').checked = advSettings.fakeDnsLocal || false;
     document.getElementById('set-dns-preset').value =
-        Object.prototype.hasOwnProperty.call(DNS_PRESETS, advSettings.dnsPreset) ? advSettings.dnsPreset : 'custom';
+        advSettings.dnsPreset === 'auto' || Object.prototype.hasOwnProperty.call(DNS_PRESETS, advSettings.dnsPreset)
+            ? advSettings.dnsPreset : 'custom';
     syncDnsPreset();
     updateDnsGroupVisibility();
     
@@ -5306,7 +5309,9 @@ function bindSettingsToFormView() {
     migrateLanBypassSetting();
     renderLanBypassList();
 
-    if (!Array.isArray(advSettings.routingRules)) advSettings.routingRules = [];
+    // null/missing: never had rules. An empty array is the user's choice and stays.
+    if (advSettings.routingRules == null) advSettings.routingRules = buildRoutingPreset('auto');
+    else if (!Array.isArray(advSettings.routingRules)) advSettings.routingRules = [];
     renderRoutingRules();
     syncDomainStrategyForm();
 
@@ -6405,9 +6410,20 @@ function persistRoutingRules() {
 // included (a deliberate reset, unlike a preset import which keeps locked
 // rules). domainStrategy is a separate setting and is left alone.
 async function resetRoutingRulesToDefault() {
-    const ok = await showConfirm(t('confirm_reset_rules'));
+    // The preset picker lives in the confirm dialog only for this question.
+    const select = document.createElement('select');
+    select.id = 'reset-rules-preset';
+    select.style.cssText = 'width:100%; margin-top:14px; padding:10px 14px; font:inherit; font-size:14px;'
+        + 'color:var(--md-on-surface); background:var(--md-surface-3); border:1px solid var(--md-outline); border-radius:var(--md-shape-md);';
+    [['auto', t('dns_preset_auto')], ['global', t('dns_preset_global')], ['china', t('dns_preset_chinese')],
+     ['russia', t('dns_preset_russian')], ['iran', t('routing_preset_iran')]]
+        .forEach(([value, label]) => select.add(new Option(label, value)));
+    const answer = showConfirm(t('confirm_reset_rules'));
+    document.getElementById('confirm-modal-message').after(select);
+    const ok = await answer;
+    select.remove();
     if (!ok) return;
-    advSettings.routingRules = JSON.parse(ROUTING_RULES_DEFAULTS_JSON);
+    advSettings.routingRules = buildRoutingPreset(select.value);
     renderRoutingRules();
     persistRoutingRules();
     showToast(t('toast_rules_reset'), 'success');

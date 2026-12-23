@@ -474,7 +474,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 | `mtu` | `1350` | Tun MTU (**Native**; valid 1280–9000) |
 | `exposeSocks`, `exposeSocksPort`, `exposeSocksAuth`, `exposeSocksUser`, `exposeSocksPass` | `false`, `10808`, `false`, `""`, `""` | Extra `socks-in` inbound on `0.0.0.0`/`::` for LAN devices (`buildExposedSocksInbounds`) |
 | `localDns`, `fakeDnsLocal` | `false`, `false` | Local DNS pinning / FakeDNS (not available on the built-in `freedom://` node) |
-| `dnsPreset` | `"chinese"` | Built-in DNS server set: `global` / `chinese` / `russian` / `custom` (`DNS_PRESETS` in `helper.js`). A built-in set replaces `foreignDns`, `directDns`, `directDnsDomains` and `dnsOutboundDomain` at config-generation time only |
+| `dnsPreset` | `"auto"` | Built-in DNS server set: `auto` (from the device time zone, `detectCountry` in `helper.js`) / `global` / `chinese` / `russian` / `custom` (`DNS_PRESETS` in `helper.js`). A built-in set replaces `foreignDns`, `directDns`, `directDnsDomains` and `dnsOutboundDomain` at config-generation time only |
 | `foreignDns` | `DEFAULT_FOREIGN_DNS` | Comma-separated foreign DNS list (defaults to `LEGACY_DNS`) |
 | `directDns`, `directDnsDomains` | `"quic+local://223.5.5.5"`, `DEFAULT_DIRECT_DNS_DOMAINS` | DNS used for direct domains |
 | `dnsDisableCache`, `dnsServeStale`, `dnsServeExpiredTTL`, `dnsDisableFallback`, `dnsDisableFallbackIfMatch`, `dnsParallelQuery`, `dnsUseSystemHosts` | `false`, `false`, `0`, `false`, `false`, `false`, `false` | Xray DNS engine options (`buildDnsEngineOptions`) |

@@ -387,10 +387,32 @@ const DNS_PRESETS = Object.freeze({
     })
 });
 
+// "auto" follows the device time zone: offline, needs no permission, and is not changed by the proxy exit IP.
+const COUNTRY_TIME_ZONES = Object.freeze({
+    cn: /^Asia\/(Shanghai|Urumqi|Chongqing|Chungking|Harbin|Kashgar)$/,
+    ru: /^(Europe\/(Moscow|Kaliningrad|Samara|Volgograd|Astrakhan|Kirov|Saratov|Ulyanovsk)|Asia\/(Yekaterinburg|Omsk|Novosibirsk|Barnaul|Tomsk|Novokuznetsk|Krasnoyarsk|Irkutsk|Chita|Yakutsk|Khandyga|Vladivostok|Ust-Nera|Magadan|Sakhalin|Srednekolymsk|Kamchatka|Anadyr))$/,
+    ir: /^(Asia\/Tehran|Iran)$/
+});
+
+// "cn" | "ru" | "ir" | "" (anywhere else).
+function detectCountry(timeZone) {
+    let tz = timeZone;
+    if (tz === undefined) {
+        try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { tz = ""; }
+    }
+    return Object.keys(COUNTRY_TIME_ZONES).find(c => COUNTRY_TIME_ZONES[c].test(tz || "")) || "";
+}
+
+// The built-in DNS set "auto" stands for. Iran has no set of its own and uses Global.
+function resolveDnsPresetName(name, timeZone) {
+    if (name !== "auto") return name;
+    return { cn: "chinese", ru: "russian" }[detectCountry(timeZone)] || "global";
+}
+
 // The settings with the selected set's lists filled in, as a copy.
 function applyDnsPreset(settings) {
-    const preset = settings && Object.prototype.hasOwnProperty.call(DNS_PRESETS, settings.dnsPreset)
-        ? DNS_PRESETS[settings.dnsPreset] : null;
+    const name = settings && resolveDnsPresetName(settings.dnsPreset);
+    const preset = name && Object.prototype.hasOwnProperty.call(DNS_PRESETS, name) ? DNS_PRESETS[name] : null;
     return preset ? Object.assign({}, settings, preset) : settings;
 }
 
