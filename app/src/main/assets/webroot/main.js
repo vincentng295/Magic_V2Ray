@@ -1272,25 +1272,25 @@ function _fetchGeoRace() {
     });
 }
 
-// HTTP test of the server: one request through the running proxy with the node test's URLs. The second URL
-// is only tried when the first one gets no 204. Independent of the IP lookup, so it shows even if that fails.
+// Real ping of the server through the running proxy. ksu.latencyProbe (LatencyProbe.java) sends a warm-up
+// request and times only the second one on the same connection, like "Check HTTP", so the handshakes are not
+// counted. Without that bridge call (remote WebUI, older APK) it falls back to a fresh request, which counts them.
+// Independent of the IP lookup, so it shows even if that fails.
 async function _testServerResponse() {
     const el = document.getElementById('pinfo-server');
     if (!el) return;
     el.className = '';
     el.textContent = t('pinfo_server_checking');
-    let res;
-    for (const url of [DELAY_TEST_URL, DELAY_TEST_URL2]) {
-        res = await httpRequest({
-            url, socks: `${SOCKS_TEST_ADDR}:${SOCKS_TEST_PORT}`,
-            maxRedirects: 0, timeoutMs: 8000, failOnError: false
-        });
-        if (res.status === 204) break;
+    let ms;
+    if (window.ksu && typeof ksu.latencyProbe === 'function') {
+        // drop a connection left from an earlier node, so this measures the current one
+        if (typeof ksu.latencyProbeReset === 'function') ksu.latencyProbeReset();
+        ms = await _latencyProbeKeepAlive();
+    } else {
+        ms = await _latencyProbeFresh();
     }
-    const ms = res.ttfbMs > 0 ? res.ttfbMs : res.totalMs;
-    el.className = res.status === 204 ? 'ok' : 'error';
-    el.textContent = !res.status ? t('pinfo_server_failed')
-        : 'HTTP ' + res.status + (ms === null ? '' : ' · ' + Math.round(ms) + ' ms');
+    el.className = ms === null ? 'error' : 'ok';
+    el.textContent = ms === null ? t('pinfo_server_failed') : Math.round(ms) + ' ms';
 }
 
 async function refreshProxyInfo() {
