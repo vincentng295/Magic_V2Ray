@@ -384,6 +384,13 @@ const DNS_PRESETS = Object.freeze({
         directDnsDomains: "geosite:category-ru, geosite:private",
         foreignDns: DEFAULT_FOREIGN_DNS,
         dnsOutboundDomain: "localdns"
+    }),
+    iranian: Object.freeze({
+        // The network's own resolver: answers Iranian names without depending on a third-party server.
+        directDns: "localdns",
+        directDnsDomains: "geosite:category-ir, geosite:private",
+        foreignDns: DEFAULT_FOREIGN_DNS,
+        dnsOutboundDomain: "localdns"
     })
 });
 
@@ -403,10 +410,10 @@ function detectCountry(timeZone) {
     return Object.keys(COUNTRY_TIME_ZONES).find(c => COUNTRY_TIME_ZONES[c].test(tz || "")) || "";
 }
 
-// The built-in DNS set "auto" stands for. Iran has no set of its own and uses Global.
+// The built-in DNS set "auto" stands for.
 function resolveDnsPresetName(name, timeZone) {
     if (name !== "auto") return name;
-    return { cn: "chinese", ru: "russian" }[detectCountry(timeZone)] || "global";
+    return { cn: "chinese", ru: "russian", ir: "iranian" }[detectCountry(timeZone)] || "global";
 }
 
 // The settings with the selected set's lists filled in, as a copy.
@@ -420,6 +427,7 @@ function applyDnsPreset(settings) {
 const DNS_DOMAIN_EXPECT_IPS = Object.freeze({
     "geosite:cn": "geoip:cn",
     "geosite:category-ru": "geoip:ru",
+    "geosite:category-ir": "geoip:ir",
     "geosite:private": "geoip:private"
 });
 

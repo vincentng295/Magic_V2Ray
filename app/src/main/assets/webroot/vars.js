@@ -358,7 +358,7 @@ let advSettings = {
     // Professional mode: when true, config.json is taken verbatim from
     // CONFIG_JSON instead of being generated from the selected node.
     proMode: false,
-    // Built-in DNS server set: "auto" (by country) | "global" | "chinese" | "russian" | "custom" (DNS_PRESETS in helper.js).
+    // Built-in DNS server set: "auto" (by country) | "global" | "chinese" | "russian" | "iranian" | "custom" (DNS_PRESETS in helper.js).
     // The four DNS lists below are only used with "custom".
     dnsPreset: "auto",
     // Comma-separated list; defaults to every LEGACY_DNS entry (helper.js).

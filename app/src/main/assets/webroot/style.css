@@ -3817,3 +3817,10 @@ select option {
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input, textarea, [contenteditable="true"],
 .log-output, .log-output *, pre, pre * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
+/* Right-to-left languages: addresses, URIs and code stay left-to-right. */
+[dir="rtl"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+[dir="rtl"] textarea,
+[dir="rtl"] pre,
+[dir="rtl"] code,
+[dir="rtl"] .dns-item-text { direction: ltr; text-align: left; }

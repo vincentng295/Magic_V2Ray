@@ -28,6 +28,7 @@ function applyI18n() {
     // "auto" stays selected while no language has been chosen explicitly.
     if (select) select.value = advSettings.lang ? currentLang : 'auto';
     document.documentElement.lang = ({ 'zh': 'zh-CN', 'zh-tw': 'zh-TW' })[currentLang] || currentLang;
+    document.documentElement.dir = currentLang === 'fa' ? 'rtl' : 'ltr';
 }
 
 // Maps the system / WebView locale list (navigator.languages, most preferred
@@ -5142,8 +5143,7 @@ function updateDnsSummary() {
     const select = document.getElementById('set-dns-preset');
     const s = applyDnsPreset(Object.assign({}, advSettings, { dnsPreset: select ? select.value : advSettings.dnsPreset }));
     const auto = select && select.value === 'auto';
-    el.textContent = (auto ? (resolveDnsPresetName('auto') === 'chinese' ? t('dns_preset_chinese')
-        : resolveDnsPresetName('auto') === 'russian' ? t('dns_preset_russian') : t('dns_preset_global')) + ' · ' : '') + t('dns_summary', {
+    el.textContent = (auto ? t(`dns_preset_${resolveDnsPresetName('auto')}`) + ' · ' : '') + t('dns_summary', {
         direct: parseDnsEntries(s.directDns).length,
         domains: parseDnsEntries(s.directDnsDomains).length,
         proxy: parseDnsEntries(s.foreignDns).length,
@@ -6525,7 +6525,7 @@ async function resetRoutingRulesToDefault() {
     select.style.cssText = 'width:100%; margin-top:14px; padding:10px 14px; font:inherit; font-size:14px;'
         + 'color:var(--md-on-surface); background:var(--md-surface-3); border:1px solid var(--md-outline); border-radius:var(--md-shape-md);';
     [['auto', t('dns_preset_auto')], ['global', t('dns_preset_global')], ['china', t('dns_preset_chinese')],
-     ['russia', t('dns_preset_russian')], ['iran', t('routing_preset_iran')]]
+     ['russia', t('dns_preset_russian')], ['iran', t('dns_preset_iranian')]]
         .forEach(([value, label]) => select.add(new Option(label, value)));
     const answer = showConfirm(t('confirm_reset_rules'));
     document.getElementById('confirm-modal-message').after(select);
