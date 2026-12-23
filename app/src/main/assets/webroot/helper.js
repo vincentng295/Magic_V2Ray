@@ -2299,9 +2299,11 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     // addresses; "fakedns" lets the sniffer map such an IP back to the domain
     // it was allocated for, so routing rules and the proxy see the real name.
     // Only added when the FakeDNS pool exists (Xray refuses it otherwise).
-    const sniffDestOverride = useFakeIp
-        ? ["http", "tls", "quic", "fakedns"]
-        : ["http", "tls", "quic"];
+    // With sniffing switched off, Fake DNS still needs the sniffer: keep it on for "fakedns" only.
+    const sniffEnabled = !!(settings.sniffing || useFakeIp);
+    const sniffDestOverride = !useFakeIp ? ["http", "tls", "quic"]
+        : settings.sniffing ? ["http", "tls", "quic", "fakedns"]
+        : ["fakedns"];
 
     let dnsServers;
 
@@ -2421,7 +2423,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "udp": true
                 },
                 "sniffing": {
-                    "enabled": settings.sniffing,
+                    "enabled": sniffEnabled,
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
                 }
@@ -2437,7 +2439,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "accounts": [{ "user": "__asterisk_flow_v1", "pass": _bpfFlowToken(settings) }]
                 },
                 "sniffing": {
-                    "enabled": settings.sniffing,
+                    "enabled": sniffEnabled,
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
                 }
@@ -2450,7 +2452,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "followRedirect": true
                 },
                 "sniffing": {
-                    "enabled": settings.sniffing,
+                    "enabled": sniffEnabled,
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
                 },
@@ -2472,13 +2474,13 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "mtu": (() => { const m = parseInt(settings.mtu, 10); return (m >= 1280 && m <= 9000) ? m : 1350; })()
                 },
                 "sniffing": {
-                    "enabled": settings.sniffing,
+                    "enabled": sniffEnabled,
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
                 }
             },
             ...buildExposedSocksInbounds(settings, {
-                "enabled": settings.sniffing,
+                "enabled": sniffEnabled,
                 "destOverride": sniffDestOverride,
                 "routeOnly": settings.routeOnly
             }),
