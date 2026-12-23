@@ -3778,3 +3778,9 @@ select option {
 .exclude-cbs { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .exclude-inst { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 72px; text-align: center; }
 .exclude-inst small { font-size: 10px; line-height: 1.1; opacity: .75; overflow-wrap: anywhere; }
+
+/* The UI behaves like an app: no text highlight or long-press callout on labels, buttons and cards.
+   Fields, logs and code blocks stay selectable so their text can be copied or pasted. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable="true"],
+.log-output, .log-output *, pre, pre * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
