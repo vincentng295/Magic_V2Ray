@@ -11,6 +11,7 @@
     var FORMAT = 'magic-v2ray-settings';
     var VERSION = 1;
     var MAX_TEXT = 2 * 1024 * 1024;
+    var AFTER_KEY = 'mv_sio_imported';   // sessionStorage: result of an import, read after the reload
 
     var SCOPES = [
         { id: 'profiles',   label: 'sio_sc_profiles',   desc: 'sio_sc_profiles_d' },
@@ -40,6 +41,10 @@
     // ---------------------------------------------------------------- helpers
     function write(path, text) {
         return new Promise(function (res) { writeFileB64(path, text, function (o, e, n) { res(!n); }); });
+    }
+    // Runs saveProfiles / saveActiveConfig and resolves once the file is on disk.
+    function saved(save) {
+        return new Promise(function (res) { save(function (o, e, n) { res(!n); }); });
     }
     function readText(path) {
         return execShellAsync("cat " + shQuote(path) + " 2>/dev/null");
@@ -112,8 +117,8 @@
                 if (!vp) { ok = false; continue; }
                 profiles = vp;
                 activeConfig = (typeof d.activeConfig === 'string' && d.activeConfig.indexOf(':') > 0) ? d.activeConfig : null;
-                saveProfiles();
-                saveActiveConfig();
+                ok = (await saved(saveProfiles)) && ok;
+                ok = (await saved(saveActiveConfig)) && ok;
                 touchedEngine = true;
                 continue;
             }
@@ -252,19 +257,37 @@
         if (!ids.length || !state.parsed) return;
         var names = ids.map(function (id) { return t(SCOPES.filter(function (s) { return s.id === id; })[0].label); }).join(', ');
         if (!await showConfirm(t('sio_confirm_import', { scopes: names }))) return;
-        var r = await applyImport(ids);
+        showLoading(t('sio_import_title'));
+        var r = await applyImport(ids);      // resolves only after every file is written
         window.closeSettingsIoModal();
-        loadState(function () {
-            applyI18n();
-            applyRunModeUi();
-            updateStatusDisplay();
-            renderProfiles();
-            syncAutocheckList();
-            if (typeof loadHostsDomainList === 'function') loadHostsDomainList();
-            if (typeof renderRoutingRules === 'function') renderRoutingRules();
-            if (r.engine && document.getElementById('service-status').classList.contains('active')) applyActiveConfig();
-            showToast(t(r.ok ? 'sio_toast_imported' : 'sio_toast_import_partial'), r.ok ? 'success' : 'error');
-        });
+        // Start the page over so that every tab shows the imported data; sioAfterReload() finishes the job.
+        try { sessionStorage.setItem(AFTER_KEY, JSON.stringify(r)); } catch (e) { /* storage blocked: no toast */ }
+        reloadPage();
+    };
+
+    // Rewinds the tab / modal history of backnav.js first, or Back would need extra presses after the reload.
+    function reloadPage() {
+        setTimeout(function () {             // let backnav finish dropping the closed modals
+            var depth = (history.state && history.state.mv) || 0;
+            if (!depth) { location.reload(); return; }
+            var done = false;
+            var go = function () { if (!done) { done = true; location.reload(); } };
+            window.addEventListener('popstate', go);
+            setTimeout(go, 500);
+            history.go(-depth);
+        }, 100);
+    }
+
+    // Called by main.js once the state has been loaded.
+    window.sioAfterReload = function () {
+        var r = null;
+        try {
+            r = JSON.parse(sessionStorage.getItem(AFTER_KEY));
+            sessionStorage.removeItem(AFTER_KEY);
+        } catch (e) { return; }
+        if (!r) return;
+        showToast(t(r.ok ? 'sio_toast_imported' : 'sio_toast_import_partial'), r.ok ? 'success' : 'error');
+        if (r.engine) updateStatusDisplay(function (status, errno) { if (errno === 0) applyActiveConfig(); });
     };
 
     document.addEventListener('DOMContentLoaded', function () {

@@ -273,9 +273,10 @@ function _ensureSubscriptionIds() {
     return changed;
 }
 
-function saveProfiles() {
+// `callback` (optional) runs once the file is written; the write is asynchronous.
+function saveProfiles(callback) {
     _ensureSubscriptionIds();
-    writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)));
+    writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)), callback);
     syncAutocheckList();
     syncProviderNodesToNative();
 }
@@ -301,11 +302,11 @@ function syncProviderNodesToNative() {
     } catch (e) { /* best effort */ }
 }
 
-function saveActiveConfig() {
+function saveActiveConfig(callback) {
     if (activeConfig) {
-        writeFileB64(ACTIVE_FILE, activeConfig);
+        writeFileB64(ACTIVE_FILE, activeConfig, callback);
     } else {
-        execShell(`rm -f ${shQuote(ACTIVE_FILE)}`, () => {});
+        execShell(`rm -f ${shQuote(ACTIVE_FILE)}`, callback || (() => {}));
     }
 }
 
@@ -957,6 +958,7 @@ document.addEventListener('DOMContentLoaded', () => {
         _migrateNodeIds();
         renderProfiles();
         syncAutocheckList();
+        sioAfterReload();
         importPendingSublist();
         checkDeepLink();
         checkProviderSync();
