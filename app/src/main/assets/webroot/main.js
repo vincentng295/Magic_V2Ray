@@ -971,6 +971,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
  
+// Turning Spoof SNI on suggests the server's own domain as the spoof domain. A value the user
+// already has is kept, and an IP address is never suggested (it is not a valid SNI).
+function onSpoofToggle() {
+    const spoof = document.getElementById('edit-spoof');
+    if (document.getElementById('edit-spoof-enabled').checked && !spoof.value.trim()) {
+        const address = document.getElementById('edit-address').value.trim();
+        if (address.includes('.') && !isIpAddr(address.replace(/^\[|\]$/g, ''))) spoof.value = address;
+    }
+    updateSpoofUi();
+}
+
 // Spoof SNI toggle of the node editor: the fields only show while it is on. Every method except
 // decoy222 needs the root engine (raw packets), so non-root mode offers decoy222 only.
 function updateSpoofUi() {

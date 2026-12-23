@@ -1741,7 +1741,7 @@ extras  uri, name, exclude</pre>
                     <div class="edit-item-field" id="spoof-toggle-field">
                         <div class="setting-item-row toggle-row">
                             <label for="edit-spoof-enabled"><span data-i18n="lbl_spoof">Spoof SNI</span><small data-i18n="hint_spoof">Fake SNI sent before the real handshake.</small></label>
-                            <input type="checkbox" id="edit-spoof-enabled" onchange="updateSpoofUi()">
+                            <input type="checkbox" id="edit-spoof-enabled" onchange="onSpoofToggle()">
                         </div>
                     </div>
                     <div id="spoof-fields" style="display:none">
