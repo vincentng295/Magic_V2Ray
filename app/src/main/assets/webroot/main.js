@@ -5866,9 +5866,9 @@ function dropCategory(order) {
     renderProfiles();
 }
 
-// A rule with "process" needs Android 10+ (the owner of a connection is looked up through
-// ConnectivityManager.getConnectionOwnerUid / the socket tables) and RouteOnly: without it, sniffing
-// rewrites the destination and the lookup can no longer find the app's socket.
+// A rule with "process" needs Android 10+: the owner of a connection is looked up through
+// ConnectivityManager.getConnectionOwnerUid / the socket tables. RouteOnly is not needed: Xray looks the
+// owner up with the original target, so sniffing cannot break it (XTLS/Xray-core#7623).
 function _ruleHasProcess(rule) {
     const p = rule && rule.process;
     if (Array.isArray(p)) return p.some(x => String(x).trim());
@@ -5879,16 +5879,8 @@ function _ruleMayNotWork(rule) {
     if (!_ruleHasProcess(rule)) return false;
     const k = window.ksu;
     const sdk = (k && typeof k.sdk === 'function') ? Number(k.sdk()) : NaN;
-    if (!isNaN(sdk) && sdk < 29) return true;
-    const cb = document.getElementById('set-routeonly');
-    const routeOnly = cb ? cb.checked : !!advSettings.routeOnly;
-    return !routeOnly;
+    return !isNaN(sdk) && sdk < 29;
 }
-
-// The RouteOnly switch changes the warning of every rule at once.
-document.addEventListener('change', (e) => {
-    if (e.target && e.target.id === 'set-routeonly') renderRoutingRules();
-});
 
 function renderRoutingRules() {
     const container = document.getElementById('routing-rules-container');

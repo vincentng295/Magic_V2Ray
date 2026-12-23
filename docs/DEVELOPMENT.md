@@ -464,7 +464,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 |---|---|---|
 | `loglevel` | `"info"` | Xray `log.loglevel` |
 | `sniffing` | `true` | Inbound sniffing on `tun-in` |
-| `routeOnly` | `false` | Sniffing `routeOnly` (warning shown on `process` rules below Android 10) |
+| `routeOnly` | `false` | Sniffing `routeOnly`. `process` rules do not depend on it (Xray looks up the owner with the original target) |
 | `queryStrategy` | `"UseIPv4"` | Xray `dns.queryStrategy` (`UseIP`/`UseIPv4`/`UseIPv6`/`UseSystem`); migrated from old `preferIpv6` by `resolveDnsQueryStrategy()` |
 | `dnsViaProxy` | `true` | Xray's upstream DNS queries follow the proxy |
 | `hijackDns` | `true` | Port-53 traffic from `tun-in`/`socks-test-in` → `dns-out` → Xray DNS module (prevents leaks) |
