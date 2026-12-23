@@ -1272,6 +1272,27 @@ function _fetchGeoRace() {
     });
 }
 
+// HTTP test of the server: one request through the running proxy with the node test's URLs. The second URL
+// is only tried when the first one gets no 204. Independent of the IP lookup, so it shows even if that fails.
+async function _testServerResponse() {
+    const el = document.getElementById('pinfo-server');
+    if (!el) return;
+    el.className = '';
+    el.textContent = t('pinfo_server_checking');
+    let res;
+    for (const url of [DELAY_TEST_URL, DELAY_TEST_URL2]) {
+        res = await httpRequest({
+            url, socks: `${SOCKS_TEST_ADDR}:${SOCKS_TEST_PORT}`,
+            maxRedirects: 0, timeoutMs: 8000, failOnError: false
+        });
+        if (res.status === 204) break;
+    }
+    const ms = res.ttfbMs > 0 ? res.ttfbMs : res.totalMs;
+    el.className = res.status === 204 ? 'ok' : 'error';
+    el.textContent = !res.status ? t('pinfo_server_failed')
+        : 'HTTP ' + res.status + (ms === null ? '' : ' · ' + Math.round(ms) + ' ms');
+}
+
 async function refreshProxyInfo() {
     if (_pinfoBusy) return;
     _pinfoBusy = true;
@@ -1280,6 +1301,7 @@ async function refreshProxyInfo() {
     if (btn) btn.disabled = true;
     if (panel) panel.classList.add('loading');
     _pinfoState(t('pinfo_checking'), 'busy');
+    const serverTest = _testServerResponse();
     try {
         // api.ip.sb and ipwho.is are queried in parallel; the first reply that is
         // valid AND complete wins. An incomplete reply is only used when the
@@ -1308,6 +1330,7 @@ async function refreshProxyInfo() {
         _pinfoSet('lon', d.longitude);
         _pinfoState(ms !== null ? t('pinfo_check_ok', { ms }) : '', ms !== null ? 'ok' : '');
     } finally {
+        await serverTest;   // "Check again" stays disabled until both are done
         _pinfoBusy = false;
         if (btn) btn.disabled = false;
         if (panel) panel.classList.remove('loading');

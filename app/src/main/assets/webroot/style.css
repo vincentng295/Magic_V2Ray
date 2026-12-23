@@ -266,6 +266,8 @@ header h1 {
     min-width: 0;
 }
 .pinfo-panel.loading .pinfo-row > b { opacity: .4; }
+.pinfo-row > b.ok { color: var(--md-success); }
+.pinfo-row > b.error { color: var(--md-error); }
 
 /* Inline loading row shown under a subscription category while it is fetched */
 .category-loading {
