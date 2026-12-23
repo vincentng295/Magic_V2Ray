@@ -898,6 +898,27 @@
                 </div>
 
                 <div class="settings-group-box">
+                    <h4 data-i18n="about_donate_title">Donate</h4>
+                    <p class="about-intro" data-i18n="about_donate_desc">Magic V2Ray is free. If it is useful to you, you can support its development.</p>
+                    <div class="about-bank">
+                        <div class="about-link-text">
+                            <small data-i18n="about_donate_bank">Bank transfer (Vietnam)</small>
+                            <span><span id="donate-bank-name"></span> · <b id="donate-bank-account"></b></span>
+                            <small id="donate-bank-holder"></small>
+                        </div>
+                        <button type="button" class="btn btn-secondary" onclick="copyDonateAccount()" data-i18n="about_donate_copy">Copy</button>
+                    </div>
+                    <a class="about-link" data-about-link="paypal" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span class="about-link-text"><span data-i18n="about_donate_paypal">PayPal (international)</span><small>paypal.me/huskydg</small></span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+                </div>
+
+                <div class="settings-group-box">
+                    <h4 data-i18n="about_donors_title">Donors</h4>
+                    <p class="about-intro" id="donor-status" hidden></p>
+                    <div id="donor-list"></div>
+                    <button type="button" class="btn btn-secondary" id="donor-retry" onclick="loadDonors()" data-i18n="about_donors_retry" hidden>Try again</button>
+                </div>
+
+                <div class="settings-group-box">
                     <h4 data-i18n="about_links_title">Links &amp; support</h4>
                     <a class="about-link" data-about-link="telegram" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span data-i18n="about_link_telegram">Telegram support group</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
                     <a class="about-link" data-about-link="repo" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span data-i18n="about_link_github">Source code on GitHub</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>

@@ -121,6 +121,12 @@ The Web UI assets are located at `app/src/main/assets/webroot`. The app exposes 
 
 ---
 
+## Donate
+
+Magic V2Ray is free. If you find it useful, you can support its development via [PayPal](https://paypal.me/huskydg).
+
+---
+
 ## License
 
 By using this project, you agree to the terms and conditions set forth in the license. For more details, please refer to the [LICENSE](../LICENSE) file in this repository.

@@ -120,6 +120,16 @@ Mã nguồn Web UI nằm tại `app/src/main/assets/webroot`. Ứng dụng cung 
 
 ---
 
+## Ủng hộ
+
+Magic V2Ray hoàn toàn miễn phí. Nếu thấy hữu ích, bạn có thể ủng hộ để dự án tiếp tục phát triển qua chuyển khoản ngân hàng:
+
+* **Ngân hàng:** BIDV
+* **Số tài khoản:** `6110710542`
+* **Chủ tài khoản:** NGUYEN HOANG THE VI
+
+---
+
 ## Giấy phép (License)
 
 Dự án này được phát hành dưới giấy phép **GNU General Public License v3.0 (GPL-3.0)**. Bằng cách sử dụng dự án này, bạn đồng ý với các điều khoản và điều kiện được quy định trong giấy phép. Để biết thêm chi tiết, vui lòng xem tệp [LICENSE](../../LICENSE) trong kho lưu trữ này.

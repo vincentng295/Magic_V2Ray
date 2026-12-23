@@ -4751,8 +4751,13 @@ function _switchTabNow(tabId, evt) {
 let _aboutInited = false;
 
 function onAboutTabOpened() {
+    if (!_donorsLoaded) loadDonors();      // tried again on the next visit until it succeeds
     if (_aboutInited) return;
     _aboutInited = true;
+
+    document.getElementById('donate-bank-name').textContent = DONATE_BANK.bank;
+    document.getElementById('donate-bank-account').textContent = DONATE_BANK.account;
+    document.getElementById('donate-bank-holder').textContent = DONATE_BANK.holder;
 
     document.querySelectorAll('[data-about-link]').forEach(el => {
         const url = ABOUT_LINKS[el.dataset.aboutLink];
@@ -4769,6 +4774,82 @@ function onAboutTabOpened() {
         document.getElementById('about-version').textContent = version;
         document.getElementById('about-version-row').hidden = false;
     });
+}
+
+function copyDonateAccount() {
+    navigator.clipboard.writeText(DONATE_BANK.account)
+        .then(() => showToast(t('about_donate_copied'), 'success'))
+        .catch(() => showToast(t('about_donate_copy_failed'), 'error'));
+}
+
+let _donorsLoaded = false;
+let _donorsLoading = false;
+
+// Returns [{ name, amount, link }] in file order, or null when the body is not a donor list.
+function parseDonors(body) {
+    let data;
+    try { data = JSON.parse(body); } catch (e) { return null; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    return Object.entries(data).map(([name, value]) => {
+        const info = value && typeof value === 'object' ? value : { donated: value };
+        return {
+            name,
+            amount: typeof info.donated === 'string' ? info.donated : '',
+            link: typeof info.link === 'string' && /^https?:\/\/[^\s'"]+$/i.test(info.link) ? info.link : ''
+        };
+    });
+}
+
+// The list is downloaded text: it only ever reaches the page through textContent and a checked href.
+function renderDonors(donors) {
+    const list = document.getElementById('donor-list');
+    list.textContent = '';
+    donors.forEach(donor => {
+        const row = document.createElement(donor.link ? 'a' : 'div');
+        row.className = 'about-donor';
+        if (donor.link) {
+            row.href = donor.link;
+            row.addEventListener('click', (e) => openExternalLink(e, row));
+        }
+        const name = document.createElement('span');
+        name.className = 'about-donor-name';
+        name.textContent = donor.name;
+        const amount = document.createElement('span');
+        amount.className = 'about-donor-amount';
+        amount.textContent = donor.amount;
+        row.appendChild(name);
+        row.appendChild(amount);
+        list.appendChild(row);
+    });
+}
+
+async function loadDonors() {
+    if (_donorsLoading) return;
+    _donorsLoading = true;
+    const status = document.getElementById('donor-status');
+    const retry = document.getElementById('donor-retry');
+    const say = (key) => {
+        status.hidden = !key;
+        if (!key) return;
+        status.setAttribute('data-i18n', key);     // follows a language change
+        status.textContent = t(key);
+    };
+    retry.hidden = true;
+    say('about_donors_loading');
+    try {
+        const r = await httpRequest({ url: DONATION_LIST_URL, socks: await _socksIfRunning(), maxBytes: 1024 * 1024 });
+        const donors = r.ok ? parseDonors(r.body) : null;
+        if (!donors) {
+            say('about_donors_failed');
+            retry.hidden = false;
+            return;
+        }
+        renderDonors(donors);
+        say(donors.length ? '' : 'about_donors_empty');
+        _donorsLoaded = true;
+    } finally {
+        _donorsLoading = false;
+    }
 }
 
 // WebUI WebViews don't reliably hand target=_blank links to a browser, so go

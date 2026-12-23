@@ -120,6 +120,12 @@ Web UI 資源位於 `app/src/main/assets/webroot`。應用程式提供了相容 
 
 ---
 
+## 贊助
+
+Magic V2Ray 是免費的。如果它對您有幫助，歡迎透過 [PayPal](https://paypal.me/huskydg) 支持開發。
+
+---
+
 ## 授權條款
 
 本項目採用 **GNU General Public License v3.0（GPL-3.0）** 發行。使用本項目即表示你同意授權條款中規定的條款與條件。更多詳情請參閱本儲存庫中的 [LICENSE](../../LICENSE) 檔案。

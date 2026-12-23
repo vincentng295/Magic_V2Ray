@@ -478,6 +478,37 @@ header h1 {
 }
 .about-link-icon { flex-shrink: 0; color: var(--md-outline); }
 
+.about-bank {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 4px;
+    padding: 12px 14px;
+    background: var(--md-surface-2);
+    border-radius: var(--md-shape-sm);
+    font-size: 14px;
+    color: var(--md-on-surface);
+}
+.about-bank b { user-select: all; }
+.about-bank .btn { flex: none; width: auto; }
+.about-donor {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 2px;
+    border-bottom: 1px solid var(--md-outline-variant);
+    font-size: 14px;
+    color: var(--md-on-surface);
+    text-decoration: none;
+}
+.about-donor:last-child { border-bottom: none; }
+a.about-donor .about-donor-name { color: var(--md-primary); }
+.about-donor-name { min-width: 0; overflow-wrap: anywhere; }
+.about-donor-amount { flex: none; color: var(--md-on-surface-variant); }
+
+#donor-retry[hidden] { display: none; }
+
 .about-license {
     margin: 12px 0 0;
     font-size: 12.5px;

@@ -625,6 +625,11 @@ const ABOUT_AUTHOR_GITHUB = "vincentng295";
 const ABOUT_REPO_URL = "https://github.com/vincentng295/Magic_V2Ray";
 const ABOUT_WEBSITE_URL = "https://magicv2ray.duckdns.org/";
 const SUPPORT_TELEGRAM_URL = "";
+// Donations (About tab). The donor list is a JSON object maintained in the website repository:
+// { "name": "amount" } or { "name": { "donated": "amount", "link": "https://…" } }.
+const DONATE_PAYPAL_URL = "https://paypal.me/huskydg";
+const DONATE_BANK = { bank: "BIDV", account: "6110710542", holder: "NGUYEN HOANG THE VI" };
+const DONATION_LIST_URL = "https://github.com/vincentng295/magic-v2ray-site/raw/refs/heads/main/donation.json";
 const ABOUT_LINKS = {
     author: `https://github.com/${ABOUT_AUTHOR_GITHUB}`,
     telegram: SUPPORT_TELEGRAM_URL,
@@ -632,6 +637,7 @@ const ABOUT_LINKS = {
     releases: `${ABOUT_REPO_URL}/releases/latest`,
     issues: `${ABOUT_REPO_URL}/issues`,
     website: ABOUT_WEBSITE_URL,
+    paypal: DONATE_PAYPAL_URL,
     xray: "https://github.com/XTLS/Xray-core",
     openxtun: "https://github.com/vincentng295/openxtun",
     curl: "https://github.com/vvb2060/curl-android",
