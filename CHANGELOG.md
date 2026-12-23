@@ -1,43 +1,36 @@
-# Magic V2Ray v7.1.6 Release Notes
+# Magic V2Ray v8.0 Release Notes
 
-Patches for Magic V2Ray v7.1:
-
-## Improvements
-
-- **Outbound server domains now follow the device's current DNS.** With "Use system DNS resolver to resolve outbound domain" on (the default), Xray asks the system resolver at connect time instead of pinning the IPs in `dns.hosts`. The DNS domain outbound list is ignored while this option is on.
-- **DNS to private addresses** (router or carrier resolvers) in a bypassed LAN range is now redirected to `1.1.1.1`, in both root engines. Excluded apps and bypass interfaces are not affected.
-- **DNS Configuration** turned off now really uses the default DNS settings. Your saved values are kept for when you turn it back on.
-- **Outbounds dial the network directly.** Proxy outbounds now use the same socket options as the `direct` outbound (system-resolved addresses, Happy Eyeballs) instead of `dialerProxy: "direct"`. Connections no longer pass through an extra in-memory pipe, which saves one copy of every byte. In a proxy chain only the first hop dials directly; the other hops still dial through the hop before them.
-- **IPv6 disabled:** the radio uid (1001) is now exempt from the IPv6 drop, as it already is for IPv4. Carrier IMS (VoLTE / SMS) is often IPv6-only, and dropping it could stop the phone from re-registering IMS after its data connection was rebuilt.
-- Since `localdns` and `gateway.local` are now dynamic, there is no longer any need to perform a soft restart of `xray-core`- an action that previously caused issues on certain ROMs.
-- Fetch update information and download new version now will goes through proxy as well.
-- **Auto upstream interface always pins Xray.** The physical interface is queried from Android and Xray is pinned to it, which also fixes custom ROMs that set up Android's default-network rules incorrectly. The separate "Auto (Workaround)" option is gone; a saved value of it is treated as Auto.
-- **Xray runs as uid 9999 again** (nobody, below the app range), so Doze / Battery Saver rules that exempt system uids treat it like a system process. Rules left by the previous uid are removed on upgrade.
-
-## Fixes
-
-- **bpf2socks:** fixed DNS lookups timing out because Xray's own queries looped back into Xray, and fixed netd DNS leakage.
-- **bpf2socks with IPv6 disabled:** IPv6 connections now fail immediately, so apps and browsers fall back to IPv4 instead of hanging.
-- Fix [data network often shows "No Service" #37](https://github.com/vincentng295/Magic_V2Ray/issues/37).
-
-
-# Magic V2Ray v7.1 Release Notes
+Built on Xray-core v26.12.22
 
 ## New
 
-- **Root engine selection (experimental `bpf2socks`).** Root mode can now redirect app traffic with eBPF through the [bpf2socks](https://github.com/Asterisk4Magisk/bpf2socks) bridge instead of a TUN device. `tun` remains the default.
-  - Needs kernel eBPF support. If the bridge cannot start, the engine is stopped; switch back to `tun`.
-  - Hotspot / tethering is supported through tc filters and has not been tested on most devices. Forwarded traffic on an interface without the filters is rejected, not leaked.
-  - ICMP is not proxied. Ping requests are answered on the device itself, so a reply does **not** prove the destination is reachable. Root shells are not affected.
-  - Changes to Exclude Apps take effect after restarting the engine.
-- ~~**Auto (Workaround) upstream interface.** For custom ROMs that set up Android's default-network rules incorrectly, leaving Xray with no route or on the wrong interface. The physical interface is queried from Android and Xray is pinned to it.~~ (replaced by v7.1.6)
-- **Experimental desktop client for Windows.** The same control board in a native WebView2 window, with TUN mode, an installer, tray controls, startup scheduling, subscription updates, geo database management, latency and traffic tabs.
+- **TPROXY root engine (experimental).** Root mode can now use the kernel's `xt_TPROXY` instead of a TUN device or eBPF. Xray receives the traffic on a `dokodemo-door` inbound, so every routing and DNS rule works unchanged. Select it with **Root engine = TPROXY**; `tun` remains the default.
+  - Hotspot clients are intercepted only on detected AP / USB / Bluetooth-PAN interfaces, and the rules follow handovers between networks.
+  - ICMP echo is answered on the device, also for hotspot clients, on whatever interface the hotspot is running on (including `wlan0`).
+  - Bypassed subnets of the upstream interface (all of its addresses, IPv4 and IPv6) go out directly.
+- **SNI spoofing.** Send a fake SNI before the real TLS handshake, with settings for the spoof domain, method, packet count and TTL.
+  - Methods: `low-ttl` and the new **`decoy222`** (by pattNG). The TTL can be left empty and is measured automatically.
+  - **Auto Spoof SNI:** a TLS node that connects to a domain other than its SNI sends that domain as the decoy SNI.
+  - An empty spoof domain is pre-filled with the server's hostname (never an IP address).
+  - Fragmentation moved from the deprecated sockopt to a TCP final mask, with a configurable maximum split count. Fragment stays on together with spoofing, except with `decoy222`.
+- **DNS-over-TLS** support.
+- **Built-in DNS presets:** Auto (from the device time zone), Global, China, Russia and Iran. A preset replaces the foreign / direct DNS settings only when the config is generated, so your own values are kept. **Country-aware routing presets** are available the same way, also from the routing reset dialog.
+- **TCP Fast Open** option for proxy outbounds.
+- **Failover strategy for policy groups:** members are tried in the order you set.
+- **Drag to reorder nodes** (long-press a node). The order is kept when subscriptions reload.
+- **Hourly subscription updates in non-root mode.**
+- **FakeDNS maps survive Xray restarts.** The fake IP to domain mappings are kept across restarts of Xray, so a fake IP that an app still has cached keeps resolving to the same domain. The mappings are cleared when the service itself restarts.
 
 ## Improvements
 
-- Xray now has a backup route through the active or last known network when Android's default route is unavailable.
-- **IPv6 ULA decoy** now works with both root engines and uses the network interface's own routing table. Xray sees the decoy route too: on a network without native IPv6, its IPv6 connections fail.
-- **WireGuard** outbounds now use Xray's in-process TCP/IP stack by default (`noKernelTun`).
+- **No internet means no route for Xray.** When no physical network exists, Xray's sockets fail at once instead of leaking into a VPN or a stale routing table.
+- **Subscriptions with the same hostname are kept separate**, and routing targets are identified by subscription and node IDs instead of by name.
+- **`process` rules no longer depend on `routeOnly`.**
+- **Blackhole outbounds replaced** by `freedom` outbounds with a firewall block, since `blackhole` is deprecated in Xray.
+- **DNS:** results are preserved when a lookup times out, and the probe config pins the DNS results of outbound domains.
+- Sniffing used by FakeDNS stays enabled even when sniffing is turned off.
+- Restoring a backup is now synchronous.
+- The WebUI behaves like an installed app.
 
 ---
 
