@@ -209,9 +209,9 @@ public class MagicVpnService extends VpnService {
         boolean v6 = st.optBoolean("enableIPv6", false);
 
         b.addAddress("198.18.0.1", 16); // Sync with root mode xraytun0
-        // The interface only gets an IPv6 address when "Enable IPv6" is on. With it off the "::/0"
-        // route below still captures IPv6, and with no IPv6 source address on the tunnel the
-        // connection attempts fail at once instead of leaving through the physical interface.
+        // "Enable IPv6" off: the Builder gets no IPv6 address, route or DNS server (and no allowFamily(AF_INET6)),
+        // so Android adds an unreachable ::/0 route to the VPN network and IPv6 fails at once with ENETUNREACH,
+        // neither entering the tunnel nor leaving through the physical interface. Do not call allowBypass().
         if (v6) {
             b.addAddress("fdfe:dcba:9876::1", 64); // Sync with root mode xraytun0
             b.addAddress("2001:db8:7872:6179::1", 64); // Sync with root mode xraytun0
@@ -220,10 +220,10 @@ public class MagicVpnService extends VpnService {
             b.addRoute("0.0.0.0", 0);
             b.addDnsServer("1.1.1.1");
             b.addDnsServer("1.0.0.1");
-            // IPv6 always enters the tunnel: with "Enable IPv6" off it must not leak out of the
-            // physical interface, so it is captured here and dropped by xray (see runtimeConfig).
-            b.addRoute("::", 0);
-            if (v6) b.addDnsServer("2606:4700:4700::1111");
+            if (v6) {
+                b.addRoute("::", 0);
+                b.addDnsServer("2606:4700:4700::1111");
+            }
         }
         if (Build.VERSION.SDK_INT >= 29) b.setMetered(false);
 
