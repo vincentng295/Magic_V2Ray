@@ -1,3 +1,10 @@
+# Magic V2Ray v8.0.1 Release Notes
+
+Patches for Magic V2Ray v8.0:
+
+- **Better block IPv6 when VpnService disables IPv6**, don't add route for IPv6 addresses.
+- **New `drop` outbound and routing target.** A `freedom` outbound whose firewall blocks everything silently (`delay: 0`, no reply, no log), available in the routing rule editor next to proxy / direct / block.
+
 # Magic V2Ray v8.0 Release Notes
 
 Built on Xray-core v26.12.22
