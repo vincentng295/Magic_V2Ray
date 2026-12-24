@@ -248,7 +248,7 @@ Lưu ý: từ Android 10, `am start` chạy nền cần cấp cho Termux quyền
 Ngoài node, `connect` có thể kèm tham số `overrides` để **đổi tạm** Thiết lập lưu lượng, Thiết lập mạng, Loại trừ ứng dụng, Định tuyến và Hosts tùy chỉnh trong lúc kết nối. `uri` là tùy chọn khi có `overrides` (khi đó dùng node bạn đang chọn).
 
 - Liên kết: `magicv2ray://connect?uri=...&overrides=<base64url của JSON>`; intent / broadcast: extra `overrides` là chuỗi JSON.
-- Chỉ các khóa trong danh sách trắng và đúng kiểu / khoảng giá trị mới được nhận, phần còn lại bị bỏ (xem `ExternalSession.sanitizeOverrides`). Không thể đổi: `exposeSocks*`, chế độ chuyên nghiệp, ngôn ngữ / giao diện. Quy tắc định tuyến nhận `outboundTag` là `proxy`, `direct`, `block` hoặc tên một outbound tùy chỉnh khai báo trong cùng request (API level 4, xem bên dưới); không bao giờ là node hoặc nhóm của người dùng.
+- Chỉ các khóa trong danh sách trắng và đúng kiểu / khoảng giá trị mới được nhận, phần còn lại bị bỏ (xem `ExternalSession.sanitizeOverrides`). Không thể đổi: `exposeSocks*`, chế độ chuyên nghiệp, ngôn ngữ / giao diện. Quy tắc định tuyến nhận `outboundTag` là `proxy`, `direct`, `block`, `drop` hoặc tên một outbound tùy chỉnh khai báo trong cùng request (API level 4, xem bên dưới); không bao giờ là node hoặc nhóm của người dùng.
 
 ```json
 {
@@ -288,7 +288,7 @@ Ngoài node, `connect` có thể kèm tham số `overrides` để **đổi tạm
 | extra `overrides` / deep link | 256 KB JSON (như trước, nhưng số lượng không còn quan trọng) |
 | `overridesUri` (tệp) | 64 MB JSON |
 
-Các trần này được báo trong `getInfo`, mục `api.limits`. Chỉ những mục không hợp lệ mới bị bỏ (rule có `outboundTag` khác `proxy` / `direct` / `block`, domain hoặc địa chỉ sai định dạng), không bao giờ vì danh sách dài.
+Các trần này được báo trong `getInfo`, mục `api.limits`. Chỉ những mục không hợp lệ mới bị bỏ (rule có `outboundTag` khác `proxy` / `direct` / `block` / `drop`, domain hoặc địa chỉ sai định dạng), không bao giờ vì danh sách dài.
 
 **2. `overridesUri`: `overrides` nằm trong tệp.** URI `content://` của một tệp chứa cùng JSON như `overrides`. Khi có, nó **thay thế** extra `overrides`. Liên kết và trình duyệt không dùng được.
 
@@ -377,7 +377,7 @@ startActivity(i);
 
 #### `overrides.routing.outbounds`: outbound riêng cho quy tắc định tuyến
 
-Request có thể khai báo thêm các outbound **không phải** node của kết nối. Chúng chỉ để quy tắc định tuyến dùng: một quy tắc gửi lưu lượng tới outbound theo tên, bên cạnh `proxy`, `direct` và `block`.
+Request có thể khai báo thêm các outbound **không phải** node của kết nối. Chúng chỉ để quy tắc định tuyến dùng: một quy tắc gửi lưu lượng tới outbound theo tên, bên cạnh `proxy`, `direct`, `block` và `drop`.
 
 ```json
 {
@@ -398,7 +398,7 @@ Request có thể khai báo thêm các outbound **không phải** node của k�
 
 | Trường | Ý nghĩa |
 |---|---|
-| `name` | 1 đến 32 ký tự `A-Z a-z 0-9 _ . -`. `proxy`, `direct`, `block` (không phân biệt hoa thường) là tên dành riêng. Tên trùng bị bỏ qua. |
+| `name` | 1 đến 32 ký tự `A-Z a-z 0-9 _ . -`. `proxy`, `direct`, `block`, `drop` (không phân biệt hoa thường) là tên dành riêng. Tên trùng bị bỏ qua. |
 | `uri` | Node uri (`vless://`, `trojan://`, `ss://`, ...), `freedom://localhost` hoặc `chain://` gồm các node uri. Không nhận `nodeid://` (kể cả làm hop) và `policygroup://`. |
 
 - **Độc lập với node của người dùng.** Outbound nằm trong không gian tên riêng: tên không bao giờ trúng node hay nhóm chính sách người dùng đã lưu, dù trùng tên, và outbound tùy chỉnh không thể tham chiếu node của người dùng. Chúng không được lưu, không hiện trong danh sách node và mất khi phiên kết thúc.

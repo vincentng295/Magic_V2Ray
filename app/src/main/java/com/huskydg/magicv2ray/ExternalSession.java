@@ -323,7 +323,7 @@ final class ExternalSession {
                     + "|^ext:[A-Za-z0-9_.-]{1,64}\\.dat:[A-Za-z0-9_.@!-]{1,100}$");
     private static final Pattern IP_RE = Pattern.compile("^[0-9A-Fa-f:.]{2,45}$");
     private static final Pattern CIDR_LIST_RE = Pattern.compile("^[0-9A-Fa-f:./\\s]*$");
-    private static final java.util.Set<String> BUILTIN_TAGS = new java.util.HashSet<>(java.util.Arrays.asList("proxy", "direct", "block"));
+    private static final java.util.Set<String> BUILTIN_TAGS = new java.util.HashSet<>(java.util.Arrays.asList("proxy", "direct", "block", "drop"));
     /**
      * API level 4: custom outbounds. A request defines extra nodes of its own ({@code routing.outbounds}) that rules can
      * target by name. They live in a namespace of their own ({@code ext:<name>} in the config), apart from the user's

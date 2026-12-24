@@ -232,7 +232,7 @@ Notes: `am start` from the background needs the "Display over other apps" permis
 Besides a node, `connect` can carry an `overrides` parameter that **temporarily changes** Traffic settings, Network settings, Excluded apps, Routing and Custom hosts while connected. `uri` is optional when `overrides` is present (the node you selected is then used).
 
 - Link: `magicv2ray://connect?uri=...&overrides=<base64url of the JSON>`; intent / broadcast: the `overrides` extra is a JSON string.
-- Only whitelisted keys of the right type and range are accepted, everything else is dropped (see `ExternalSession.sanitizeOverrides`). Not overridable: `exposeSocks*`, professional mode, language / theme. Routing rules accept `outboundTag` `proxy`, `direct`, `block` or the name of a custom outbound defined in the same request (API level 4, see below); never a node or group of the user.
+- Only whitelisted keys of the right type and range are accepted, everything else is dropped (see `ExternalSession.sanitizeOverrides`). Not overridable: `exposeSocks*`, professional mode, language / theme. Routing rules accept `outboundTag` `proxy`, `direct`, `block`, `drop` or the name of a custom outbound defined in the same request (API level 4, see below); never a node or group of the user.
 
 ```json
 {
@@ -272,7 +272,7 @@ Besides a node, `connect` can carry an `overrides` parameter that **temporarily 
 | `overrides` extra / deep link | 256 KB of JSON (same as before, but counts no longer matter) |
 | `overridesUri` (file) | 64 MB of JSON |
 
-The ceilings are reported in `getInfo` under `api.limits`. Only entries that are not valid are dropped (a rule with an `outboundTag` other than `proxy` / `direct` / `block`, a malformed domain or address), never because the list is long.
+The ceilings are reported in `getInfo` under `api.limits`. Only entries that are not valid are dropped (a rule with an `outboundTag` other than `proxy` / `direct` / `block` / `drop`, a malformed domain or address), never because the list is long.
 
 **2. `overridesUri`: the overrides in a file.** A `content://` URI of a file that holds the same JSON as `overrides`. When it is present it **replaces** the `overrides` extra. Links and browsers cannot use it.
 
@@ -361,7 +361,7 @@ Read back with `getInfo`: `api.connectUris` lists the form, `api.features` conta
 
 #### `overrides.routing.outbounds`: your own outbound nodes for routing rules
 
-A request can define extra outbounds that are **not** the node of the connection. They exist only for routing rules: a rule sends traffic to one by its name, next to `proxy`, `direct` and `block`.
+A request can define extra outbounds that are **not** the node of the connection. They exist only for routing rules: a rule sends traffic to one by its name, next to `proxy`, `direct`, `block` and `drop`.
 
 ```json
 {
@@ -382,7 +382,7 @@ A request can define extra outbounds that are **not** the node of the connection
 
 | Field | Meaning |
 |---|---|
-| `name` | 1 to 32 characters of `A-Z a-z 0-9 _ . -`. `proxy`, `direct` and `block` (any case) are reserved. A repeated name is ignored. |
+| `name` | 1 to 32 characters of `A-Z a-z 0-9 _ . -`. `proxy`, `direct`, `block` and `drop` (any case) are reserved. A repeated name is ignored. |
 | `uri` | A node uri (`vless://`, `trojan://`, `ss://`, ...), `freedom://localhost` or a `chain://` of node uris. Not `nodeid://` (also not as a hop), not `policygroup://`. |
 
 - **Independent of the user's nodes.** The outbounds live in a namespace of their own: a name can never hit a node or policy group the user saved, even one with the same name, and a custom outbound cannot refer to the user's nodes. They are never saved, never listed in the user's nodes and are gone when the session ends.

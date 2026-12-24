@@ -534,6 +534,11 @@ const customConfigTemplate = () => `{
       "tag": "block",
       "protocol": "freedom",
       "settings": { "firewall": [{ "action": "block", "delay": 0, "logLevel": "none", "reply": { "type": "http" } }] }
+    },
+    {
+      "tag": "drop",
+      "protocol": "freedom",
+      "settings": { "firewall": [{ "action": "block", "delay": 0, "logLevel": "none" }] }
     }
   ],
   "routing": {

@@ -141,7 +141,7 @@ final class ExternalApi {
                 .put("customOutbounds", new JSONObject()
                         .put("max", ExternalSession.MAX_CUSTOM_OUTBOUNDS)
                         .put("namePattern", ExternalSession.CUSTOM_OUTBOUND_NAME_PATTERN)
-                        .put("reserved", arr("proxy", "direct", "block")))
+                        .put("reserved", arr("proxy", "direct", "block", "drop")))
                 .put("provider", new JSONObject()
                         .put("authority", ExternalApiProvider.AUTHORITY)
                         .put("methods", arr(ExternalApiProvider.METHOD_INFO, ExternalApiProvider.METHOD_STATE,

@@ -733,12 +733,12 @@ function _chainTaggedOutbounds(rawUri, tag, hopTagFn, inner) {
 // (apps not installed) is dropped - it must not widen into a rule without
 // the process condition.
 //
-// outboundTag is either a built-in (proxy / direct / block) or the remark
+// outboundTag is either a built-in (proxy / direct / block / drop) or the remark
 // (display name) of a saved node. Node remarks are resolved through
 // `nodeTagByRemark` (built by _buildRuleNodeOutbounds); a rule pointing at a
 // node that no longer exists is dropped rather than left dangling - traffic it
 // would have matched then simply follows the remaining rules / default proxy.
-const ROUTING_BUILTIN_TAGS = ["proxy", "direct", "block"];
+const ROUTING_BUILTIN_TAGS = ["proxy", "direct", "block", "drop"];
 
 // Package names -> UID strings for the "process" field. Resolution goes through
 // the ksu bridge (getPackagesInfo returns {packageName, uid, ...}).
@@ -2510,6 +2510,14 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "firewall": [{ "action": "block", "delay": 0, "logLevel": "none", "reply": { "type": "http" } }]
                 }
             },
+            {
+                "protocol": "freedom",
+                "tag": "drop",
+                "settings": {
+                    // silent drop: delay 0, no log, no reply (block answers with HTTP 403; drop sends nothing back)
+                    "firewall": [{ "action": "block", "delay": 0, "logLevel": "none" }]
+                }
+            },
             ...(hijackDns ? [{ "protocol": "dns", "tag": "dns-out" }] : []),
             ...ruleNodes.outbounds,
             ...extOuts.outbounds,
@@ -2623,9 +2631,9 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     // bpf2socks hooks IPv6 even when it is switched off; tproxy keeps IPv6 :53 open for dns-out
     // while blocking non-DNS IPv6 in both the firewall and Xray routing.
     if (useBpf && settings.enableIPv6 !== true) {
-        fullConfig.routing.rules.unshift({ "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block" });
+        fullConfig.routing.rules.unshift({ "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "drop" });
     } else if (useTproxy && settings.enableIPv6 !== true) {
-        const blk6 = { "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block" };
+        const blk6 = { "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "drop" };
         if (hijackDns && fullConfig.routing.rules.length > 0) fullConfig.routing.rules.splice(1, 0, blk6);
         else fullConfig.routing.rules.unshift(blk6);
     }

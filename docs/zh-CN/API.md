@@ -248,7 +248,7 @@ echo "Magic V2Ray 已断开"
 除节点外，`connect` 还可以携带 `overrides` 参数，在连接期间**临时更改**流量设置、网络设置、排除应用、路由和自定义 hosts。存在 `overrides` 时，`uri` 为可选（此时使用你当前选中的节点）。
 
 - 链接：`magicv2ray://connect?uri=...&overrides=<JSON 的 base64url>`；intent / broadcast：`overrides` extra 为 JSON 字符串。
-- 只接受白名单内、类型和取值范围正确的键，其余一律丢弃（参见 `ExternalSession.sanitizeOverrides`）。不可覆盖：`exposeSocks*`、专业模式、语言 / 主题。路由规则的 `outboundTag` 接受 `proxy`、`direct`、`block`，或同一请求中定义的自定义 outbound 名称（API level 4，见下文）；绝不接受用户的节点或节点组。
+- 只接受白名单内、类型和取值范围正确的键，其余一律丢弃（参见 `ExternalSession.sanitizeOverrides`）。不可覆盖：`exposeSocks*`、专业模式、语言 / 主题。路由规则的 `outboundTag` 接受 `proxy`、`direct`、`block`、`drop`，或同一请求中定义的自定义 outbound 名称（API level 4，见下文）；绝不接受用户的节点或节点组。
 
 ```json
 {
@@ -288,7 +288,7 @@ echo "Magic V2Ray 已断开"
 | `overrides` extra / 深度链接 | 256 KB JSON（与之前相同，但条目数量不再重要） |
 | `overridesUri`（文件） | 64 MB JSON |
 
-这些上限会在 `getInfo` 的 `api.limits` 中报告。只有无效的条目才会被丢弃（`outboundTag` 不是 `proxy` / `direct` / `block` 的规则、格式错误的域名或地址），绝不会因为列表太长而丢弃。
+这些上限会在 `getInfo` 的 `api.limits` 中报告。只有无效的条目才会被丢弃（`outboundTag` 不是 `proxy` / `direct` / `block` / `drop` 的规则、格式错误的域名或地址），绝不会因为列表太长而丢弃。
 
 **2. `overridesUri`：把 overrides 放进文件。** 指向文件的 `content://` URI，文件内容与 `overrides` 的 JSON 相同。提供时它会**取代** `overrides` extra。链接和浏览器无法使用。
 
@@ -377,7 +377,7 @@ startActivity(i);
 
 #### `overrides.routing.outbounds`: 供路由规则使用的自定义 outbound 节点
 
-请求可以额外定义一些 outbound，它们**不是**本次连接的节点，只供路由规则使用：规则通过名称把流量发送到该 outbound，与 `proxy`、`direct`、`block` 并列。
+请求可以额外定义一些 outbound，它们**不是**本次连接的节点，只供路由规则使用：规则通过名称把流量发送到该 outbound，与 `proxy`、`direct`、`block`、`drop` 并列。
 
 ```json
 {
@@ -398,7 +398,7 @@ startActivity(i);
 
 | 字段 | 含义 |
 |---|---|
-| `name` | 1 到 32 个字符，可用 `A-Z a-z 0-9 _ . -`。`proxy`、`direct`、`block`（不区分大小写）为保留名称。重复的名称会被忽略。 |
+| `name` | 1 到 32 个字符，可用 `A-Z a-z 0-9 _ . -`。`proxy`、`direct`、`block`、`drop`（不区分大小写）为保留名称。重复的名称会被忽略。 |
 | `uri` | 节点 uri（`vless://`、`trojan://`、`ss://` 等）、`freedom://localhost`，或由节点 uri 组成的 `chain://`。不接受 `nodeid://`（也不能作为跳），也不接受 `policygroup://`。 |
 
 - **与用户的节点相互独立。** outbound 位于单独的命名空间：名称永远不会命中用户已保存的节点或策略组（即使同名），自定义 outbound 也无法引用用户的节点。它们不会被保存，不会出现在用户的节点列表中，会话结束后即消失。

@@ -248,7 +248,7 @@ echo "Magic V2Ray 已中斷連接"
 除了節點之外，`connect` 還可以攜帶 `overrides` 參數，在連接期間**暫時更改**流量設定、網絡設定、排除的應用程式、路由與自訂 hosts。存在 `overrides` 時，`uri` 為選填（此時使用你目前選取的節點）。
 
 - 連結：`magicv2ray://connect?uri=...&overrides=<JSON 的 base64url>`；intent / broadcast：`overrides` extra 為 JSON 字串。
-- 只接受白名單內、類型與數值範圍正確的鍵，其餘一律丟棄（請參閱 `ExternalSession.sanitizeOverrides`）。不可覆蓋：`exposeSocks*`、專業模式、語言 / 主題。路由規則的 `outboundTag` 接受 `proxy`、`direct`、`block`，或同一請求中定義的自訂 outbound 名稱（API level 4，見下文）；絕不接受用戶的節點或節點組。
+- 只接受白名單內、類型與數值範圍正確的鍵，其餘一律丟棄（請參閱 `ExternalSession.sanitizeOverrides`）。不可覆蓋：`exposeSocks*`、專業模式、語言 / 主題。路由規則的 `outboundTag` 接受 `proxy`、`direct`、`block`、`drop`，或同一請求中定義的自訂 outbound 名稱（API level 4，見下文）；絕不接受用戶的節點或節點組。
 
 ```json
 {
@@ -288,7 +288,7 @@ echo "Magic V2Ray 已中斷連接"
 | `overrides` extra / 深度鏈接 | 256 KB JSON（與之前相同，但條目數量不再重要） |
 | `overridesUri`（文件） | 64 MB JSON |
 
-這些上限會在 `getInfo` 的 `api.limits` 中報告。只有無效的條目才會被丟棄（`outboundTag` 不是 `proxy` / `direct` / `block` 的規則、格式錯誤的域名或地址），絕不會因為列表太長而丟棄。
+這些上限會在 `getInfo` 的 `api.limits` 中報告。只有無效的條目才會被丟棄（`outboundTag` 不是 `proxy` / `direct` / `block` / `drop` 的規則、格式錯誤的域名或地址），絕不會因為列表太長而丟棄。
 
 **2. `overridesUri`：把 overrides 放進文件。** 指向文件的 `content://` URI，文件內容與 `overrides` 的 JSON 相同。提供時它會**取代** `overrides` extra。鏈接和瀏覽器無法使用。
 
@@ -377,7 +377,7 @@ startActivity(i);
 
 #### `overrides.routing.outbounds`: 供路由規則使用的自訂 outbound 節點
 
-請求可以額外定義一些 outbound，它們**不是**本次連線的節點，只供路由規則使用：規則透過名稱把流量送往該 outbound，與 `proxy`、`direct`、`block` 並列。
+請求可以額外定義一些 outbound，它們**不是**本次連線的節點，只供路由規則使用：規則透過名稱把流量送往該 outbound，與 `proxy`、`direct`、`block`、`drop` 並列。
 
 ```json
 {
@@ -398,7 +398,7 @@ startActivity(i);
 
 | 欄位 | 意義 |
 |---|---|
-| `name` | 1 到 32 個字元，可用 `A-Z a-z 0-9 _ . -`。`proxy`、`direct`、`block`（不分大小寫）為保留名稱。重複的名稱會被忽略。 |
+| `name` | 1 到 32 個字元，可用 `A-Z a-z 0-9 _ . -`。`proxy`、`direct`、`block`、`drop`（不分大小寫）為保留名稱。重複的名稱會被忽略。 |
 | `uri` | 節點 uri（`vless://`、`trojan://`、`ss://` 等）、`freedom://localhost`，或由節點 uri 組成的 `chain://`。不接受 `nodeid://`（也不能作為跳），也不接受 `policygroup://`。 |
 
 - **與用戶的節點互相獨立。** outbound 位於獨立的命名空間：名稱永遠不會命中用戶已儲存的節點或策略組（即使同名），自訂 outbound 也無法引用用戶的節點。它們不會被儲存，不會出現在用戶的節點清單中，會話結束後即消失。

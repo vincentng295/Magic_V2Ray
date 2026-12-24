@@ -246,7 +246,7 @@ app socket ─► cgroup eBPF ─► bpf2socks bridge (:65532) ─► SOCKS5 127
 hotspot client ─► tc ingress/egress ─► bpf2socks bridge ─► (same)
 ```
 
-**Engine selection.** `helper.js` writes `tun-in` as a password-protected SOCKS inbound with the account `__asterisk_flow_v1`; the password is `bpfToken` (32 hex digits). The daemon does not read `rootEngine`: `bpf_config_token()` looks for that account in the active config. A Professional-mode or external-session config without it runs on the TUN. The inbound keeps the tag `tun-in`, so routing and DNS-hijack rules apply unchanged. With IPv6 off, a `::/0 → block` rule is prepended, because the bridge still hooks IPv6.
+**Engine selection.** `helper.js` writes `tun-in` as a password-protected SOCKS inbound with the account `__asterisk_flow_v1`; the password is `bpfToken` (32 hex digits). The daemon does not read `rootEngine`: `bpf_config_token()` looks for that account in the active config. A Professional-mode or external-session config without it runs on the TUN. The inbound keeps the tag `tun-in`, so routing and DNS-hijack rules apply unchanged. With IPv6 off, a `::/0 → drop` rule is prepended, because the bridge still hooks IPv6.
 
 | File | Role |
 |---|---|
@@ -330,9 +330,16 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 4. Result is written (base64, via `writeFileB64`) to `config.v3.json`.
 5. WebUI calls `proxy_control start|reload|restart`.
 
-### The `block` outbound
+### The `block` and `drop` outbounds
 
-`block` is a `freedom` outbound with a catch-all `firewall` rule; the `blackhole` protocol is deprecated in Xray. It is defined in `helper.js`, `vars.js` (Professional-mode template) and `NonRootEnv.java` (hotspot bridge). Keep `delay: 0` (the default holds each blocked connection for 30-90 s) and never set `sockopt.dialerProxy` on it, because Xray then ignores `firewall` and the traffic goes out. User-supplied `blackhole` outbounds are still accepted.
+Both are `freedom` outbounds with a catch-all `firewall` rule; the `blackhole` protocol is deprecated in Xray. They are defined in `helper.js`, `vars.js` (Professional-mode template) and `NonRootEnv.java` (hotspot bridge, `drop` only plus `block`). Keep `delay: 0` (the default holds each blocked connection for 30-90 s) and never set `sockopt.dialerProxy` on them, because Xray then ignores `firewall` and the traffic goes out. User-supplied `blackhole` outbounds are still accepted.
+
+| Tag | `firewall` rule | Behavior |
+|---|---|---|
+| `block` | `{action: block, delay: 0, logLevel: none, reply: {type: http}}` | Closes the connection and answers with HTTP 403 where possible |
+| `drop` | `{action: block, delay: 0, logLevel: none}` | Closes the connection silently: no reply, no log, no delay |
+
+`drop` is a fourth built-in routing target next to `proxy` / `direct` / `block` (`ROUTING_BUILTIN_TAGS` in `helper.js`, `ROUTING_BUILTIN_TAGS_UI` and the rule's outbound picker in `main.js`, string `opt_outbound_drop` in `i18n.js`). All generated "IPv6 off" rules (`::/0`) use `drop`, not `block`.
 
 ### Security rules for WebUI code (enforced by CI)
 
@@ -352,7 +359,7 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 | Root engine `bpf2socks` | `bpf.c`, `tether.c` (§6.5) | not available |
 | Exclude apps | `exclude.c` (`XRAY_EXCLUDE_APP`, inotify monitor) | `addDisallowedApplication` |
 | LAN bypass | `routing.c` (`LAN_V4/LAN_V6` lists) | `excludeRoute` (Android 13+) |
-| IPv6 off | ip6tables drop | leading `::/0 → block` Xray rule |
+| IPv6 off | ip6tables drop | leading `::/0 → drop` Xray rule |
 | DNS hijack | Xray `dns-out` rule for port 53 from `tun-in` | same config |
 | Upstream interface | uid rule (`iface.c`); Auto (Workaround) adds `GetRealInterface` | greyed out |
 | Traffic Monitor | `traffic.c` (per-client counters at hotspot interface; block/limit by MAC) | tunnel totals via `TrafficMeter` only |
@@ -500,7 +507,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 | Key | Default | Effect |
 |---|---|---|
 | `domainStrategy` | `"AsIs"` | Xray `routing.domainStrategy` (`AsIs`/`IPIfNonMatch`/`IPOnDemand`; anything else → `AsIs`) |
-| `routingRules` | built-in list | Ordered rules; `outboundTag` = `proxy`/`direct`/`block`/node remark/custom outbound. `process` accepts package names, `pkg@user`, UIDs, or `__unknown_apps__` (→ `-1`), converted to UIDs by `_resolveProcessUids` |
+| `routingRules` | built-in list | Ordered rules; `outboundTag` = `proxy`/`direct`/`block`/`drop`/node remark/custom outbound. `process` accepts package names, `pkg@user`, UIDs, or `__unknown_apps__` (→ `-1`), converted to UIDs by `_resolveProcessUids` |
 | `policyGroups` | `[]` | → `routing.balancers` (not touched by "reset rules") |
 | `customHosts` | `""` | Merged with `DEFAULT_DNS_HOSTS` by `buildDnsHosts` (the **Custom Hosts tab** edits the separate `hosts` file) |
 | `dnsSystemResolveOutbound` | `true` | Outbound DNS is `localdns` only (the device DNS, asked live); the DNS domain outbound list is ignored and nothing is pinned in `dns.hosts` |

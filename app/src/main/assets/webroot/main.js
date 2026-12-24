@@ -2045,7 +2045,7 @@ function parseProxyUri(uri) {
 
 // Legacy rules use the first matching remark. New selections also store the
 // subscription and node IDs; their display names need not be unique.
-const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block'];
+const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block', 'drop'];
 
 function _nodeRemark(node) {
     return (node && (node.name || node.address)) || '';
@@ -6173,6 +6173,7 @@ function _populateRuleOutboundSelect(rule = {}) {
     addOption(list, t('opt_outbound_proxy'), { outboundTag: 'proxy' }, builtin === 'proxy');
     addOption(list, t('opt_outbound_direct'), { outboundTag: 'direct' }, builtin === 'direct');
     addOption(list, t('opt_outbound_block'), { outboundTag: 'block' }, builtin === 'block');
+    addOption(list, t('opt_outbound_drop'), { outboundTag: 'drop' }, builtin === 'drop');
     for (const [name, cat] of Object.entries(profiles)) {
         const count = cat?.nodes?.filter(n => !_isGroupNode(n)).length;
         if (!count) continue;

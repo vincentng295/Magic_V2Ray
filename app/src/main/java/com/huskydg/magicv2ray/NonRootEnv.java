@@ -630,14 +630,18 @@ final class NonRootEnv {
             JSONObject reject = new JSONObject().put("action", "block").put("delay", 0).put("logLevel", "none");
             JSONObject block = new JSONObject().put("tag", "block").put("protocol", "freedom")
                     .put("settings", new JSONObject().put("firewall", new JSONArray().put(reject)));
-            cfg.put("outbounds", new JSONArray().put(mainOut).put(block));
+            // "drop": silent block (delay 0, no log, no reply), used for the IPv6 drop rule
+            JSONObject dropRule = new JSONObject().put("action", "block").put("delay", 0).put("logLevel", "none");
+            JSONObject dropOut = new JSONObject().put("tag", "drop").put("protocol", "freedom")
+                    .put("settings", new JSONObject().put("firewall", new JSONArray().put(dropRule)));
+            cfg.put("outbounds", new JSONArray().put(mainOut).put(block).put(dropOut));
 
             JSONArray rules = new JSONArray();
             if (blockIpv6) {
                 // "Enable IPv6" off: the main engine only drops IPv6 coming from tun-in, which is
                 // not where these clients enter it, so drop it here.
                 rules.put(new JSONObject().put("type", "field")
-                        .put("ip", new JSONArray().put("::/0")).put("outboundTag", "block"));
+                        .put("ip", new JSONArray().put("::/0")).put("outboundTag", "drop"));
             }
             rules.put(new JSONObject().put("type", "field")
                     .put("inboundTag", new JSONArray().put("tun-in")).put("outboundTag", "main"));
@@ -665,7 +669,7 @@ final class NonRootEnv {
 
     /**
      * "Enable IPv6" off: put a first routing rule that sends every IPv6 destination coming from
-     * the tun to the "block" outbound (the root engine does the same with ip6tables).
+     * the tun to the "drop" outbound (the root engine does the same with ip6tables).
      */
     private static void dropIpv6(JSONObject cfg) throws JSONException {
         JSONObject routing = cfg.optJSONObject("routing");
@@ -673,13 +677,30 @@ final class NonRootEnv {
             routing = new JSONObject();
             cfg.put("routing", routing);
         }
+        // A config written by an older WebUI, or a Professional-mode one, may have no "drop" outbound:
+        // add it, or the rule below would point at a missing tag and the IPv6 traffic would leak to the default outbound.
+        JSONArray outbounds = cfg.optJSONArray("outbounds");
+        if (outbounds == null) {
+            outbounds = new JSONArray();
+            cfg.put("outbounds", outbounds);
+        }
+        boolean hasDrop = false;
+        for (int i = 0; i < outbounds.length(); i++) {
+            JSONObject ob = outbounds.optJSONObject(i);
+            if (ob != null && "drop".equals(ob.optString("tag"))) { hasDrop = true; break; }
+        }
+        if (!hasDrop) {
+            JSONObject dropRule = new JSONObject().put("action", "block").put("delay", 0).put("logLevel", "none");
+            outbounds.put(new JSONObject().put("tag", "drop").put("protocol", "freedom")
+                    .put("settings", new JSONObject().put("firewall", new JSONArray().put(dropRule))));
+        }
         JSONArray rules = routing.optJSONArray("rules");
         JSONArray out = new JSONArray();
         JSONObject drop = new JSONObject();
         drop.put("type", "field");
         drop.put("inboundTag", new JSONArray().put("tun-in"));
         drop.put("ip", new JSONArray().put("::/0"));
-        drop.put("outboundTag", "block");
+        drop.put("outboundTag", "drop");
         out.put(drop);
         if (rules != null) for (int i = 0; i < rules.length(); i++) out.put(rules.get(i));
         routing.put("rules", out);
