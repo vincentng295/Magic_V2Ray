@@ -64,6 +64,9 @@
             try { window.ksu.applyUiScale(); } catch (e) { /* host without applyUiScale */ }
         });
     }
+    var testLog = $('app-test-log');
+    testLog.checked = !!T.get().testLog;
+    testLog.addEventListener('change', function () { T.set({ testLog: testLog.checked }); });
     themeSel.addEventListener('change', function () { T.set({ theme: themeSel.value }); });
     colorSel.addEventListener('change', function () {
         if (colorSel.value === 'custom') openPicker();

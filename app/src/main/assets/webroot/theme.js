@@ -146,6 +146,7 @@
             theme: ['system', 'light', 'dark'].indexOf(o.theme) >= 0 ? o.theme : DEFAULTS.theme,
             color: ['system', 'default', 'custom'].indexOf(o.color) >= 0 ? o.color : DEFAULTS.color,
             seed: seed,
+            testLog: o.testLog === true,
             bg: o.bg === true,
             bgTheme: o.bgTheme === true,
             bgSeed: /^#[0-9a-fA-F]{6}$/.test(o.bgSeed || '') ? o.bgSeed.toUpperCase() : '',

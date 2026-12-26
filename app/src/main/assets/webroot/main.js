@@ -7316,7 +7316,7 @@ async function runCategoryTest(event, category, mode) {
     if (_runningCategoryTests.has(mode + '\u0000' + category)) return;
     showToast(`${t(_TEST_TOAST_KEY[mode])}${category}...`, 'info');
     const log = await _pingCategory(category, mode);
-    if (log) showTestLog(`${t(_TEST_LOG_MODE_KEY[mode])} - ${category}`, log);
+    if (log && window.MVTheme?.get().testLog) showTestLog(`${t(_TEST_LOG_MODE_KEY[mode])} - ${category}`, log);
 }
 
 async function runNodeTest(event, category, nodeId, mode) {
