@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -163,7 +164,8 @@ func buildRunConfig() (string, error) {
 		list, _ := os.ReadFile(filepath.Join(dataDir, "excludelist.txt"))
 		excluded = strings.Fields(strings.ReplaceAll(string(list), "\r", ""))
 	}
-	out, err := patchConfig(raw, excluded)
+	ipv6, _ := readSettings()["enableIPv6"].(bool)
+	out, err := patchConfig(raw, excluded, ipv6)
 	if err != nil {
 		return "", err
 	}
@@ -171,7 +173,7 @@ func buildRunConfig() (string, error) {
 	return p, os.WriteFile(p, out, 0600)
 }
 
-func patchConfig(raw []byte, excluded []string) ([]byte, error) {
+func patchConfig(raw []byte, excluded []string, ipv6 bool) ([]byte, error) {
 	var cfg map[string]any
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
@@ -194,8 +196,12 @@ func patchConfig(raw []byte, excluded []string) ([]byte, error) {
 		s["name"] = tunName
 		// Two halves instead of /0: they win over an existing default route whatever its metric.
 		gateway, routes := []string{"198.18.0.1/16"}, []string{"0.0.0.0/1", "128.0.0.0/1"}
-		if hasIPv6() { // adding v6 addresses fails on hosts with IPv6 disabled
-			gateway, routes = append(gateway, "fdfe:dcba:9876::1/64"), append(routes, "::/1", "8000::/1")
+		if hasIPv6() { // v6 addresses and routes fail on hosts with IPv6 disabled
+			// Routed into the TUN even with IPv6 off, so that it is dropped there instead of leaking.
+			routes = append(routes, "::/1", "8000::/1")
+			if ipv6 { // same addresses as on Android; the global-looking one makes apps willing to use IPv6
+				gateway = append(gateway, "fdfe:dcba:9876::1/64", "2001:db8:7872:6179::1/64")
+			}
 		}
 		s["gateway"] = gateway
 		s["dns"] = []string{"1.1.1.1"} // hijacked by the config's port-53 rule
@@ -227,7 +233,29 @@ func patchConfig(raw []byte, excluded []string) ([]byte, error) {
 		}
 		rt["rules"] = append(rules[:i:i], append([]any{rule}, rules[i:]...)...)
 	}
+	if !ipv6 {
+		dropIPv6(cfg, tunTag)
+	}
 	return json.MarshalIndent(cfg, "", "  ")
+}
+
+// dropIPv6 makes "drop all IPv6 from the TUN" the first rule, like NonRootEnv.dropIpv6.
+func dropIPv6(cfg map[string]any, tunTag string) {
+	// A Professional-mode config may lack the outbound; the traffic would then take the default one.
+	outs, _ := cfg["outbounds"].([]any)
+	if !slices.ContainsFunc(outs, func(v any) bool { o, _ := v.(map[string]any); return o["tag"] == "drop" }) {
+		block := map[string]any{"action": "block", "delay": 0, "logLevel": "none"}
+		cfg["outbounds"] = append(outs, map[string]any{"tag": "drop", "protocol": "freedom",
+			"settings": map[string]any{"firewall": []any{block}}})
+	}
+	rt, _ := cfg["routing"].(map[string]any)
+	if rt == nil {
+		rt = map[string]any{}
+		cfg["routing"] = rt
+	}
+	rules, _ := rt["rules"].([]any)
+	rule := map[string]any{"type": "field", "inboundTag": []string{tunTag}, "ip": []string{"::/0"}, "outboundTag": "drop"}
+	rt["rules"] = append([]any{rule}, rules...)
 }
 
 func hasIPv6() bool {
