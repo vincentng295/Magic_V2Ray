@@ -28,6 +28,10 @@ void iface_monitor_stop(void);
 /* iface.c: routing table netd uses for an interface, -1 if none */
 int table_for_iface(const char *iface);
 
+/* radvd.c - RAs giving hotspot clients the IPv6 decoy while the upstream has no IPv6 */
+void radvd_start(const char *const *bypass, int n);
+void radvd_stop(void);
+
 /* ula.c */
 void ula_apply(const char *iface);
 void ula_remove(void);

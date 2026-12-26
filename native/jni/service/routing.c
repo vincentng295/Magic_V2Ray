@@ -717,7 +717,15 @@ static void setup_ula(const cfg_t *c)
         for (int i = 0; i < 5 && get_active_interface(ifn, sizeof ifn) < 0; i++) usleep(200 * 1000);
         if (get_active_interface(ifn, sizeof ifn) == 0) ula_apply(ifn);
         else log_msg("ULA: no active interface yet, will attach when one appears");
-    } else ula_remove();
+        if (c->tether) {
+            const char *bypass[8];
+            for (int i = 0; i < c->nb; i++) bypass[i] = c->bypass[i];
+            radvd_start(bypass, c->nb);
+        } else radvd_stop();
+    } else {
+        radvd_stop();
+        ula_remove();
+    }
 }
 
 static int apply_bpf_rules(const cfg_t *c, const char *token)
@@ -1084,6 +1092,7 @@ void clear_routing_rules(void)
         drop_tun_block(t);
         commit(t, "v6 filter clear");
     }
+    radvd_stop();
     ula_remove();
     /* nothing references table 100 any more: drop the fail-closed fallback */
     NOP(nl_route_flush_table(AF_INET, 100)); NOP(nl_route_flush_table(AF_INET6, 100));
