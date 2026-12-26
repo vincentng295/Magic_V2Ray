@@ -1048,8 +1048,12 @@ function applyRunModeUi() {
         nmDesc.setAttribute('data-i18n', 'desc_networkmode_nonroot');
         nmDesc.textContent = t('desc_networkmode_nonroot');
     }
+    // The PC backend implements the upstream interface, and tethering on Linux.
+    const pc = pcBackend();
     ['set-upstreamiface', 'set-enableipv6ula', 'set-allowtether',
-     'set-bypassvpn', 'set-bypassiface', 'set-bypassiface-list'].forEach(id => {
+     'set-bypassvpn', 'set-bypassiface', 'set-bypassiface-list']
+    .filter(id => !(pc && (id === 'set-upstreamiface' || (id === 'set-allowtether' && pc.os === 'linux'))))
+    .forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
         el.disabled = true;
@@ -5580,10 +5584,21 @@ function saveNetworkSettingsForm() {
 // ("auto") or to that interface's routing table. IFNAMSIZ is 16 incl. NUL,
 // so a name is at most 15 chars; the charset matches the native check.
 // "auto_workaround" (the removed "Auto (Workaround)" option) is now plain "auto".
+// Info of the desktop (Linux / Windows) backend, or null everywhere else.
+function pcBackend() {
+    const info = window.MV_REMOTE && window.MV_REMOTE.info;
+    return info && info.platform === 'pc' ? info : null;
+}
+
+// Windows names have spaces and non-Latin letters ("Ethernet 2"); the PC backend only compares them.
+function isIfaceName(v) {
+    return pcBackend() ? v.length > 0 && v.length <= 256 : /^[A-Za-z0-9_.-]{1,15}$/.test(v);
+}
+
 function sanitizeUpstreamIface(raw) {
     const v = String(raw || '').trim();
     if (!v || v.toLowerCase() === 'auto' || v === 'auto_workaround') return 'auto';
-    return /^[A-Za-z0-9_.-]{1,15}$/.test(v) ? v : 'auto';
+    return isIfaceName(v) ? v : 'auto';
 }
 
 // Fills the dropdown with "Auto" plus the interfaces currently present.
@@ -5640,7 +5655,7 @@ function refreshUpstreamIfaceOptions(selected, onBuilt) {
         (out) => {
             const names = (out && out !== 'ERROR' ? out : '')
                 .split('\n').map(x => x.trim())
-                .filter(x => /^[A-Za-z0-9_.-]{1,15}$/.test(x));
+                .filter(isIfaceName);
             build(names);
         }
     );

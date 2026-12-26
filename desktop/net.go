@@ -63,6 +63,26 @@ func bindOutbounds(raw []byte, iface string) []byte {
 	return out
 }
 
+// ifaceNames lists the interfaces that can be chosen as the upstream: up, not loopback or
+// our TUN, and holding an address other than a link-local one.
+func ifaceNames() []string {
+	names := []string{}
+	list, _ := net.Interfaces()
+	for _, i := range list {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || i.Name == tunName {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.IsGlobalUnicast() {
+				names = append(names, i.Name)
+				break
+			}
+		}
+	}
+	return names
+}
+
 // addrText lists addresses the way `ip -o addr` does, for the latency tab.
 func addrText() string {
 	var b strings.Builder

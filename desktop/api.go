@@ -52,7 +52,7 @@ func routes(mux *http.ServeMux) {
 	// "nonroot" makes the page take moddir/datadir from here. The paths are virtual: the shim
 	// only matches them as text, so real Windows paths (with spaces) never reach it.
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, r *http.Request) {
-		ok(w, map[string]any{"mode": "nonroot", "platform": "pc", "auth": passwordMode, "version": "pc-0.1",
+		ok(w, map[string]any{"mode": "nonroot", "platform": "pc", "os": runtime.GOOS, "auth": passwordMode, "version": "pc-0.1",
 			"moddir": "/mv/mod", "datadir": "/mv/data", "stubdir": "/mv/stubs", "socks": "127.17.1.3:808"})
 	})
 
@@ -268,6 +268,9 @@ func routes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/net/addr", func(w http.ResponseWriter, r *http.Request) {
 		ok(w, map[string]any{"text": addrText()})
+	})
+	mux.HandleFunc("GET /api/net/ifaces", func(w http.ResponseWriter, r *http.Request) {
+		ok(w, map[string]any{"text": strings.Join(ifaceNames(), "\n")})
 	})
 	mux.HandleFunc("GET /api/traffic/host", func(w http.ResponseWriter, r *http.Request) {
 		tx, rx, up := tunCounters()

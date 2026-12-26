@@ -14,6 +14,8 @@ import (
 const (
 	prefLocal   = "8970"
 	prefDefault = "8971"
+	prefFwdLAN  = "8972"
+	prefFwd     = "8973"
 )
 
 var (
@@ -48,8 +50,17 @@ func ipRun(args ...string) error {
 	return nil
 }
 
+// forwardBypass keeps traffic this machine only routes (hotspot clients, containers, VMs) off
+// the TUN: connected and specific routes first, then the physical default route.
+func forwardBypass(fam, table string) [][]string {
+	return [][]string{
+		{fam, "rule", "add", "not", "iif", "lo", "lookup", "main", "suppress_prefixlength", "1", "pref", prefFwdLAN},
+		{fam, "rule", "add", "not", "iif", "lo", "lookup", table, "pref", prefFwd},
+	}
+}
+
 // plan lists the ip commands needed for the current addresses and default routes.
-func plan() ([][]string, error) {
+func plan(allowTether bool) ([][]string, error) {
 	var cmds [][]string
 	for _, fam := range []string{"-4", "-6"} {
 		var routes []ipRoute
@@ -86,6 +97,9 @@ func plan() ([][]string, error) {
 				first = t
 			}
 		}
+		if !allowTether && first != "" {
+			cmds = append(cmds, forwardBypass(fam, first)...)
+		}
 		for _, l := range links {
 			for _, a := range l.AddrInfo {
 				t := tables[l.Ifname]
@@ -106,7 +120,7 @@ func plan() ([][]string, error) {
 
 func clearRules() {
 	for _, fam := range []string{"-4", "-6"} {
-		for _, pref := range []string{prefLocal, prefDefault} {
+		for _, pref := range []string{prefLocal, prefDefault, prefFwdLAN, prefFwd} {
 			for i := 0; i < 256 && ipRun(fam, "rule", "del", "pref", pref) == nil; i++ {
 			}
 		}
@@ -116,7 +130,8 @@ func clearRules() {
 func applyRules() error {
 	protMu.Lock()
 	defer protMu.Unlock()
-	cmds, err := plan()
+	allow, set := readSettings()["allowTether"].(bool)
+	cmds, err := plan(allow || !set) // on by default
 	if err != nil {
 		return err
 	}

@@ -74,7 +74,9 @@ func (e *engine) start() error {
 	if err != nil {
 		return err
 	}
-	e.iface = physicalIface()
+	if e.iface = upstreamIface(); e.iface == "" {
+		e.iface = physicalIface()
+	}
 	if err := protectOn(); err != nil {
 		return err
 	}
@@ -136,6 +138,19 @@ func readSettings() map[string]any {
 	return out
 }
 
+// upstreamIface is the interface chosen on the Network tab, or "" for automatic. A saved
+// interface that is not up right now also means automatic, as on Android.
+func upstreamIface() string {
+	name, _ := readSettings()["upstreamIface"].(string)
+	if name == "" || name == "auto" || name == tunName {
+		return ""
+	}
+	if i, err := net.InterfaceByName(name); err != nil || i.Flags&net.FlagUp == 0 {
+		return ""
+	}
+	return name
+}
+
 // buildRunConfig turns the WebUI's config (written for a TUN whose routes Android sets up)
 // into one where Xray manages the routes itself. config.v3.json is left untouched.
 func buildRunConfig() (string, error) {
@@ -186,6 +201,9 @@ func patchConfig(raw []byte, excluded []string) ([]byte, error) {
 		s["dns"] = []string{"1.1.1.1"} // hijacked by the config's port-53 rule
 		s["autoSystemRoutingTable"] = routes
 		s["autoOutboundsInterface"] = "auto"
+		if iface := upstreamIface(); iface != "" {
+			s["autoOutboundsInterface"] = iface
+		}
 		s["autoSystemWfpBlockLeak"] = []string{"dns", "misconfigtun"} // Windows only
 	}
 	if tunTag == "" {

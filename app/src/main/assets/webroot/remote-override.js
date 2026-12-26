@@ -9,8 +9,9 @@
     // Desktop backend (Linux / Windows): hide what only the Android engines implement. A style sheet works
     // whenever main.js builds or greys these rows.
     if (window.MV_REMOTE.info.platform === 'pc') {
-        var rows = ['set-networkmode', 'set-upstreamiface', 'set-enableipv6ula', 'set-allowtether', 'set-bypassvpn',
-            'set-bypassiface', 'set-bypassiface-list'].map(function (id) { return '.setting-item-row:has(#' + id + ')'; });
+        var hidden = ['set-networkmode', 'set-enableipv6ula', 'set-bypassvpn', 'set-bypassiface', 'set-bypassiface-list'];
+        if (window.MV_REMOTE.info.os !== 'linux') hidden.push('set-allowtether');
+        var rows = hidden.map(function (id) { return '.setting-item-row:has(#' + id + ')'; });
         var boxes = ['#lan-bypass-list', '#btn-export-logs'].map(function (s) { return '.settings-group-box:has(' + s + ')'; });
         var style = document.createElement('style');
         style.textContent = rows.concat(boxes, ['#bypassiface-sub-fields', '#shizuku-share-box', '#socks-loopback-box',
