@@ -1,6 +1,7 @@
 #!/bin/sh
 # Magic V2Ray for Linux servers.
-# Usage: install.sh [install|update|reset-password|status|uninstall] [--alpha] [--local] [--port N]
+# Usage: install.sh [install|update|reset-password|status|uninstall] [--alpha] [--local] [--tls] [--port N]
+# The panel uses plain HTTP unless --tls (self-signed certificate) is given.
 # MV_TARBALL=/path/to.tar.gz installs a local build instead of downloading.
 set -eu
 REPO=vincentng295/Magic_V2Ray
@@ -11,12 +12,13 @@ UNIT=/etc/systemd/system/magicv2ray.service
 die() { echo "Error: $*" >&2; exit 1; }
 rand() { head -c 256 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 
-cmd=install; alpha=; listen=0.0.0.0; port=
+cmd=install; alpha=; listen=0.0.0.0; port=; tls=
 while [ $# -gt 0 ]; do
     case $1 in
         install|update|reset-password|status|uninstall) cmd=$1 ;;
         --alpha) alpha=1 ;;
         --local) listen=127.0.0.1 ;;
+        --tls) tls=1 ;;
         --port) port=${2:?--port needs a number}; shift ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -81,11 +83,13 @@ update)
     echo "Updated." ;;
 install)
     [ -c /dev/net/tun ] || die "/dev/net/tun is missing (enable TUN for this VPS/container)"
-    for c in ip openssl curl tar; do command -v $c >/dev/null || die "please install: $c"; done
+    for c in ip curl tar ${tls:+openssl}; do command -v $c >/dev/null || die "please install: $c"; done
     [ -n "$port" ] || port=$(( $(od -An -N2 -tu2 /dev/urandom) % 40000 + 20000 ))
     fetch
     mkdir -p "$DATA"; chmod 700 "$DATA"
-    if [ ! -f "$DATA/cert.pem" ]; then
+    scheme=http; tlsargs=
+    if [ -n "$tls" ]; then scheme=https; tlsargs="-cert $DATA/cert.pem -key $DATA/key.pem"; fi
+    if [ -n "$tls" ] && [ ! -f "$DATA/cert.pem" ]; then
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 825 \
             -subj /CN=magicv2ray -keyout "$DATA/key.pem" -out "$DATA/cert.pem" 2>/dev/null
     fi
@@ -96,7 +100,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-ExecStart=$DIR/magicv2ray-pc -data $DATA -listen $listen -port $port -cert $DATA/cert.pem -key $DATA/key.pem
+ExecStart=$DIR/magicv2ray-pc -data $DATA -listen $listen -port $port $tlsargs
 Restart=on-failure
 RestartSec=3
 UMask=0077
@@ -113,11 +117,15 @@ UNIT_EOF
     if [ $listen = 0.0.0.0 ]; then
         if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then ufw allow "$port/tcp" >/dev/null; fi
         ip=$(curl -4 -fsS -m 5 https://api.ipify.org || echo SERVER_IP)
-        echo "  Panel:    https://$ip:$port"
+        echo "  Panel:    $scheme://$ip:$port"
     else
-        echo "  Panel:    https://127.0.0.1:$port  (use: ssh -L $port:127.0.0.1:$port root@SERVER)"
+        echo "  Panel:    $scheme://127.0.0.1:$port  (use: ssh -L $port:127.0.0.1:$port root@SERVER)"
     fi
-    echo "  The certificate is self-signed, so the browser will warn once. Fingerprint:"
-    openssl x509 -in "$DATA/cert.pem" -noout -fingerprint -sha256
+    if [ -n "$tls" ]; then
+        echo "  The certificate is self-signed, so the browser will warn once. Fingerprint:"
+        openssl x509 -in "$DATA/cert.pem" -noout -fingerprint -sha256
+    elif [ $listen = 0.0.0.0 ]; then
+        echo "  Warning: plain HTTP, the password is sent unencrypted. Use --tls, --local or a VPN."
+    fi
     echo "  Manage with: mv2 status | reset-password | update | uninstall" ;;
 esac

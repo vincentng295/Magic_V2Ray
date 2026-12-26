@@ -117,17 +117,13 @@ func login(w http.ResponseWriter, r *http.Request, a *account) {
 var publicFiles = map[string]bool{"/login.html": true, "/remote-login.js": true, "/remote-login.css": true,
 	"/favicon.svg": true, "/favicon.png": true, "/apple-touch-icon.png": true}
 
-// passwordGuard replaces the one-time token guard once an account exists. Over plain HTTP the Host
-// header is still checked (DNS rebinding); with TLS the certificate already covers that.
+// passwordGuard replaces the one-time token guard once an account exists. No Host check: the panel is
+// reached by any of the server's names, and a rebound domain never receives the session cookie.
 func passwordGuard(a *account, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		if r.TLS == nil && r.Host != hostPort && r.Host != "localhost:"+strings.Split(hostPort, ":")[1] {
-			http.Error(w, "bad host", http.StatusForbidden)
-			return
-		}
 		switch {
 		case r.URL.Path == "/api/login" && r.Method == http.MethodPost:
 			login(w, r, a)

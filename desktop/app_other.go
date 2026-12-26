@@ -24,8 +24,8 @@ var (
 
 func frontFlags() {
 	port = flag.Int("port", 8970, "WebUI port")
-	listen = flag.String("listen", "127.0.0.1", "WebUI address; anything but loopback needs a password and TLS")
-	certFile = flag.String("cert", "", "TLS certificate file")
+	listen = flag.String("listen", "127.0.0.1", "WebUI address; anything but loopback needs a password")
+	certFile = flag.String("cert", "", "TLS certificate file (plain HTTP without -cert and -key)")
 	keyFile = flag.String("key", "", "TLS key file")
 	user = flag.String("set-password", "", "set the login `user`, read the password from stdin, and exit")
 	noBrowser = flag.Bool("no-browser", false, "do not open the browser")
@@ -49,8 +49,11 @@ func run() {
 		fatal("-listen must be an IP address")
 	}
 	tls := *certFile != "" && *keyFile != ""
-	if !ip.IsLoopback() && (acc == nil || !tls) {
-		fatal("refusing to listen on " + *listen + " without -set-password and -cert/-key")
+	if (*certFile == "") != (*keyFile == "") {
+		fatal("-cert and -key go together")
+	}
+	if !ip.IsLoopback() && acc == nil {
+		fatal("refusing to listen on " + *listen + " without -set-password")
 	}
 	token, hostPort = randHex(), net.JoinHostPort(*listen, strconv.Itoa(*port))
 	ln, err := net.Listen("tcp", hostPort)
