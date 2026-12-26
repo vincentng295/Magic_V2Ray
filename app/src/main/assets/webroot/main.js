@@ -2575,7 +2575,7 @@ function toggleCategoryMenu(event, button) {
     if (currentMenu) openActionMenu(currentMenu, button.closest('.category-group')?.dataset.category);
 }
 
-// The category menu is moved into a full-screen overlay while it is open, and
+// Category and node menus are moved into a full-screen overlay while open, and
 // put back next to its [⋮] button when it closes.
 let _actionMenu = null;   // { menu, home, heading }
 
@@ -2611,11 +2611,8 @@ document.addEventListener('keydown', (e) => {
 function toggleNodeMenu(event, button) {
     event.stopPropagation();
     const currentMenu = button.nextElementSibling;
-    const isOpen = currentMenu.classList.contains('show');
     closeAllMenus();
-    if (!isOpen) {
-        currentMenu.classList.add('show');
-    }
+    if (currentMenu) openActionMenu(currentMenu, button.closest('.config-item')?.querySelector('.config-name')?.textContent);
 }
 
 async function deleteNode(event, category, id) {
