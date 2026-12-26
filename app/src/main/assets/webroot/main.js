@@ -2584,7 +2584,7 @@ function openActionMenu(menu, title) {
     const heading = document.createElement('div');
     heading.className = 'action-menu-title';
     heading.textContent = title || '';
-    menu.prepend(heading);
+    if (title) menu.prepend(heading);   // e.g. the Routing [⋮] menu has no name to show
     _actionMenu = { menu, home: menu.parentNode, heading };
     // A tap on the title or padding must not reach the document handler that closes menus.
     menu.onclick = (e) => { if (!e.target.closest('button')) e.stopPropagation(); };
@@ -9957,3 +9957,11 @@ async function checkDeepLink() {
     importFromText(url);
 }
 window.checkDeepLink = checkDeepLink;
+
+// The app header's height depends on language and font size; section title bars stick right below it.
+(() => {
+    const header = document.querySelector('.container > header');
+    if (!header || !window.ResizeObserver) return;
+    new ResizeObserver(() => document.documentElement.style.setProperty('--app-header-h', `${header.offsetHeight}px`))
+        .observe(header);
+})();

@@ -157,7 +157,12 @@
 
         <div id="tab-settings" class="tab-content">
             <section class="settings-form-panel">
-                <h3 data-i18n="adv_settings_title">Advanced Engine Settings</h3>
+                <div class="view-head">
+                    <h3 data-i18n="adv_settings_title">Advanced Engine Settings</h3>
+                    <button type="button" class="view-head-save" onclick="saveAdvancedSettingsForm()" data-i18n-title="btn_save_settings" data-i18n-aria="btn_save_settings" title="Save &amp; Apply Configurations" aria-label="Save &amp; Apply Configurations">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                    </button>
+                </div>
                 
                 <div class="settings-group-box">
                     <h4 data-i18n="group_routing">Routing & Core Protocol</h4>
@@ -379,7 +384,6 @@
                     </div>
                 </div>
 
-                <button class="btn btn-primary btn-save-settings" onclick="saveAdvancedSettingsForm()" data-i18n="btn_save_settings">Save & Apply Configurations</button>
                 <button class="btn btn-primary btn-save-settings btn-reset-settings" onclick="resetTrafficSettings()" data-i18n="btn_reset_traffic">Reset to Defaults</button>
             </section>
         </div>
@@ -389,7 +393,12 @@
              does a full engine restart (see saveNetworkSettingsForm). -->
         <div id="tab-network" class="tab-content">
             <section class="settings-form-panel">
-                <h3 data-i18n="network_settings_title">Network Settings</h3>
+                <div class="view-head">
+                    <h3 data-i18n="network_settings_title">Network Settings</h3>
+                    <button type="button" class="view-head-save" onclick="saveNetworkSettingsForm()" data-i18n-title="btn_save_network" data-i18n-aria="btn_save_network" title="Save &amp; Restart Engine" aria-label="Save &amp; Restart Engine">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                    </button>
+                </div>
                 <p class="restart-notice" data-i18n="network_restart_notice">Saving on this tab fully restarts the engine, because these options change how traffic is routed at the OS level.</p>
 
                 <p class="restart-notice" id="nonroot-notice" style="display:none;" data-i18n="nonroot_notice">Non-root mode: traffic is captured by Android's VpnService. Options that need root are greyed out.</p>
@@ -502,8 +511,6 @@
                         <div id="lan-bypass-list"></div>
                     </details>
                 </div>
-
-                <button class="btn btn-primary btn-save-settings" onclick="saveNetworkSettingsForm()" data-i18n="btn_save_network">Save &amp; Restart Engine</button>
             </section>
         </div>
 
@@ -512,7 +519,9 @@
              so applying always does a full engine restart. -->
         <div id="tab-exclude" class="tab-content">
             <section class="settings-form-panel">
-                <h3 data-i18n="exclude_title">Exclude Apps</h3>
+                <div class="view-head">
+                    <h3 data-i18n="exclude_title">Exclude Apps</h3>
+                </div>
                 <p class="restart-notice" data-i18n="exclude_notice">Apps you switch on here bypass the proxy and use the direct connection. Applying a change fully restarts the engine, because it changes how traffic is routed at the OS level.</p>
 
                 <div class="settings-group-box">
@@ -565,7 +574,7 @@
         <!-- ===== Access permissions Tab: external control (magicv2ray://connect) ===== -->
         <div id="tab-access" class="tab-content">
             <section class="settings-form-panel">
-                <div class="access-head">
+                <div class="access-head view-head">
                     <h3 data-i18n="access_title">Access permissions</h3>
                     <button type="button" class="access-help-btn" onclick="openAccessHelp()" data-i18n-aria="access_howto_title" aria-label="How apps connect">?</button>
                 </div>
@@ -594,7 +603,7 @@
         <!-- ===== Routing Settings Tab ===== -->
         <div id="tab-routing" class="tab-content">
             <section class="routing-panel">
-                <div class="routing-panel-header">
+                <div class="routing-panel-header view-head">
                     <h3 data-i18n="routing_title">Routing Settings</h3>
                     <div style="display:flex; align-items:center; gap:4px;">
                         <button class="btn-add-node" onclick="openAddRoutingRuleModal()" title="Add rule">+</button>
@@ -636,7 +645,7 @@
         <!-- ===== Custom Hosts Tab ===== -->
         <div id="tab-hosts" class="tab-content">
             <section class="hosts-panel">
-                <div class="hosts-panel-header">
+                <div class="hosts-panel-header view-head">
                     <h3 data-i18n="hosts_title">Custom Hosts</h3>
                     <div class="hosts-header-actions">
                         <button class="btn-hosts-reload" id="btn-hosts-reload" onclick="reloadHostsFile()" data-i18n-title="btn_reload_hosts" title="Reload hosts file">
@@ -740,7 +749,9 @@
         <!-- ===== App Settings Tab ===== -->
         <div id="tab-appsettings" class="tab-content">
             <section class="settings-form-panel">
-                <h3 data-i18n="app_settings_title">App settings</h3>
+                <div class="view-head">
+                    <h3 data-i18n="app_settings_title">App settings</h3>
+                </div>
                 <div class="settings-group-box">
                     <h4 data-i18n="grp_appearance">Appearance</h4>
                     <div class="setting-item-row">

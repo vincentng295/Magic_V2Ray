@@ -3845,3 +3845,30 @@ input, textarea, [contenteditable="true"],
     border-bottom: 1px solid var(--md-outline-variant);
     overflow-wrap: anywhere;
 }
+
+/* ===== Section title bar: stays under the app header while the page scrolls ===== */
+.view-head {
+    position: sticky; top: var(--app-header-h, 0px); z-index: 90;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    min-height: 56px; margin: 0 -16px 12px; padding: 6px 16px;
+    background: var(--md-surface);
+    border-bottom: 1px solid var(--md-outline-variant);
+    box-shadow: 0 6px 10px -8px rgba(0,0,0,.6);
+}
+.settings-form-panel .view-head h3 { margin: 0; }
+.settings-form-panel .pinfo-toolbar {
+    position: sticky; top: var(--app-header-h, 0px); z-index: 90;
+    background: linear-gradient(var(--md-surface-1), var(--md-surface-1)), var(--md-surface);
+    box-shadow: var(--md-shadow-2);
+}
+.view-head-save {
+    flex: none; width: 44px; height: 44px; border: none; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    background: var(--md-primary); color: var(--md-on-primary);
+}
+html.has-bg .view-head {
+    background: var(--mv-surface-glass);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    border-radius: var(--md-shape-md);
+    margin-left: 0; margin-right: 0;
+}
