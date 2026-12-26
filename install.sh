@@ -27,6 +27,30 @@ done
 [ "$(id -u)" = 0 ] || die "please run as root"
 command -v systemctl >/dev/null || die "systemd is required"
 
+# every address the panel answers on, read back from the service file
+show_urls() {
+    args=$(sed -n 's/^ExecStart=//p' "$UNIT")
+    p=$(echo "$args" | sed -n 's/.*-port \([0-9]*\).*/\1/p')
+    scheme=http; case $args in *" -cert "*) scheme=https ;; esac
+    echo "  Panel addresses:"
+    echo "    $scheme://127.0.0.1:$p  (this machine)"
+    case $args in *"-listen 127.0.0.1 "*)
+        echo "    remote: ssh -L $p:127.0.0.1:$p root@SERVER"
+        return ;;
+    esac
+    addrs=$(ip -o addr show scope global | awk -v s="$scheme" -v p="$p" '
+        $2 != "lo" && $2 != "xraytun0" && !/ deprecated / {
+            split($4, a, "/"); h = a[1]; if ($3 == "inet6") h = "[" h "]"
+            printf "    %s://%s:%s  (%s)\n", s, h, p, $2
+        }')
+    [ -z "$addrs" ] || echo "$addrs"
+    pub=$(curl -4 -fsS -m 5 https://api.ipify.org 2>/dev/null || true)
+    case $addrs in
+        *"//$pub:"*) ;;
+        *) [ -z "$pub" ] || echo "    $scheme://$pub:$p  (public IP, behind NAT: needs port forwarding)" ;;
+    esac
+}
+
 set_password() {
     pass=$(rand 20)
     printf '%s\n' "$pass" | "$DIR/magicv2ray-pc" -data "$DATA" -set-password admin
@@ -67,7 +91,8 @@ fetch() {
 
 case $cmd in
 status)
-    systemctl status magicv2ray --no-pager ;;
+    systemctl status magicv2ray --no-pager || true
+    show_urls ;;
 reset-password)
     set_password
     systemctl restart magicv2ray ;;
@@ -114,13 +139,10 @@ UNIT_EOF
     systemctl daemon-reload
     systemctl enable magicv2ray >/dev/null 2>&1
     systemctl restart magicv2ray
-    if [ $listen = 0.0.0.0 ]; then
-        if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then ufw allow "$port/tcp" >/dev/null; fi
-        ip=$(curl -4 -fsS -m 5 https://api.ipify.org || echo SERVER_IP)
-        echo "  Panel:    $scheme://$ip:$port"
-    else
-        echo "  Panel:    $scheme://127.0.0.1:$port  (use: ssh -L $port:127.0.0.1:$port root@SERVER)"
+    if [ $listen = 0.0.0.0 ] && command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+        ufw allow "$port/tcp" >/dev/null
     fi
+    show_urls
     if [ -n "$tls" ]; then
         echo "  The certificate is self-signed, so the browser will warn once. Fingerprint:"
         openssl x509 -in "$DATA/cert.pem" -noout -fingerprint -sha256
