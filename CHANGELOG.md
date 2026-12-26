@@ -1,43 +1,32 @@
-# Magic V2Ray v8.0.1 Release Notes
-
-Patches for Magic V2Ray v8.0:
-
-- **Better block IPv6 when VpnService disables IPv6**, don't add route for IPv6 addresses.
-- **New `drop` outbound and routing target.** A `freedom` outbound whose firewall blocks everything silently (`delay: 0`, no reply, no log), available in the routing rule editor next to proxy / direct / block.
-
-# Magic V2Ray v8.0 Release Notes
-
-Built on Xray-core v26.12.22
+# Magic V2Ray v8.1 Release Notes
 
 ## New
 
-- **TPROXY root engine (experimental).** Root mode can now use the kernel's `xt_TPROXY` instead of a TUN device or eBPF. Xray receives the traffic on a `dokodemo-door` inbound, so every routing and DNS rule works unchanged. Select it with **Root engine = TPROXY**; `tun` remains the default.
-  - Hotspot clients are intercepted only on detected AP / USB / Bluetooth-PAN interfaces, and the rules follow handovers between networks.
-  - ICMP echo is answered on the device, also for hotspot clients, on whatever interface the hotspot is running on (including `wlan0`).
-  - Bypassed subnets of the upstream interface (all of its addresses, IPv4 and IPv6) go out directly.
-- **SNI spoofing.** Send a fake SNI before the real TLS handshake, with settings for the spoof domain, method, packet count and TTL.
-  - Methods: `low-ttl` and the new **`decoy222`** (by pattNG). The TTL can be left empty and is measured automatically.
-  - **Auto Spoof SNI:** a TLS node that connects to a domain other than its SNI sends that domain as the decoy SNI.
-  - An empty spoof domain is pre-filled with the server's hostname (never an IP address).
-  - Fragmentation moved from the deprecated sockopt to a TCP final mask, with a configurable maximum split count. Fragment stays on together with spoofing, except with `decoy222`.
-- **DNS-over-TLS** support.
-- **Built-in DNS presets:** Auto (from the device time zone), Global, China, Russia and Iran. A preset replaces the foreign / direct DNS settings only when the config is generated, so your own values are kept. **Country-aware routing presets** are available the same way, also from the routing reset dialog.
-- **TCP Fast Open** option for proxy outbounds.
-- **Failover strategy for policy groups:** members are tried in the order you set.
-- **Drag to reorder nodes** (long-press a node). The order is kept when subscriptions reload.
-- **Hourly subscription updates in non-root mode.**
-- **FakeDNS maps survive Xray restarts.** The fake IP to domain mappings are kept across restarts of Xray, so a fake IP that an app still has cached keeps resolving to the same domain. The mappings are cleared when the service itself restarts.
+- **Linux server version (amd64 / arm64).** Run Magic V2Ray as a systemd service and manage it from a browser.
+  - `install.sh` installs, updates and uninstalls it; the `mv2` command shows the status and panel addresses and sets a custom user name and password (`mv2 help` lists everything).
+  - Password-protected panel, with optional HTTPS (`--tls`) or local-only access (`--local`). The default is plain HTTP on all interfaces, so use one of these options or a VPN on untrusted networks.
+  - Connections to the server stay outside the tunnel.
+- **Remember me** on the remote WebUI login page. It saves the user name and password in that browser, so use it only on your own device.
+
+## Windows & Linux
+
+- System DNS servers are discovered automatically.
+- **Upstream network interface** can be selected. On Linux, tethering through the proxy can also be turned off.
+- With IPv6 disabled, IPv6 traffic is now dropped by the TUN.
+- Android-only settings are hidden.
+- The app version is shown correctly.
 
 ## Improvements
 
-- **No internet means no route for Xray.** When no physical network exists, Xray's sockets fail at once instead of leaking into a VPN or a stale routing table.
-- **Subscriptions with the same hostname are kept separate**, and routing targets are identified by subscription and node IDs instead of by name.
-- **`process` rules no longer depend on `routeOnly`.**
-- **Blackhole outbounds replaced** by `freedom` outbounds with a firewall block, since `blackhole` is deprecated in Xray.
-- **DNS:** results are preserved when a lookup times out, and the probe config pins the DNS results of outbound domains.
-- Sniffing used by FakeDNS stays enabled even when sniffing is turned off.
-- Restoring a backup is now synchronous.
-- The WebUI behaves like an installed app.
+- Direct routing connects to the original IP when the domain was only sniffed from it.
+- Direct and Proxy DNS servers are now used for app queries and routing lookups only; outbound server names are left to the outbound DNS servers.
+- Node and category menus open in a centered, scrollable overlay.
+- Section headers stay visible while scrolling, with Save / Apply buttons moved into them. Exclude Apps controls moved there too.
+
+## Fixes
+
+- With the remote WebUI enabled, hotspot clients' traffic to the same port on other servers no longer bypasses the proxy.
+- TPROXY engine: the remote WebUI bypass no longer catches Xray's replies to apps when a server uses the same port.
 
 ---
 

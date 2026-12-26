@@ -100,12 +100,9 @@ Magic V2Ray 另提供實驗性的桌面版，使用相同的 WebUI。
 
 需要使用 systemd 的 x86_64 或 arm64 主機、`/dev/net/tun`、root 權限、`ip`、`curl` 與 `tar`（使用 `--tls` 另需 `openssl`）。
 
-> [!NOTE]
-> Linux 版目前僅在 **alpha** 頻道發佈，因此請在下列指令中保留 `--alpha`。
-
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/alpha/install.sh -o install.sh
-sudo sh install.sh install --alpha
+curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/main/install.sh -o install.sh
+sudo sh install.sh install
 ```
 
 安裝指令稿會將 Magic V2Ray 作為服務執行，並顯示面板位址、使用者 `admin` 與隨機密碼（**僅顯示一次**）。在瀏覽器中開啟位址並登入。
@@ -117,12 +114,12 @@ sudo sh install.sh install --alpha
 
 ```sh
 # 使用自我簽署憑證的 HTTPS（瀏覽器會警告一次）
-sudo sh install.sh install --alpha --tls
+sudo sh install.sh install --tls
 # 僅限本機存取
-sudo sh install.sh install --alpha --local
+sudo sh install.sh install --local
 ssh -L PORT:127.0.0.1:PORT user@SERVER   # 遠端伺服器：在您自己的電腦上執行
 # 固定連接埠
-sudo sh install.sh install --alpha --port 8443
+sudo sh install.sh install --port 8443
 ```
 
 安裝後的管理：
@@ -131,7 +128,7 @@ sudo sh install.sh install --alpha --port 8443
 sudo mv2 status           # 狀態與面板位址
 mv2 help                  # 查看所有指令
 sudo mv2 reset-password   # 自訂使用者名稱與密碼
-sudo mv2 update --alpha   # 更新
+sudo mv2 update           # 更新
 sudo mv2 uninstall        # 解除安裝（資料保留在 /etc/magicv2ray）
 ```
 

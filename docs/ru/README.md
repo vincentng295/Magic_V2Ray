@@ -100,12 +100,9 @@ Magic V2Ray распространяется как самостоятельно
 
 Требуются машина x86_64 или arm64 с systemd, `/dev/net/tun`, права root, `ip`, `curl` и `tar` (для `--tls` также `openssl`).
 
-> [!NOTE]
-> Сборки для Linux пока публикуются только в **альфа**-канале, поэтому оставляйте `--alpha` в командах ниже.
-
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/alpha/install.sh -o install.sh
-sudo sh install.sh install --alpha
+curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/main/install.sh -o install.sh
+sudo sh install.sh install
 ```
 
 Установщик запускает Magic V2Ray как службу и выводит адреса панели, пользователя `admin` и случайный пароль (**показывается только один раз**). Откройте адрес в браузере и войдите.
@@ -117,12 +114,12 @@ sudo sh install.sh install --alpha
 
 ```sh
 # HTTPS с самоподписанным сертификатом (браузер предупредит один раз)
-sudo sh install.sh install --alpha --tls
+sudo sh install.sh install --tls
 # только локальный доступ
-sudo sh install.sh install --alpha --local
+sudo sh install.sh install --local
 ssh -L PORT:127.0.0.1:PORT user@SERVER   # для удалённого сервера, выполнить на своём компьютере
 # фиксированный порт
-sudo sh install.sh install --alpha --port 8443
+sudo sh install.sh install --port 8443
 ```
 
 Управление установкой:
@@ -131,7 +128,7 @@ sudo sh install.sh install --alpha --port 8443
 sudo mv2 status           # состояние и адреса панели
 mv2 help                  # список всех команд
 sudo mv2 reset-password   # свои имя пользователя и пароль
-sudo mv2 update --alpha   # обновление
+sudo mv2 update           # обновление
 sudo mv2 uninstall        # удаление (данные остаются в /etc/magicv2ray)
 ```
 
