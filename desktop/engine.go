@@ -75,6 +75,9 @@ func (e *engine) start() error {
 		return err
 	}
 	e.iface = physicalIface()
+	if err := protectOn(); err != nil {
+		return err
+	}
 	c := xrayCmd(cfg)
 	c.Stdout, c.Stderr = &e.log, &e.log
 	if err := c.Start(); err != nil {
@@ -118,6 +121,7 @@ func (e *engine) stop() {
 		c.Process.Kill()
 		<-done
 	}
+	protectOff()
 }
 
 func readSettings() map[string]any {

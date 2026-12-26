@@ -11,36 +11,83 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
+	"time"
 )
 
 var (
-	port      *int
-	noBrowser *bool
+	port                            *int
+	noBrowser                       *bool
+	listen, certFile, keyFile, user *string
 )
 
 func frontFlags() {
-	port = flag.Int("port", 8970, "WebUI port on 127.0.0.1")
+	port = flag.Int("port", 8970, "WebUI port")
+	listen = flag.String("listen", "127.0.0.1", "WebUI address; anything but loopback needs a password and TLS")
+	certFile = flag.String("cert", "", "TLS certificate file")
+	keyFile = flag.String("key", "", "TLS key file")
+	user = flag.String("set-password", "", "set the login `user`, read the password from stdin, and exit")
 	noBrowser = flag.Bool("no-browser", false, "do not open the browser")
 }
 
 func fatal(v any) { log.Fatal(v) }
 
 func run() {
-	token, hostPort = randHex(), fmt.Sprintf("127.0.0.1:%d", *port)
+	if *user != "" {
+		if err := setPassword(*user); err != nil {
+			fatal(err)
+		}
+		return
+	}
+	acc, err := loadAccount()
+	if err != nil {
+		fatal(err)
+	}
+	ip := net.ParseIP(*listen)
+	if ip == nil {
+		fatal("-listen must be an IP address")
+	}
+	tls := *certFile != "" && *keyFile != ""
+	if !ip.IsLoopback() && (acc == nil || !tls) {
+		fatal("refusing to listen on " + *listen + " without -set-password and -cert/-key")
+	}
+	token, hostPort = randHex(), net.JoinHostPort(*listen, strconv.Itoa(*port))
 	ln, err := net.Listen("tcp", hostPort)
 	if err != nil {
 		fatal(err)
 	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() { <-sig; core.stop(); os.Exit(0) }()
+	go func() { <-sig; core.stop(); os.Exit(0) }() // keeps the autoconnect marker
 
-	url := "http://" + hostPort + "/?token=" + token
-	fmt.Println("Magic V2Ray PC:", url)
-	fmt.Println("TUN needs root.")
-	if !*noBrowser {
-		openBrowser(url)
+	handler := guard(appHandler())
+	if acc != nil {
+		handler = passwordGuard(acc, appHandler())
+		if _, err := os.Stat(marker()); err == nil {
+			go func() { // the network may not be ready right after boot
+				for i := 0; i < 10; i++ {
+					if err := core.start(); err == nil {
+						return
+					}
+					time.Sleep(3 * time.Second)
+					if _, err := os.Stat(marker()); err != nil {
+						return
+					}
+				}
+			}()
+		}
+		fmt.Println("Magic V2Ray panel on", hostPort)
+	} else {
+		url := "http://" + hostPort + "/?token=" + token
+		fmt.Println("Magic V2Ray PC:", url, "(TUN needs root)")
+		if !*noBrowser {
+			openBrowser(url)
+		}
 	}
-	fatal(http.Serve(ln, guard(appHandler())))
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	if tls {
+		fatal(srv.ServeTLS(ln, *certFile, *keyFile))
+	}
+	fatal(srv.Serve(ln))
 }

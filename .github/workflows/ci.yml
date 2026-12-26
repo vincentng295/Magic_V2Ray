@@ -409,10 +409,39 @@ jobs:
           path: dist/*-windows-x64-setup.exe
           if-no-files-found: error
 
+  linux:
+    name: Build Linux server tarballs
+    runs-on: ubuntu-latest
+    needs: [webui]
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 core/xray-core
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/xray-core/go.mod
+          cache-dependency-path: |
+            core/xray-core/go.sum
+            desktop/go.sum
+      - name: Build tarballs
+        run: |
+          set -e
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            sh desktop/build.sh linux "$arch"
+            f="magic_v2ray-linux-$arch.tar.gz"
+            tar -C desktop/dist --transform "s/^linux-$arch/magicv2ray/" -czf "dist/$f" "linux-$arch"
+            (cd dist && sha256sum "$f" > "$f.sha256")
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magic_v2ray-linux
+          path: dist/*
+          if-no-files-found: error
+
   release:
       name: Publish Release
       runs-on: ubuntu-latest
-      needs: [build, windows]
+      needs: [build, windows, linux]
       if: |
         github.ref == 'refs/heads/main' &&
         contains(github.event.head_commit.message, '[release]')
@@ -476,6 +505,7 @@ jobs:
               dist/*.apk
               dist/*-stub.zip
               dist/*-windows-x64-setup.exe
+              dist/magic_v2ray-linux-*
 
         - name: Publish release
           env:
@@ -490,7 +520,7 @@ jobs:
   release_alpha:
       name: Publish Alpha Build (alpha-build branch)
       runs-on: ubuntu-latest
-      needs: [build, windows]
+      needs: [build, windows, linux]
       if: github.ref == 'refs/heads/alpha'
       permissions:
         contents: write
@@ -567,6 +597,7 @@ jobs:
             rm -rf "$pub" && mkdir -p "$pub"
             cp dist/magic_v2ray-alpha-*.apk dist/update.json dist/changelog.md "$pub/"
             cp dist/*-windows-x64-setup.exe "$pub/magic_v2ray-alpha-windows-x64-setup.exe"
+            cp dist/magic_v2ray-linux-* "$pub/"
             # Front page of the branch: download links, then the same changelog the app shows.
             repo="https://github.com/${GITHUB_REPOSITORY}"
             {
