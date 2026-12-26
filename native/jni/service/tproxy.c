@@ -519,8 +519,11 @@ static void fill_pre_chain(ipt_tx *t, bool v6, int port, int web_port, const tp_
 {
     const char *on_ip = v6 ? "::1" : "127.0.0.1";
     ensure_clean_chain(t, TP_PRE_CHAIN);
+    /* Only requests arriving from outside: marked app traffic comes in on `lo`, and must still reach TPROXY when a
+     * remote server uses the same port as the WebUI (e.g. HTTP with the WebUI on 80). */
     if (web_port > 0)
-        NOP(ipt_append(t, TP_PRE_CHAIN, &SPEC(.proto = IPPROTO_TCP, .dport_lo = web_port, .target = MVT_RETURN)));
+        NOP(ipt_append(t, TP_PRE_CHAIN, &SPEC(.in_if = "lo", .in_inv = true, .proto = IPPROTO_TCP, .dport_lo = web_port,
+                                              .target = MVT_RETURN)));
 
     /* Local traffic marked in XRAY_TP_OUT arrives on `lo` with PROXY_MARK: O(1) fast path. */
     static const int protos[2] = { IPPROTO_TCP, IPPROTO_UDP };
@@ -538,22 +541,24 @@ static void fill_pre_chain(ipt_tx *t, bool v6, int port, int web_port, const tp_
     }
 }
 
+/* The WebUI reply bypass sits above the Xray self rules, so it must not match `lo`: Xray's transparent replies to
+ * apps carry the server's port as source port and need those rules to clear PROXY_MARK. */
 static void sync_out_head(ipt_tx *t, int old_web, int new_web, bool root_direct)
 {
     ipt_spec rt = SPEC(.owner = true, .uid_lo = 0, .uid_hi = 0, .target = MVT_RETURN);
     if (old_web > 0) {
-        ipt_spec old_rep = SPEC(.proto = IPPROTO_TCP, .sport_lo = old_web, .target = MVT_RETURN);
+        ipt_spec old_rep = SPEC(.out_if = "lo", .out_inv = true, .proto = IPPROTO_TCP, .sport_lo = old_web, .target = MVT_RETURN);
         while (ipt_delete(t, TP_OUT_CHAIN, &old_rep) == 0) {}
     }
     while (ipt_delete(t, TP_OUT_CHAIN, &rt) == 0) {}
     if (new_web > 0) {
-        ipt_spec rep = SPEC(.proto = IPPROTO_TCP, .sport_lo = new_web, .target = MVT_RETURN);
+        ipt_spec rep = SPEC(.out_if = "lo", .out_inv = true, .proto = IPPROTO_TCP, .sport_lo = new_web, .target = MVT_RETURN);
         while (ipt_delete(t, TP_OUT_CHAIN, &rep) == 0) {}
     }
     /* Insert root_direct first, then WebUI reply ahead of it at pos 1. */
     if (root_direct) NOP(ipt_insert(t, TP_OUT_CHAIN, 1, &rt));
     if (new_web > 0) {
-        ipt_spec rep = SPEC(.proto = IPPROTO_TCP, .sport_lo = new_web, .target = MVT_RETURN);
+        ipt_spec rep = SPEC(.out_if = "lo", .out_inv = true, .proto = IPPROTO_TCP, .sport_lo = new_web, .target = MVT_RETURN);
         NOP(ipt_insert(t, TP_OUT_CHAIN, 1, &rep));
     }
 }
