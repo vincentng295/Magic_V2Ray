@@ -100,12 +100,9 @@ To uninstall, use **Settings → Apps**. Your data in `%APPDATA%\magic_v2ray` is
 
 Requires an x86_64 or arm64 machine with systemd, `/dev/net/tun`, root access, `ip`, `curl` and `tar` (plus `openssl` for `--tls`).
 
-> [!NOTE]
-> Linux builds are currently published on the **alpha** channel only, so keep `--alpha` in the commands below.
-
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/alpha/install.sh -o install.sh
-sudo sh install.sh install --alpha
+curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/main/install.sh -o install.sh
+sudo sh install.sh install
 ```
 
 The installer runs Magic V2Ray as a service and prints the panel addresses, the user `admin` and a random password (**shown only once**). Open an address in your browser and sign in.
@@ -117,12 +114,12 @@ Install options (they can be combined). Without `--port` a random port is chosen
 
 ```sh
 # HTTPS with a self-signed certificate (the browser warns once)
-sudo sh install.sh install --alpha --tls
+sudo sh install.sh install --tls
 # local access only
-sudo sh install.sh install --alpha --local
+sudo sh install.sh install --local
 ssh -L PORT:127.0.0.1:PORT user@SERVER   # for a remote server, run on your own computer
 # fixed port
-sudo sh install.sh install --alpha --port 8443
+sudo sh install.sh install --port 8443
 ```
 
 Manage the installation:
@@ -131,7 +128,7 @@ Manage the installation:
 sudo mv2 status           # status and panel addresses
 mv2 help                  # list all commands
 sudo mv2 reset-password   # custom user name and password
-sudo mv2 update --alpha   # update
+sudo mv2 update           # update
 sudo mv2 uninstall        # remove (data stays in /etc/magicv2ray)
 ```
 

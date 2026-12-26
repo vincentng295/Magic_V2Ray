@@ -100,12 +100,9 @@ Gỡ cài đặt tại **Settings → Apps**. Dữ liệu trong `%APPDATA%\magic
 
 Yêu cầu máy x86_64 hoặc arm64 có systemd, `/dev/net/tun`, quyền root, `ip`, `curl` và `tar` (thêm `openssl` nếu dùng `--tls`).
 
-> [!NOTE]
-> Bản Linux hiện chỉ được phát hành ở kênh **alpha**, vì vậy hãy giữ `--alpha` trong các lệnh bên dưới.
-
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/alpha/install.sh -o install.sh
-sudo sh install.sh install --alpha
+curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/main/install.sh -o install.sh
+sudo sh install.sh install
 ```
 
 Trình cài đặt chạy Magic V2Ray dưới dạng service, sau đó in ra địa chỉ panel, user `admin` và mật khẩu ngẫu nhiên (**chỉ hiện một lần**). Mở địa chỉ đó bằng trình duyệt và đăng nhập.
@@ -117,12 +114,12 @@ Các tuỳ chọn cài đặt (có thể kết hợp). Nếu không có `--port`
 
 ```sh
 # HTTPS với chứng chỉ tự ký (trình duyệt cảnh báo một lần)
-sudo sh install.sh install --alpha --tls
+sudo sh install.sh install --tls
 # chỉ truy cập nội bộ
-sudo sh install.sh install --alpha --local
+sudo sh install.sh install --local
 ssh -L PORT:127.0.0.1:PORT user@SERVER   # với máy chủ từ xa, chạy trên máy của bạn
 # cổng cố định
-sudo sh install.sh install --alpha --port 8443
+sudo sh install.sh install --port 8443
 ```
 
 Quản lý sau khi cài:
@@ -131,7 +128,7 @@ Quản lý sau khi cài:
 sudo mv2 status           # trạng thái và địa chỉ panel
 mv2 help                  # xem tất cả lệnh
 sudo mv2 reset-password   # đặt username và mật khẩu tuỳ chỉnh
-sudo mv2 update --alpha   # cập nhật
+sudo mv2 update           # cập nhật
 sudo mv2 uninstall        # gỡ cài đặt (dữ liệu vẫn ở /etc/magicv2ray)
 ```
 
