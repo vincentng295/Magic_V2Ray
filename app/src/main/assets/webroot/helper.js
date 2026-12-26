@@ -337,6 +337,14 @@ const LEGACY_DNS = [
     "https://dns.google/dns-query", // DoH DNS for Google
 ]
 
+// Direct and Proxy DNS servers answer apps' queries (hijack) and routing lookups; resolving what an outbound dials
+// is left to the "outbound" servers. A server with a purpose and no domain rules is picked ahead of every domain
+// rule (FakeDNS and Direct DNS included), so the Proxy DNS servers carry a match-all rule to keep their place.
+const APP_DNS_PURPOSE = ["hijack", "routing"];
+function _proxyDnsServer(address, extra) {
+    return { address: address, ...extra, domains: ["regexp:.+"], purpose: APP_DNS_PURPOSE };
+}
+
 // FakeDNS address pools. The IPv6 pool is only added when IPv6 is enabled
 // (see buildFakeDnsPools). Both are IETF "benchmarking" ranges (RFC2544 /
 // RFC5180) rather than RFC1918/ULA space on purpose: Chromium's Private/
@@ -2349,7 +2357,8 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 ...(_isLocalDnsEntry(addr) ? { tag: DNS_DIRECT_LOCALDNS_TAG } : {}),
                 domains: directDomains,
                 ...(expectIPs ? { expectIPs } : {}),
-                skipFallback: true
+                skipFallback: true,
+                purpose: APP_DNS_PURPOSE
             }));
         }
 
@@ -2358,19 +2367,19 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         // dns.servers entry.
         const proxyDnsList = splitDnsList(settings.foreignDns);
         proxyDnsList.forEach(addr => dnsServers.push(
-            _isLocalDnsEntry(addr) ? { address: addr, tag: DNS_PROXY_LOCALDNS_TAG } : addr
+            _proxyDnsServer(addr, _isLocalDnsEntry(addr) ? { tag: DNS_PROXY_LOCALDNS_TAG } : {})
         ));
 
         // Always keep one catch-all server (no domain filter) so domains that
         // match no list still resolve, and Xray never gets an empty list.
         if (proxyDnsList.length === 0) {
-            dnsServers.push("1.1.1.1");
+            dnsServers.push(_proxyDnsServer("1.1.1.1"));
         }
     } else {
         // Legacy / simple mode: two hardcoded servers, optional fakedns prepend.
         // Copy first — unshift() on the shared LEGACY_DNS array would stack
         // one more fakedns entry on it every time a config is generated.
-        dnsServers = [...LEGACY_DNS];
+        dnsServers = LEGACY_DNS.map(addr => _proxyDnsServer(addr));
         if (useFakeIp) {
             dnsServers.unshift({
                 address: "fakedns",
