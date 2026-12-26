@@ -14,7 +14,7 @@
         var rows = hidden.map(function (id) { return '.setting-item-row:has(#' + id + ')'; });
         var boxes = ['#lan-bypass-list', '#btn-export-logs'].map(function (s) { return '.settings-group-box:has(' + s + ')'; });
         var style = document.createElement('style');
-        style.textContent = rows.concat(boxes, ['#bypassiface-sub-fields', '#shizuku-share-box', '#socks-loopback-box',
+        style.textContent = rows.concat(boxes, ['#bypassiface-sub-fields', '#enableipv6ula-sub-fields', '#shizuku-share-box', '#socks-loopback-box',
             '#nonroot-notice', '.root-only-note', '[data-tab="tab-access"]']).join(',') + '{display:none !important}';
         document.head.appendChild(style);
     }
