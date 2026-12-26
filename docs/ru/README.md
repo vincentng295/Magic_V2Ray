@@ -80,6 +80,64 @@ Magic V2Ray распространяется как самостоятельно
 
 ---
 
+## Windows и Linux (экспериментально)
+
+У Magic V2Ray есть также экспериментальная настольная версия с тем же веб-интерфейсом.
+
+### Windows
+
+Требуются 64-разрядная Windows, права администратора и [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Xray и `wintun.dll` входят в установщик.
+
+1. Скачайте установщик:
+   - Стабильная версия: [GitHub Releases](https://github.com/vincentng295/Magic_V2Ray/releases) (`magic_v2ray-*-windows-x64-setup.exe`)
+   - Alpha: [magic_v2ray-alpha-windows-x64-setup.exe](https://github.com/vincentng295/Magic_V2Ray/raw/alpha-build/magic_v2ray-alpha-windows-x64-setup.exe)
+2. Запустите его и следуйте мастеру. Если SmartScreen покажет предупреждение, убедитесь, что файл скачан по ссылкам выше, и выберите **Подробнее → Выполнить в любом случае**.
+3. Откройте **Magic V2Ray**, добавьте узел или подписку и запустите. При закрытии окна приложение остаётся в трее; в меню трея есть **Start/Stop**, **Start with Windows** и **Exit**.
+
+Удаление: **Параметры → Приложения**. Данные в `%APPDATA%\magic_v2ray` сохраняются, если вы не выберете их удалить.
+
+### Linux
+
+Требуются машина x86_64 или arm64 с systemd, `/dev/net/tun`, права root, `ip`, `curl` и `tar` (для `--tls` также `openssl`).
+
+> [!NOTE]
+> Сборки для Linux пока публикуются только в **альфа**-канале, поэтому оставляйте `--alpha` в командах ниже.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/alpha/install.sh -o install.sh
+sudo sh install.sh install --alpha
+```
+
+Установщик запускает Magic V2Ray как службу и выводит адреса панели, пользователя `admin` и случайный пароль (**показывается только один раз**). Откройте адрес в браузере и войдите.
+
+> [!WARNING]
+> По умолчанию панель доступна на всех интерфейсах по обычному HTTP, и пароль передаётся без шифрования. На сервере или в недоверенной сети используйте `--tls`, `--local` или VPN.
+
+Параметры установки (можно сочетать). Без `--port` порт выбирается случайно; при необходимости откройте его в файрволе или у облачного провайдера (активный `ufw` настраивается автоматически).
+
+```sh
+# HTTPS с самоподписанным сертификатом (браузер предупредит один раз)
+sudo sh install.sh install --alpha --tls
+# только локальный доступ
+sudo sh install.sh install --alpha --local
+ssh -L PORT:127.0.0.1:PORT user@SERVER   # для удалённого сервера, выполнить на своём компьютере
+# фиксированный порт
+sudo sh install.sh install --alpha --port 8443
+```
+
+Управление установкой:
+
+```sh
+sudo mv2 status           # состояние и адреса панели
+sudo mv2 reset-password   # новый пароль
+sudo mv2 update --alpha   # обновление
+sudo mv2 uninstall        # удаление (данные остаются в /etc/magicv2ray)
+```
+
+**Недоступно в настольной версии:** лимиты трафика по устройствам, настройка точки доступа, инструменты мобильной сети, импорт локального geo-файла и работа как служба Windows.
+
+---
+
 ## API и интеграция
 
 Всё для сайтов, продавцов VPN и других приложений, интегрирующихся с Magic V2Ray (deep link, connect / disconnect, доступ к узлам, временные настройки), описано в [API.md](API.md):

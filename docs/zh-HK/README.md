@@ -80,6 +80,64 @@ Magic V2Ray 以獨立的 Android 應用程式（`.apk`）形式發行，同時�
 
 ---
 
+## Windows 與 Linux（實驗性）
+
+Magic V2Ray 另提供實驗性的桌面版，使用相同的 WebUI。
+
+### Windows
+
+需要 64 位元 Windows、管理員權限以及 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。安裝程式已內置 Xray 及 `wintun.dll`。
+
+1. 下載安裝程式：
+   - 穩定版: [GitHub Releases](https://github.com/vincentng295/Magic_V2Ray/releases) (`magic_v2ray-*-windows-x64-setup.exe`)
+   - Alpha: [magic_v2ray-alpha-windows-x64-setup.exe](https://github.com/vincentng295/Magic_V2Ray/raw/alpha-build/magic_v2ray-alpha-windows-x64-setup.exe)
+2. 執行安裝程式並按精靈指示操作。如 SmartScreen 彈出警告，請確認檔案來自上述連結，再選擇**其他資訊 → 仍要執行**。
+3. 開啟 **Magic V2Ray**，新增節點或訂閱並啟動。關閉視窗後應用程式仍在系統匣中運行；系統匣選單提供 **Start/Stop**、**Start with Windows** 及 **Exit**。
+
+解除安裝請前往**設定 → 應用程式**。`%APPDATA%\magic_v2ray` 內的資料會保留，除非您選擇刪除。
+
+### Linux
+
+需要使用 systemd 的 x86_64 或 arm64 主機、`/dev/net/tun`、root 權限、`ip`、`curl` 及 `tar`（使用 `--tls` 另需 `openssl`）。
+
+> [!NOTE]
+> Linux 版目前只在 **alpha** 渠道發佈，因此請在以下指令中保留 `--alpha`。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/alpha/install.sh -o install.sh
+sudo sh install.sh install --alpha
+```
+
+安裝腳本會將 Magic V2Ray 作為服務運行，並顯示面板地址、用戶 `admin` 及隨機密碼（**只顯示一次**）。在瀏覽器開啟地址並登入。
+
+> [!WARNING]
+> 預設情況下，面板以明文 HTTP 監聽所有網絡介面，密碼未經加密傳送。在伺服器或不受信任的網絡上，請使用 `--tls`、`--local` 或 VPN。
+
+安裝選項（可合併使用）。未指定 `--port` 時會隨機選擇連接埠；如有需要，請在防火牆或雲端供應商開放（已啟用的 `ufw` 會自動處理）。
+
+```sh
+# 使用自簽憑證的 HTTPS（瀏覽器會警告一次）
+sudo sh install.sh install --alpha --tls
+# 只限本機存取
+sudo sh install.sh install --alpha --local
+ssh -L PORT:127.0.0.1:PORT user@SERVER   # 遠端伺服器：在您自己的電腦上執行
+# 固定連接埠
+sudo sh install.sh install --alpha --port 8443
+```
+
+安裝後的管理：
+
+```sh
+sudo mv2 status           # 狀態及面板地址
+sudo mv2 reset-password   # 產生新密碼
+sudo mv2 update --alpha   # 更新
+sudo mv2 uninstall        # 解除安裝（資料保留在 /etc/magicv2ray）
+```
+
+**桌面版暫未支援：**按裝置限制流量、熱點設定、流動網絡工具、匯入本機 geo 檔案、以 Windows 服務運行。
+
+---
+
 ## API 與整合
 
 供網站、VPN 商家及其他要整合 Magic V2Ray 的應用程式使用的全部內容（深層連結、連接 / 中斷、節點存取、暫時設定）均載於 [API.md](API.md)：

@@ -80,6 +80,64 @@ Magic V2Ray is distributed as a standalone Android application (`.apk`), which a
 
 ---
 
+## Windows & Linux (experimental)
+
+Magic V2Ray also has an experimental desktop version with the same WebUI.
+
+### Windows
+
+Requires 64-bit Windows, Administrator rights and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Xray and `wintun.dll` are included in the installer.
+
+1. Download the installer:
+   - Stable: [GitHub Releases](https://github.com/vincentng295/Magic_V2Ray/releases) (`magic_v2ray-*-windows-x64-setup.exe`)
+   - Alpha: [magic_v2ray-alpha-windows-x64-setup.exe](https://github.com/vincentng295/Magic_V2Ray/raw/alpha-build/magic_v2ray-alpha-windows-x64-setup.exe)
+2. Run it and follow the wizard. If SmartScreen shows a warning, check that the file came from the links above, then choose **More info → Run anyway**.
+3. Open **Magic V2Ray**, add a node or subscription and start it. Closing the window keeps the app in the tray; the tray menu has **Start/Stop**, **Start with Windows** and **Exit**.
+
+To uninstall, use **Settings → Apps**. Your data in `%APPDATA%\magic_v2ray` is kept unless you choose to delete it.
+
+### Linux
+
+Requires an x86_64 or arm64 machine with systemd, `/dev/net/tun`, root access, `ip`, `curl` and `tar` (plus `openssl` for `--tls`).
+
+> [!NOTE]
+> Linux builds are currently published on the **alpha** channel only, so keep `--alpha` in the commands below.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/alpha/install.sh -o install.sh
+sudo sh install.sh install --alpha
+```
+
+The installer runs Magic V2Ray as a service and prints the panel addresses, the user `admin` and a random password (**shown only once**). Open an address in your browser and sign in.
+
+> [!WARNING]
+> By default the panel listens on all interfaces over plain HTTP, so the password is sent unencrypted. On a server or an untrusted network, use `--tls`, `--local` or a VPN.
+
+Install options (they can be combined). Without `--port` a random port is chosen; open it in your firewall or cloud provider if needed (an active `ufw` is handled automatically).
+
+```sh
+# HTTPS with a self-signed certificate (the browser warns once)
+sudo sh install.sh install --alpha --tls
+# local access only
+sudo sh install.sh install --alpha --local
+ssh -L PORT:127.0.0.1:PORT user@SERVER   # for a remote server, run on your own computer
+# fixed port
+sudo sh install.sh install --alpha --port 8443
+```
+
+Manage the installation:
+
+```sh
+sudo mv2 status           # status and panel addresses
+sudo mv2 reset-password   # new password
+sudo mv2 update --alpha   # update
+sudo mv2 uninstall        # remove (data stays in /etc/magicv2ray)
+```
+
+**Not available on desktop:** per-device traffic limits, hotspot setup, mobile network tools, importing a local geo file, and running as a Windows service.
+
+---
+
 ## API & Integration
 
 Everything for websites, VPN sellers and other apps that integrate with Magic V2Ray (deep links, connect / disconnect, node access, temporary settings) is documented in [API.md](API.md):

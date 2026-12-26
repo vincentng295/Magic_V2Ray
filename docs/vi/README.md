@@ -80,6 +80,64 @@ File APK phát hành của Magic V2Ray vừa là ứng dụng Android độc l�
 
 ---
 
+## Windows & Linux (thử nghiệm)
+
+Magic V2Ray còn có phiên bản máy tính (đang thử nghiệm), dùng chung WebUI.
+
+### Windows
+
+Yêu cầu Windows 64-bit, quyền Administrator và [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Xray và `wintun.dll` đã có sẵn trong bộ cài.
+
+1. Tải bộ cài đặt:
+   - Bản ổn định: [GitHub Releases](https://github.com/vincentng295/Magic_V2Ray/releases) (`magic_v2ray-*-windows-x64-setup.exe`)
+   - Alpha: [magic_v2ray-alpha-windows-x64-setup.exe](https://github.com/vincentng295/Magic_V2Ray/raw/alpha-build/magic_v2ray-alpha-windows-x64-setup.exe)
+2. Chạy file và làm theo hướng dẫn. Nếu SmartScreen cảnh báo, hãy kiểm tra file được tải từ liên kết ở trên rồi chọn **More info → Run anyway**.
+3. Mở **Magic V2Ray**, thêm node hoặc link đăng ký rồi khởi động. Khi đóng cửa sổ, ứng dụng vẫn chạy ở khay hệ thống; menu khay có **Start/Stop**, **Start with Windows** và **Exit**.
+
+Gỡ cài đặt tại **Settings → Apps**. Dữ liệu trong `%APPDATA%\magic_v2ray` được giữ lại, trừ khi bạn chọn xoá.
+
+### Linux
+
+Yêu cầu máy x86_64 hoặc arm64 có systemd, `/dev/net/tun`, quyền root, `ip`, `curl` và `tar` (thêm `openssl` nếu dùng `--tls`).
+
+> [!NOTE]
+> Bản Linux hiện chỉ được phát hành ở kênh **alpha**, vì vậy hãy giữ `--alpha` trong các lệnh bên dưới.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vincentng295/Magic_V2Ray/alpha/install.sh -o install.sh
+sudo sh install.sh install --alpha
+```
+
+Trình cài đặt chạy Magic V2Ray dưới dạng service, sau đó in ra địa chỉ panel, user `admin` và mật khẩu ngẫu nhiên (**chỉ hiện một lần**). Mở địa chỉ đó bằng trình duyệt và đăng nhập.
+
+> [!WARNING]
+> Mặc định panel lắng nghe trên mọi giao diện mạng bằng HTTP thường, nên mật khẩu được gửi không mã hoá. Trên máy chủ hoặc mạng không tin cậy, hãy dùng `--tls`, `--local` hoặc VPN.
+
+Các tuỳ chọn cài đặt (có thể kết hợp). Nếu không có `--port`, cổng được chọn ngẫu nhiên; hãy mở cổng trên tường lửa hoặc nhà cung cấp cloud nếu cần (`ufw` đang bật sẽ được mở tự động).
+
+```sh
+# HTTPS với chứng chỉ tự ký (trình duyệt cảnh báo một lần)
+sudo sh install.sh install --alpha --tls
+# chỉ truy cập nội bộ
+sudo sh install.sh install --alpha --local
+ssh -L PORT:127.0.0.1:PORT user@SERVER   # với máy chủ từ xa, chạy trên máy của bạn
+# cổng cố định
+sudo sh install.sh install --alpha --port 8443
+```
+
+Quản lý sau khi cài:
+
+```sh
+sudo mv2 status           # trạng thái và địa chỉ panel
+sudo mv2 reset-password   # đặt mật khẩu mới
+sudo mv2 update --alpha   # cập nhật
+sudo mv2 uninstall        # gỡ cài đặt (dữ liệu vẫn ở /etc/magicv2ray)
+```
+
+**Chưa hỗ trợ trên máy tính:** giới hạn lưu lượng theo thiết bị, thiết lập hotspot, công cụ mạng di động, nhập file geo từ máy và chạy dạng Windows service.
+
+---
+
 ## API & Tích hợp
 
 Mọi thứ dành cho website, nhà bán VPN và ứng dụng khác muốn tích hợp Magic V2Ray (deep link, kết nối / ngắt kết nối, đọc node, thiết lập tạm) được ghi trong [API.md](API.md):
