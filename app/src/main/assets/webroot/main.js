@@ -2329,6 +2329,7 @@ function renderProfiles() {
     _migrateLegacyPolicyGroups();
     const container = document.getElementById('profiles-container');
     _initLongPressSort(container);
+    closeActionMenu();   // its [⋮] button is about to be rebuilt
     container.innerHTML = "";
     container.appendChild(_mkDirectNodeItem());
     const categories = Object.keys(profiles).filter(c => profiles[c]?.nodes?.length > 0 || profiles[c]?.custom || _subFetching.has(c));
@@ -2570,12 +2571,42 @@ function toggleCategoryExpand(event, category) {
 function toggleCategoryMenu(event, button) {
     event.stopPropagation();
     const currentMenu = button.nextElementSibling;
-    const isOpen = currentMenu.classList.contains('show');
     closeAllMenus();
-    if (!isOpen) {
-        currentMenu.classList.add('show');
-    }
+    if (currentMenu) openActionMenu(currentMenu, button.closest('.category-group')?.dataset.category);
 }
+
+// The category menu is moved into a full-screen overlay while it is open, and
+// put back next to its [⋮] button when it closes.
+let _actionMenu = null;   // { menu, home, heading }
+
+function openActionMenu(menu, title) {
+    const overlay = document.getElementById('action-menu-overlay');
+    const heading = document.createElement('div');
+    heading.className = 'action-menu-title';
+    heading.textContent = title || '';
+    menu.prepend(heading);
+    _actionMenu = { menu, home: menu.parentNode, heading };
+    // A tap on the title or padding must not reach the document handler that closes menus.
+    menu.onclick = (e) => { if (!e.target.closest('button')) e.stopPropagation(); };
+    overlay.appendChild(menu);
+    menu.classList.add('show');
+    menu.scrollTop = 0;
+    overlay.style.display = 'flex';
+}
+
+function closeActionMenu() {
+    if (!_actionMenu) return;
+    const { menu, home, heading } = _actionMenu;
+    _actionMenu = null;
+    menu.classList.remove('show');
+    heading.remove();
+    home.appendChild(menu);   // `home` may be detached after a re-render; then both are simply dropped
+    document.getElementById('action-menu-overlay').style.display = 'none';
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeActionMenu();
+});
 
 function toggleNodeMenu(event, button) {
     event.stopPropagation();
@@ -4148,6 +4179,7 @@ function deduplicateCategory(category) {
 }
 
 function closeAllMenus() {
+    closeActionMenu();
     document.querySelectorAll('.category-dropdown-menu').forEach(menu => menu.classList.remove('show'));
     document.querySelectorAll('.node-dropdown-menu').forEach(menu => menu.classList.remove('show'));
     closeImportAddMenu();

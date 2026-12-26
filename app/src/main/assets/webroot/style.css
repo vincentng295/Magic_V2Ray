@@ -3824,3 +3824,23 @@ input, textarea, [contenteditable="true"],
 [dir="rtl"] pre,
 [dir="rtl"] code,
 [dir="rtl"] .dns-item-text { direction: ltr; text-align: left; }
+
+/* ===== Category menu as a centred dialog ===== */
+.modal-overlay.action-menu-overlay {
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,.55); padding: 16px; overflow: hidden;
+    scrollbar-gutter: auto;
+}
+.action-menu-overlay .category-dropdown-menu {
+    position: static;
+    width: 100%; max-width: 320px; max-height: 100%;
+    overflow-y: auto; overscroll-behavior: contain;
+    transform-origin: center;
+    background: linear-gradient(var(--md-surface-3), var(--md-surface-3)), var(--md-surface);
+}
+.action-menu-title {
+    padding: 14px 16px 10px;
+    font-weight: 700; color: var(--md-on-surface);
+    border-bottom: 1px solid var(--md-outline-variant);
+    overflow-wrap: anywhere;
+}

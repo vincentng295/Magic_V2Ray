@@ -27,7 +27,8 @@
         'move-node-modal': 'closeMoveNodeModal',
         'policy-group-modal': 'closePolicyGroupModal',
         'sio-modal': 'closeSettingsIoModal',
-        'geo-download-modal': 'geoCloseDownload'
+        'geo-download-modal': 'geoCloseDownload',
+        'action-menu-overlay': 'closeActionMenu'
     };
     var CLOSE_BTN = {
         'confirm-modal-overlay': 'confirm-modal-cancel',
