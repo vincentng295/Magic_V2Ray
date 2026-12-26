@@ -426,8 +426,10 @@ jobs:
         run: |
           set -e
           mkdir -p dist
+          ver=$(sed -n 's/^version=//p' module/module.prop | head -n 1 | tr -d '\r')
+          if [ "$GITHUB_REF" = "refs/heads/alpha" ]; then ver="x-alpha-build-${GITHUB_SHA::8}"; fi
           for arch in amd64 arm64; do
-            sh desktop/build.sh linux "$arch"
+            MV_VERSION="$ver" sh desktop/build.sh linux "$arch"
             f="magic_v2ray-linux-$arch.tar.gz"
             tar -C desktop/dist --transform "s/^linux-$arch/magicv2ray/" -czf "dist/$f" "linux-$arch"
             (cd dist && sha256sum "$f" > "$f.sha256")
