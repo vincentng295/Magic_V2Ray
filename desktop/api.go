@@ -29,6 +29,8 @@ var dataFiles = map[string]string{
 	"pending": "pending_sublist.txt", "iphunt": "ip_hunt.list",
 }
 
+var passwordMode bool // set when the panel has a login
+
 var (
 	probeMu sync.Mutex
 	probes  = map[string]*exec.Cmd{}
@@ -50,7 +52,7 @@ func routes(mux *http.ServeMux) {
 	// "nonroot" makes the page take moddir/datadir from here. The paths are virtual: the shim
 	// only matches them as text, so real Windows paths (with spaces) never reach it.
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, r *http.Request) {
-		ok(w, map[string]any{"mode": "nonroot", "platform": "pc", "version": "pc-0.1",
+		ok(w, map[string]any{"mode": "nonroot", "platform": "pc", "auth": passwordMode, "version": "pc-0.1",
 			"moddir": "/mv/mod", "datadir": "/mv/data", "stubdir": "/mv/stubs", "socks": "127.17.1.3:808"})
 	})
 

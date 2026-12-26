@@ -66,6 +66,7 @@ func run() {
 
 	handler := guard(appHandler())
 	if acc != nil {
+		passwordMode = true
 		handler = passwordGuard(acc, appHandler())
 		if _, err := os.Stat(marker()); err == nil {
 			go func() { // the network may not be ready right after boot

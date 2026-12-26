@@ -5,6 +5,18 @@
 (function () {
     'use strict';
     if (!window.MV_REMOTE) return;
+
+    // Desktop backend (Linux / Windows): hide what only the Android engines implement. A style sheet works
+    // whenever main.js builds or greys these rows.
+    if (window.MV_REMOTE.info.platform === 'pc') {
+        var rows = ['set-networkmode', 'set-upstreamiface', 'set-enableipv6ula', 'set-allowtether', 'set-bypassvpn',
+            'set-bypassiface', 'set-bypassiface-list'].map(function (id) { return '.setting-item-row:has(#' + id + ')'; });
+        var boxes = ['#lan-bypass-list', '#btn-export-logs'].map(function (s) { return '.settings-group-box:has(' + s + ')'; });
+        var style = document.createElement('style');
+        style.textContent = rows.concat(boxes, ['#bypassiface-sub-fields', '#shizuku-share-box', '#socks-loopback-box',
+            '#nonroot-notice', '.root-only-note', '[data-tab="tab-access"]']).join(',') + '{display:none !important}';
+        document.head.appendChild(style);
+    }
     window.writeFileB64 = function (path, content, callback) {
         var cb = callback || function () { };
         var key = window.MV_REMOTE.fileKey(String(path));
