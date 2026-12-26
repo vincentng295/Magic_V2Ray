@@ -129,7 +129,8 @@ Quản lý sau khi cài:
 
 ```sh
 sudo mv2 status           # trạng thái và địa chỉ panel
-sudo mv2 reset-password   # đặt mật khẩu mới
+mv2 help                  # xem tất cả lệnh
+sudo mv2 reset-password   # đặt username và mật khẩu tuỳ chỉnh
 sudo mv2 update --alpha   # cập nhật
 sudo mv2 uninstall        # gỡ cài đặt (dữ liệu vẫn ở /etc/magicv2ray)
 ```

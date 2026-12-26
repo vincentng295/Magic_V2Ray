@@ -1,6 +1,6 @@
 #!/bin/sh
 # Magic V2Ray for Linux servers.
-# Usage: install.sh [install|update|reset-password|status|uninstall] [--alpha] [--local] [--tls] [--port N]
+# Usage: install.sh [install|update|reset-password|status|uninstall|help] [options], see usage() below.
 # The panel uses plain HTTP unless --tls (self-signed certificate) is given.
 # MV_TARBALL=/path/to.tar.gz installs a local build instead of downloading.
 set -eu
@@ -12,18 +12,43 @@ UNIT=/etc/systemd/system/magicv2ray.service
 die() { echo "Error: $*" >&2; exit 1; }
 rand() { head -c 256 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 
-cmd=install; alpha=; listen=0.0.0.0; port=; tls=
+usage() {
+    cat <<EOF
+Usage: sudo $me <command> [options]
+
+Commands:
+  install          install the service (set up again: new "admin" password)
+  update           update the program, keeping settings and password
+  reset-password   set a custom user name and password
+  status           service status and panel addresses
+  uninstall        remove the program (data stays in $DATA)
+  help             show this help
+
+Options:
+  --alpha          install, update: use the alpha build
+  --local          install: panel reachable from this machine only
+  --tls            install: HTTPS with a self-signed certificate
+  --port N         install: panel port (default: random)
+EOF
+}
+
+# as "mv2", no command means help; as install.sh it still means install
+me=${0##*/}
+cmd=install; [ "$me" != mv2 ] || cmd=help
+alpha=; listen=0.0.0.0; port=; tls=
 while [ $# -gt 0 ]; do
     case $1 in
         install|update|reset-password|status|uninstall) cmd=$1 ;;
+        help|-h|--help) usage; exit 0 ;;
         --alpha) alpha=1 ;;
         --local) listen=127.0.0.1 ;;
         --tls) tls=1 ;;
         --port) port=${2:?--port needs a number}; shift ;;
-        *) die "unknown argument: $1" ;;
+        *) die "unknown argument: $1 (see: $me help)" ;;
     esac
     shift
 done
+[ $cmd != help ] || { usage; exit 0; }
 [ "$(id -u)" = 0 ] || die "please run as root"
 command -v systemctl >/dev/null || die "systemd is required"
 
@@ -51,11 +76,58 @@ show_urls() {
     esac
 }
 
+save_password() { # user password
+    printf '%s\n' "$2" | "$DIR/magicv2ray-pc" -data "$DATA" -set-password "$1"
+}
+
 set_password() {
     pass=$(rand 20)
-    printf '%s\n' "$pass" | "$DIR/magicv2ray-pc" -data "$DATA" -set-password admin
+    save_password admin "$pass"
     echo "  User:     admin"
     echo "  Password: $pass   (shown only once)"
+}
+
+# read one line without showing it
+read_secret() { # prompt
+    printf '%s' "$1" >&2
+    [ ! -t 0 ] || stty -echo
+    IFS= read -r secret || secret=
+    [ ! -t 0 ] || { stty echo; echo >&2; }
+}
+
+# asks for both; an empty answer keeps the user name / generates a password
+ask_password() {
+    old=$(sed -n 's/.*"User":"\([A-Za-z0-9._@-]*\)".*/\1/p' "$DATA/auth.json" 2>/dev/null || true)
+    old=${old:-admin}
+    while :; do
+        printf 'User name [%s]: ' "$old" >&2
+        read -r name || die "no input, nothing changed"
+        name=${name:-$old}
+        case $name in
+            *[!A-Za-z0-9._@-]*) echo "Use only letters, digits and . _ @ -" >&2 ;;
+            *) break ;;
+        esac
+    done
+    trap 'stty echo 2>/dev/null; exit 130' INT TERM
+    while :; do
+        read_secret "Password (at least 8 characters, empty = random): "
+        pass=$secret
+        [ -n "$pass" ] || break
+        if [ ${#pass} -lt 8 ]; then
+            echo "Too short." >&2
+        else
+            read_secret "Repeat password: "
+            [ "$secret" != "$pass" ] || break
+            echo "Passwords do not match." >&2
+        fi
+        [ -t 0 ] || die "nothing changed"
+    done
+    trap - INT TERM
+    random=
+    [ -n "$pass" ] || { pass=$(rand 20); random=1; }
+    save_password "$name" "$pass"
+    echo "  User:     $name"
+    [ -z "$random" ] || echo "  Password: $pass   (shown only once)"
 }
 
 fetch() {
@@ -94,8 +166,10 @@ status)
     systemctl status magicv2ray --no-pager || true
     show_urls ;;
 reset-password)
-    set_password
-    systemctl restart magicv2ray ;;
+    [ -f "$UNIT" ] || die "not installed"
+    ask_password
+    systemctl restart magicv2ray
+    echo "Password changed." ;;
 uninstall)
     systemctl disable --now magicv2ray 2>/dev/null || true
     rm -rf "$UNIT" "$DIR" /usr/local/bin/mv2
@@ -149,5 +223,5 @@ UNIT_EOF
     elif [ $listen = 0.0.0.0 ]; then
         echo "  Warning: plain HTTP, the password is sent unencrypted. Use --tls, --local or a VPN."
     fi
-    echo "  Manage with: mv2 status | reset-password | update | uninstall" ;;
+    echo "  Manage with: mv2 help" ;;
 esac

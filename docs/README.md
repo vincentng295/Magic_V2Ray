@@ -129,7 +129,8 @@ Manage the installation:
 
 ```sh
 sudo mv2 status           # status and panel addresses
-sudo mv2 reset-password   # new password
+mv2 help                  # list all commands
+sudo mv2 reset-password   # custom user name and password
 sudo mv2 update --alpha   # update
 sudo mv2 uninstall        # remove (data stays in /etc/magicv2ray)
 ```

@@ -129,7 +129,8 @@ sudo sh install.sh install --alpha --port 8443
 
 ```sh
 sudo mv2 status           # состояние и адреса панели
-sudo mv2 reset-password   # новый пароль
+mv2 help                  # список всех команд
+sudo mv2 reset-password   # свои имя пользователя и пароль
 sudo mv2 update --alpha   # обновление
 sudo mv2 uninstall        # удаление (данные остаются в /etc/magicv2ray)
 ```
