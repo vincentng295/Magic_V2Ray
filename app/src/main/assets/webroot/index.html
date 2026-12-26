@@ -521,21 +521,23 @@
             <section class="settings-form-panel">
                 <div class="view-head">
                     <h3 data-i18n="exclude_title">Exclude Apps</h3>
+                    <div class="view-head-actions">
+                        <input type="checkbox" id="set-exclude-enabled" onchange="onExcludeEnabledChange(this)"
+                               data-i18n-aria="lbl_exclude_enabled" aria-label="Enable Exclude apps">
+                        <button type="button" id="btn-exclude-apply" class="view-head-save" onclick="applyExcludeChanges()" data-i18n-title="btn_exclude_apply" data-i18n-aria="btn_exclude_apply" title="Save &amp; Restart Engine" aria-label="Save &amp; Restart Engine" disabled>
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                        </button>
+                    </div>
                 </div>
                 <p class="restart-notice" data-i18n="exclude_notice">Apps you switch on here bypass the proxy and use the direct connection. Applying a change fully restarts the engine, because it changes how traffic is routed at the OS level.</p>
 
                 <div class="settings-group-box">
-                    <div class="setting-item-row toggle-row">
-                        <label for="set-exclude-enabled"><span data-i18n="lbl_exclude_enabled">Enable Exclude apps</span><small data-i18n="desc_exclude_enabled">Apps in the list below skip the proxy. Turn off to keep your list but proxy every app.</small></label>
-                        <input type="checkbox" id="set-exclude-enabled" onchange="onExcludeEnabledChange(this)">
-                    </div>
                     <div class="setting-item-row toggle-row">
                         <label for="set-exclude-autoapply"><span data-i18n="lbl_exclude_autoapply">Apply changes immediately</span><small data-i18n="desc_exclude_autoapply">Restart the engine automatically a moment after each change. Turn off to review your changes and apply them yourself.</small></label>
                         <input type="checkbox" id="set-exclude-autoapply" onchange="onExcludeAutoApplyChange(this)">
                     </div>
                     <div id="exclude-apply-bar" class="exclude-apply-bar">
                         <span id="exclude-pending-text" class="exclude-pending-text" data-i18n="exclude_pending">Unsaved changes</span>
-                        <button id="btn-exclude-apply" class="btn btn-primary" onclick="applyExcludeChanges()" data-i18n="btn_exclude_apply" disabled>Save &amp; Restart Engine</button>
                     </div>
                 </div>
 

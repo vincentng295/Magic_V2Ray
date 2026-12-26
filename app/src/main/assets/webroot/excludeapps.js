@@ -237,6 +237,7 @@ function _syncExcludeChrome() {
     document.getElementById('exclude-apply-bar').style.display = autoApply ? 'none' : '';
     const btn = document.getElementById('btn-exclude-apply');
     btn.disabled = !_exclude.dirty;
+    btn.style.display = autoApply ? 'none' : '';
     document.getElementById('exclude-pending-text').style.visibility = _exclude.dirty ? 'visible' : 'hidden';
 
     document.getElementById('exclude-list-wrap').classList.toggle('exclude-list-dimmed', !_exclude.enabled);

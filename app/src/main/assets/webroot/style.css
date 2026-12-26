@@ -1435,7 +1435,8 @@ textarea::placeholder { color: var(--md-outline); }
 }
 
 /* MD3 Toggle Switch */
-.setting-item-row input[type="checkbox"] {
+.setting-item-row input[type="checkbox"],
+.view-head input[type="checkbox"] {
     appearance: none;
     -webkit-appearance: none;
     width: 52px;
@@ -1449,11 +1450,13 @@ textarea::placeholder { color: var(--md-outline); }
     flex-shrink: 0;
     border: 2px solid var(--md-outline);
 }
-.setting-item-row input[type="checkbox"]:checked {
+.setting-item-row input[type="checkbox"]:checked,
+.view-head input[type="checkbox"]:checked {
     background: var(--md-primary);
     border-color: var(--md-primary);
 }
-.setting-item-row input[type="checkbox"]::before {
+.setting-item-row input[type="checkbox"]::before,
+.view-head input[type="checkbox"]::before {
     content: '';
     position: absolute;
     width: 16px; height: 16px;
@@ -1464,13 +1467,15 @@ textarea::placeholder { color: var(--md-outline); }
     transition: transform .2s var(--md-motion-enter), width .1s, height .1s, background .2s;
     box-shadow: 0 1px 3px rgba(0,0,0,.4);
 }
-.setting-item-row input[type="checkbox"]:checked::before {
+.setting-item-row input[type="checkbox"]:checked::before,
+.view-head input[type="checkbox"]:checked::before {
     transform: translateX(20px) translateY(-50%);
     background: var(--md-on-primary);
     width: 24px; height: 24px;
     left: 2px;
 }
-.setting-item-row input[type="checkbox"]:hover::before {
+.setting-item-row input[type="checkbox"]:hover::before,
+.view-head input[type="checkbox"]:hover::before {
     box-shadow: 0 0 0 8px rgba(var(--md-primary-rgb),0.12);
 }
 
@@ -3872,3 +3877,5 @@ html.has-bg .view-head {
     border-radius: var(--md-shape-md);
     margin-left: 0; margin-right: 0;
 }
+.view-head-actions { display: flex; align-items: center; gap: 12px; flex: none; }
+.view-head-save:disabled { opacity: .4; cursor: not-allowed; }
