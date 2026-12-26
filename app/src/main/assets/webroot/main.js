@@ -9962,6 +9962,7 @@ window.checkDeepLink = checkDeepLink;
 (() => {
     const header = document.querySelector('.container > header');
     if (!header || !window.ResizeObserver) return;
-    new ResizeObserver(() => document.documentElement.style.setProperty('--app-header-h', `${header.offsetHeight}px`))
-        .observe(header);
+    // Round down: a fraction of a pixel under the header is hidden, a fraction of a pixel below it is a gap.
+    new ResizeObserver(() => document.documentElement.style.setProperty('--app-header-h', `${Math.floor(header.getBoundingClientRect().height)}px`))
+        .observe(header, { box: 'border-box' });
 })();
