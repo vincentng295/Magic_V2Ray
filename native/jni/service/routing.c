@@ -278,12 +278,11 @@ static void forward_rules(ipt_tx *t, bool add)
 }
 
 /* ------------------------------------------------- remote WebUI (webui.c) bypass
- * The remote WebUI daemon runs as uid 0 and listens on a TCP port. Without these rules its replies are marked into
- * the tun by XRAY_MARK (uid 0 is proxied like any app) and the requests of LAN clients are marked by
- * HOTSPOT_PREROUTING, so the panel hangs as soon as the engine runs. Two rules per port, kept apart from the
- * rest of the chains so a changed port can be swapped without rebuilding everything:
+ * The remote WebUI daemon runs as uid 0 and listens on a TCP port. Without this rule its replies are marked into
+ * the tun by XRAY_MARK (uid 0 is proxied like any app), so the panel hangs as soon as the engine runs:
  *   XRAY_MARK          tcp sport <port> RETURN        (replies leave directly)
- *   HOTSPOT_PREROUTING tcp dport <port> RETURN        (requests are delivered locally, not routed into the tun) */
+ * Requests need no rule: the local routing table wins over the fwmark rules for the device's own addresses, and a
+ * `dport <port>` bypass would also send hotspot clients' traffic to remote servers on that port around the proxy. */
 static ipt_tx *begin(int fam, const char *table);
 static void commit(ipt_tx *t, const char *what);
 static int g_web_port;                       /* port the IPv4 rules in the chains are for, 0 = none */
@@ -293,13 +292,10 @@ static bool g_v6_rules;                      /* the IPv6 mangle chains exist */
 static void web_rules(ipt_tx *t, int port, bool add)
 {
     ipt_spec rep = SPEC(.proto = IPPROTO_TCP, .sport_lo = port, .target = MVT_RETURN);
-    ipt_spec req = SPEC(.proto = IPPROTO_TCP, .dport_lo = port, .target = MVT_RETURN);
     if (add) {
         if (ipt_check(t, "XRAY_MARK", &rep) != 0) NOP(ipt_insert(t, "XRAY_MARK", 1, &rep));
-        if (ipt_check(t, "HOTSPOT_PREROUTING", &req) != 0) NOP(ipt_insert(t, "HOTSPOT_PREROUTING", 1, &req));
     } else {
         while (ipt_delete(t, "XRAY_MARK", &rep) == 0) {}
-        while (ipt_delete(t, "HOTSPOT_PREROUTING", &req) == 0) {}
     }
 }
 

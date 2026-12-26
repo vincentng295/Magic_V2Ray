@@ -514,16 +514,13 @@ static void fill_local_chain(ipt_tx *t, bool v6, const tp_dyn_t *d)
 }
 
 /* Rebuilds the dynamic head of XRAY_TP_OUT (WebUI sport bypass + soft-restart root direct window)
- * and XRAY_TP_PRE (WebUI dport bypass + lo fast-path + active hotspot jumps). */
-static void fill_pre_chain(ipt_tx *t, bool v6, int port, int web_port, const tp_dyn_t *d)
+ * and XRAY_TP_PRE (lo fast-path + active hotspot jumps). */
+static void fill_pre_chain(ipt_tx *t, bool v6, int port, const tp_dyn_t *d)
 {
     const char *on_ip = v6 ? "::1" : "127.0.0.1";
     ensure_clean_chain(t, TP_PRE_CHAIN);
-    /* Only requests arriving from outside: marked app traffic comes in on `lo`, and must still reach TPROXY when a
-     * remote server uses the same port as the WebUI (e.g. HTTP with the WebUI on 80). */
-    if (web_port > 0)
-        NOP(ipt_append(t, TP_PRE_CHAIN, &SPEC(.in_if = "lo", .in_inv = true, .proto = IPPROTO_TCP, .dport_lo = web_port,
-                                              .target = MVT_RETURN)));
+    /* No `dport <WebUI port>` bypass: it only ever affected hotspot clients (other ingress falls through anyway) and
+     * sent their traffic for that port around TPROXY. Requests to the device itself return in XRAY_TP_HS. */
 
     /* Local traffic marked in XRAY_TP_OUT arrives on `lo` with PROXY_MARK: O(1) fast path. */
     static const int protos[2] = { IPPROTO_TCP, IPPROTO_UDP };
@@ -605,7 +602,7 @@ static void build_tproxy_mangle(ipt_tx *t, bool v6, int port, const tp_policy *p
         }
     }
 
-    fill_pre_chain(t, v6, port, g_tp_web_port, d);
+    fill_pre_chain(t, v6, port, d);
 
     /* Outgoing local traffic chain (mangle/OUTPUT). */
     ensure_clean_chain(t, TP_OUT_CHAIN);
@@ -759,7 +756,7 @@ static void refresh_dynamic_locked(void)
         ipt_tx *t = ipt_tx_begin(AF_INET, "mangle");
         if (t) {
             if (v4_changed) fill_local_chain(t, false, &cur);
-            if (hs_changed) fill_pre_chain(t, false, g_tp_port, g_tp_web_port, &cur);
+            if (hs_changed) fill_pre_chain(t, false, g_tp_port, &cur);
             int rc = ipt_tx_commit(t);
             if (rc < 0) log_msg("tproxy: v4 dynamic sync failed: %s", strerror(-rc));
         }
@@ -768,7 +765,7 @@ static void refresh_dynamic_locked(void)
         ipt_tx *t = ipt_tx_begin(AF_INET6, "mangle");
         if (t) {
             if (v6_changed) fill_local_chain(t, true, &cur);
-            if (hs_changed) fill_pre_chain(t, true, g_tp_port, g_tp_web_port, &cur);
+            if (hs_changed) fill_pre_chain(t, true, g_tp_port, &cur);
             int rc = ipt_tx_commit(t);
             if (rc < 0) log_msg("tproxy: v6 dynamic sync failed: %s", strerror(-rc));
         }
@@ -958,7 +955,6 @@ void tproxy_webui_sync(int port)
         ipt_tx *t = ipt_tx_begin(f ? AF_INET6 : AF_INET, "mangle");
         if (!t) continue;
         sync_out_head(t, old, port, g_tp_root_direct);
-        fill_pre_chain(t, f != 0, g_tp_port, port, &g_dyn);
         (void)ipt_tx_commit(t);
     }
     pthread_mutex_unlock(&g_tp_mu);
