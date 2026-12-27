@@ -478,7 +478,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 | `queryStrategy` | `"UseIPv4"` | Xray `dns.queryStrategy` (`UseIP`/`UseIPv4`/`UseIPv6`/`UseSystem`); migrated from old `preferIpv6` by `resolveDnsQueryStrategy()` |
 | `dnsViaProxy` | `true` | Xray's upstream DNS queries follow the proxy |
 | `hijackDns` | `true` | Port-53 traffic from `tun-in`/`socks-test-in` → `dns-out` → Xray DNS module (prevents leaks) |
-| `mux`, `mux_connections` | `false`, `8` | Mux on the proxy outbound |
+| `mux`, `mux_connections` | `false`, `8` | `settings.multiplex` on VLESS / VMess outbounds; with Vision only UDP is multiplexed |
 | `fragment`, `fragment_packets`, `fragment_length`, `fragment_interval` | `false`, `"tlshello"`, `"50-100"`, `"10-20"` | Freedom fragment |
 | `tcpFastOpen` | `false` | `streamSettings.sockopt.tcpFastOpen = true` on every proxy outbound (not `direct`) |
 | `mtu` | `1350` | Tun MTU (**Native**; valid 1280–9000) |

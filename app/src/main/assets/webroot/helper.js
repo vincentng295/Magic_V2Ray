@@ -1483,6 +1483,16 @@ function _bpfFlowToken(settings) {
     return settings.bpfToken;
 }
 
+// A Vision server drops Mux connections that carry TCP, so with Vision only UDP
+// (XUDP) is multiplexed and TCP keeps one connection each.
+function _buildMultiplex(flow, connections) {
+    const n = parseInt(connections) > 0 ? parseInt(connections) : 8;
+    if (String(flow || '').startsWith('xtls-rprx-vision')) {
+        return { xudpMaxInnerConns: n, xudpProxyUDP443: flow.endsWith('-udp443') ? 'allow' : 'reject' };
+    }
+    return { maxInnerConns: n, xudpProxyUDP443: 'reject' };
+}
+
 // is_nonroot: the config is for the VpnService engine. An unprivileged process cannot bind ports
 // below 1024, so the plain-VLESS pool (80) gets +50000, and socks-test-in moves to the random loopback endpoint
 // of this install (vars.js) so that other apps cannot find it by probing a well-known port. The APK pins that
@@ -2247,20 +2257,12 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         _mergeFinalMask(outbound.streamSettings, _extractFinalMaskFromUri(uri));
     }
 
-    // XDRIVE: mux is mandatory (each mux connection = one XDRIVE session).
-    // Xray-core refuses to start an xdrive client without outbound-level mux.
-    if (outbound.streamSettings && outbound.streamSettings.network === 'xdrive' && !isDirectOnly) {
-        outbound.mux = {
-            enabled: true,
-            concurrency: parseInt(settings.mux_connections) || 8,
-            xudpConcurrency: 8,
-            xudpProxyUDP443: "reject"
-        };
-    } else if (settings.mux && !isDirectOnly && outbound.protocol !== 'masque') {
-        outbound.mux = {
-            enabled: true,
-            concurrency: parseInt(settings.mux_connections) || 8
-        };
+    // Multiplex lives in "settings" and exists for VLESS and VMess only (Xray
+    // ignores the old outbound-level "mux"). XDRIVE needs no entry here: Xray
+    // turns multiplex on for it by itself.
+    if (settings.mux && !isDirectOnly && (outbound.protocol === 'vless' || outbound.protocol === 'vmess')
+            && outbound.streamSettings?.network !== 'xdrive') {
+        outbound.settings.multiplex = _buildMultiplex(outbound.settings.flow, settings.mux_connections);
     }
 
     // before Fragment and TCP Fast Open, which step aside for decoy222
