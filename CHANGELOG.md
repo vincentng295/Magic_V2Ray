@@ -1,3 +1,10 @@
+# Magic V2Ray v8.1.2 Release Notes
+
+Patches for Magic V2Ray v8.1.1:
+
+- **MUX works again with the new Xray-core format.** It is now set with `settings.multiplex`, for VLESS and VMess only. With XTLS Vision, only UDP is multiplexed. Hand-written JSON configs that still use `"mux"` need to be updated.
+- **Apply proxy on (non-root mode).** Xray now keeps running on the unselected network, so its local inbounds stay usable there. The device's traffic still goes out directly. Xray restarts when you switch networks.
+
 # Magic V2Ray v8.1.1 Release Notes
 
 ## New
