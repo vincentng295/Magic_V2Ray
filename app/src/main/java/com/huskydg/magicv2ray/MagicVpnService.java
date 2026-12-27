@@ -48,9 +48,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * "Apply proxy on" (networkMode 1 = WiFi/Ethernet only, 2 = mobile data only) is honoured by
  * watching the default network: on the unselected network the tunnel is re-established
- * without any route and xray is stopped, so the VPN key stays in the status bar while every
- * packet goes straight out of the physical interface. Coming back to the selected network
- * re-establishes the tunnel with its routes and starts xray again.
+ * without any route, so the VPN key stays in the status bar while every packet goes straight
+ * out of the physical interface. xray keeps running there (its local inbounds stay usable).
+ * Each switch restarts it, because the new interface comes with a new tun fd.
  */
 public class MagicVpnService extends VpnService {
 
@@ -71,7 +71,7 @@ public class MagicVpnService extends VpnService {
     private static final long NET_DEBOUNCE_MS = 1500;
     private volatile int netMode;                 // 0 all, 1 WiFi/Ethernet only, 2 mobile only
     private volatile int netKind = NET_UNKNOWN;   // kind of the current default network
-    private volatile boolean standby;             // VPN up, no routes, xray stopped
+    private volatile boolean standby;             // VPN up, no routes; xray keeps running
     private volatile Network netCur;              // default network netKind was read from
     private ConnectivityManager.NetworkCallback netCb;
     private volatile ScheduledExecutorService netExec;
@@ -82,7 +82,7 @@ public class MagicVpnService extends VpnService {
         return p != null && p.isAlive();
     }
 
-    /** The engine is healthy: xray is alive, or it is deliberately idle on an unselected network. */
+    /** The engine is healthy: xray is alive, or it is being restarted on an unselected network. */
     boolean engineUp() {
         return standby || xrayAlive();
     }
@@ -155,13 +155,11 @@ public class MagicVpnService extends VpnService {
                 boolean routed = wantRouted(netMode, netKind, true);
                 openTun(st, routed);
                 resetLog();
-                if (routed) {
-                    refreshConfigBeforeStart("start");
-                    startXray();
-                } else {
-                    standby = true;
-                    refreshNotification();
-                }
+                // xray runs on every network; "standby" only means the tunnel captures nothing
+                standby = !routed;
+                refreshConfigBeforeStart("start");
+                startXray();
+                if (standby) refreshNotification();
                 VpnController.setRunning();
                 SubUpdateJobService.syncJob(this);    // also when only the tile / Always-on VPN started us
                 ProxyNotifier.syncTraffic(this);      // opt-in speed in the notification
@@ -188,7 +186,6 @@ public class MagicVpnService extends VpnService {
     void reloadXray() throws IOException {
         synchronized (lock) {
             if (tun == null) throw new IOException("VPN is not established");
-            if (standby) return;        // idle on this network: the new config is read when it comes back
             killXray();
             startXray();
         }
@@ -388,24 +385,20 @@ public class MagicVpnService extends VpnService {
             boolean want = wantRouted(netMode, netKind, !standby);
             if (want == !standby) return;
             try {
-                if (want) {
-                    // back on the selected network: routes first, then xray gets the new fd
-                    openTun(NonRootEnv.settings(this), true);
-                    refreshConfigBeforeStart("back on the selected network");
-                    startXray();
-                    standby = false;
-                } else {
-                    // leaving it: the interface is replaced by a route-less one (traffic goes
-                    // straight out), then xray, whose old tun fd just died, is stopped quietly
-                    closing = true;
-                    try {
-                        openTun(NonRootEnv.settings(this), false);
-                        killXray();
-                    } finally {
-                        closing = false;
-                    }
-                    standby = true;
+                if (!want) standby = true;  // keeps engineUp() true while xray restarts
+                // The new interface has a new fd, so xray has to be restarted on it. The interface goes
+                // first: routes appear (or disappear) at once. "closing" keeps the watcher quiet if the
+                // old xray exits because its tun fd died.
+                closing = true;
+                try {
+                    openTun(NonRootEnv.settings(this), want);
+                    killXray();
+                } finally {
+                    closing = false;
                 }
+                refreshConfigBeforeStart(want ? "back on the selected network" : "leaving the selected network");
+                startXray();
+                standby = !want;
                 refreshNotification();
             } catch (Exception e) {
                 VpnController.setFailed(String.valueOf(e.getMessage()));

@@ -496,7 +496,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 | `rootEngine`, `bpfToken` | `"tun"`, `""` | Root engine (`tun`/`tproxy`/`bpf2socks`) and the generated bridge token (§6.4b, §6.5) |
 | `enableIPv6` | `false` | **Native.** Adds v6 tun address, v6 mark rules; off = v6 unreachable/dropped |
 | `enableIPv6ULA` | `false` | **Native.** ULA decoy address on the active interface (`ula.c`), both root engines. The `default` route (metric 9999) goes into that interface's own table, with no extra table or rule. Xray sees it too, so without native IPv6 its IPv6 dials go to the decoy and fail |
-| `networkMode` | `0` | **Native.** `0` all networks, `1` Wi-Fi/Ethernet only, `2` mobile only (non-root: re-establishes tunnel per network) |
+| `networkMode` | `0` | **Native.** `0` all networks, `1` Wi-Fi/Ethernet only, `2` mobile only (non-root: re-establishes the tunnel per network; Xray restarts on it and keeps running without routes on unselected networks) |
 | `allowTether` | `true` | **Native.** Enables `HOTSPOT_PREROUTING` marking, `5030` rules, tethered-DNS DNAT |
 | `upstreamIface` | `"auto"` | **Native.** Pins Xray's egress via uid rule (`1000`), always; `auto` pins the interface reported by `GetRealInterface` (legacy `auto_workaround` = `auto`), a name pins that interface |
 | `lanProxyCidrs` | `""` | **Native.** Space-separated LAN ranges the user *unticked* (sent into Xray); empty = all of `LAN_BYPASS_CIDRS` bypassed. Replaces legacy `includeLan` (migrated by `migrateLanBypassSetting`) |
