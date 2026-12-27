@@ -1,7 +1,9 @@
-# Magic V2Ray v8.1.2 Release Notes
+# Magic V2Ray v8.1.3 Release Notes
 
 Patches for Magic V2Ray v8.1.1:
 
+- **SOCKS, HTTP and Shadowsocks nodes start again with the new Xray-core format.** Their settings are now flat (no `settings.servers`), and the hotspot proxy bridge uses the same format. Reselect your node after updating. Hand-written JSON configs that still use `settings.servers` need to be updated.
+- **Hysteria2 `user:pass` links.** The password is no longer dropped.
 - **MUX works again with the new Xray-core format.** It is now set with `settings.multiplex`, for VLESS and VMess only. With XTLS Vision, only UDP is multiplexed. Hand-written JSON configs that still use `"mux"` need to be updated.
 - **Apply proxy on (non-root mode).** Xray now keeps running on the unselected network, so its local inbounds stay usable there. The device's traffic still goes out directly. Xray restarts when you switch networks.
 
