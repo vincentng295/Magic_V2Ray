@@ -3457,6 +3457,7 @@ function openEditNodeModal(event, category, id) {
     currentEditingProtocol = node.protocol;
     _populateEditModal(node);
     _populateEditCategory(category);
+    _markEditNodeClean();
 }
 
 // Category selector at the bottom of the node modal. New nodes default to
@@ -3496,6 +3497,7 @@ function openNewNodeModal(protocol) {
     currentEditingProtocol = protocol;
     _populateEditModal(emptyNode, true);
     _populateEditCategory('Manual');
+    _markEditNodeClean();
 }
 
 // Parses the plain-text output of `xray wg genkey`:
@@ -3841,8 +3843,50 @@ function updateEditFormVisibility() {
 
 }
 
+// Back gesture on the node editor: close at once when nothing changed, otherwise ask whether to save.
+let _editNodeBaseline = null;
+let _editNodeAsking = false;
+
+function _editNodeState() {
+    try {
+        return JSON.stringify([_collectEditFormData(), document.getElementById('edit-node-category')?.value || '']);
+    } catch (e) {
+        return null;
+    }
+}
+
+function _markEditNodeClean() {
+    _editNodeBaseline = _editNodeState();
+}
+
+function _editNodeDirty() {
+    return _editNodeBaseline !== null && _editNodeState() !== _editNodeBaseline;
+}
+
+// Returns 'stay' while the modal has to remain open (backnav.js then keeps its history entry).
+function backEditNodeModal() {
+    if (_editNodeAsking) return 'stay';
+    if (!_editNodeDirty()) {
+        closeEditNodeModal();
+        return;
+    }
+    _editNodeAsking = true;
+    showChoice(t('edit_unsaved_msg'), {
+        okText: t('edit_unsaved_save'),
+        neutralText: t('edit_unsaved_discard'),
+        cancelText: t('edit_unsaved_keep')
+    }).then(choice => {
+        _editNodeAsking = false;
+        if (choice === 'ok') saveEditedNode();          // invalid input: toast, stays open
+        else if (choice === 'neutral') closeEditNodeModal();
+        if (typeof mvKeepModal === 'function') mvKeepModal('edit-node-modal');
+    });
+    return 'stay';
+}
+
 function closeEditNodeModal() {
     document.getElementById('edit-node-modal').style.display = 'none';
+    _editNodeBaseline = null;
     currentEditingCategory = null;
     currentEditingNodeId = null;
     currentEditingProtocol = null;

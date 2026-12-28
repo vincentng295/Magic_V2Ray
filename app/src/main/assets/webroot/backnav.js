@@ -15,7 +15,7 @@
     // Modals closed by calling a global function / by clicking a button (so promises resolve,
     // temporary state is reset, ...). Anything else visible gets display:none as a last resort.
     var CLOSE_FN = {
-        'edit-node-modal': 'closeEditNodeModal',
+        'edit-node-modal': 'backEditNodeModal',          // asks to save when edited
         'proxy-chain-modal': 'closeProxyChainModal',
         'import-routing-modal': 'closeImportRoutingModal',
         'routing-rule-modal': 'closeRoutingRuleModal',
@@ -78,7 +78,11 @@
         if (!isShown(el)) return;
         try {
             var fn = CLOSE_FN[id] && window[CLOSE_FN[id]];
-            if (typeof fn === 'function') { fn(); }
+            if (typeof fn === 'function') {
+                // 'stay': the page keeps the modal open (e.g. an unsaved-changes prompt). Its entry is gone now;
+                // the page calls mvKeepModal() if it ends up staying open.
+                if (fn() === 'stay') return;
+            }
             else if (CLOSE_BTN[id]) {
                 var b = document.getElementById(CLOSE_BTN[id]);
                 if (b) b.click();
@@ -138,7 +142,7 @@
     // ---- Back --------------------------------------------------------------------------------
 
     window.addEventListener('popstate', function () {
-        if (suppress > 0) { suppress--; return; }
+        if (suppress > 0) { suppress--; if (suppress === 0 && keepQueue.length) flushKeep(); return; }
         var e = entries.pop();
         if (!e) return;
         if (e.dead) { dropDead(); return; }
@@ -155,6 +159,23 @@
         }
         dropDead();
     });
+
+    // Re-adds the history entry of a modal that stayed open after Back (nothing to do if it closed).
+    var keepQueue = [];
+    function flushKeep() {
+        var q = keepQueue; keepQueue = [];
+        q.forEach(function (id) { window.mvKeepModal(id); });
+    }
+    window.mvKeepModal = function (id) {
+        // A history.back() of ours is still in flight: pushing now would be undone by it.
+        if (suppress > 0) { if (keepQueue.indexOf(id) < 0) keepQueue.push(id); return; }
+        var el = document.getElementById(id);
+        if (!isShown(el)) return;
+        for (var i = entries.length - 1; i >= 0; i--) {
+            if (entries[i].kind === 'modal' && entries[i].id === id && !entries[i].dead) return;
+        }
+        push('modal', id);
+    };
 
     // A dead entry (modal already closed) at the top is only a stale history step: step over it.
     function dropDead() {
