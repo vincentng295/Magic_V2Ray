@@ -57,6 +57,7 @@ public final class RemoteWebService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        HttpBridge.useCurl(this);
         ensureChannel(this);
         Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL)
                 : new Notification.Builder(this);

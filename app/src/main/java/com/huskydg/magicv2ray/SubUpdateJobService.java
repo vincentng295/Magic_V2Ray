@@ -49,6 +49,7 @@ public class SubUpdateJobService extends JobService {
 
     @Override
     public boolean onStartJob(final JobParameters params) {
+        HttpBridge.useCurl(this);
         if (!RunMode.isNonRoot(this)) {
             syncJob(this);                      // cancels the job
             return false;

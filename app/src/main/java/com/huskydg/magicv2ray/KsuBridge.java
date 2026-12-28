@@ -67,6 +67,7 @@ final class KsuBridge {
         this.ctx = ctx;
         this.activity = activity;
         this.web = web;
+        HttpBridge.useCurl(ctx);
     }
 
     /** ksu.exec(command, optionsJson, callbackName) -> window[callbackName](errno, stdout, stderr). */

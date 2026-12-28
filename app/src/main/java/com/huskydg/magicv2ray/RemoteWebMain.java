@@ -33,6 +33,7 @@ public final class RemoteWebMain {
         final File moddir = new File(args[0]), datadir = new File(args[1]), rundir = new File(args[2]);
         final File cfgFile = new File(datadir, RemoteConfig.FILE_NAME);
         final File apk = new File(moddir, "app.apk");
+        HttpBridge.useCurl(new File(moddir, "bin/xhuskydg_helper"));
         RemoteConfig cfg = RemoteConfig.load(cfgFile);
         if (!cfg.isUsable()) {
             System.err.println("remote WebUI is off or has no credentials, not starting");

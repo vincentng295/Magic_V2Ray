@@ -2,6 +2,7 @@ package com.huskydg.magicv2ray;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.os.Build;
 import android.util.Base64;
 
 import org.json.JSONException;
@@ -9,6 +10,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,11 +28,14 @@ import java.security.cert.X509Certificate;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
@@ -93,7 +98,18 @@ final class HttpBridge {
 
     private static volatile SSLSocketFactory trustAll;
 
+    private static volatile File curlHelper;
+
     private HttpBridge() {
+    }
+
+    /** Where the helper binary with the curl applet is; every process that makes requests sets it once. */
+    static void useCurl(File helper) {
+        curlHelper = helper;
+    }
+
+    static void useCurl(Context c) {
+        useCurl(new File(c.getApplicationInfo().nativeLibraryDir, "libxhuskydg_helper.so"));
     }
 
     /** Blocking; never throws. */
@@ -151,7 +167,56 @@ final class HttpBridge {
             JSONObject headers = o.optJSONObject("headers");
             final long deadline = t0 + timeout * 1_000_000L;
 
+            boolean curl = false;
             for (int hop = 0; ; hop++) {
+                if (curl) {
+                    CurlFetch.Request q = new CurlFetch.Request();
+                    q.url = url;
+                    q.method = method;
+                    q.headers = curlHeaders(headers);
+                    q.body = payload == null ? null : new String(payload, StandardCharsets.UTF_8);
+                    q.socks = proxy == Proxy.NO_PROXY ? "" : o.optString("socks", "");
+                    q.insecure = insecure;
+                    q.checkLocal = blockLocal;
+                    q.connectTimeoutMs = connectTimeout;
+                    q.timeoutMs = (deadline - System.nanoTime()) / 1_000_000L;
+                    q.maxBytes = cap;
+                    if (q.timeoutMs <= 0) throw new SocketTimeoutException("timed out");
+                    File part = dest != null ? dest : File.createTempFile("curl", ".b");
+                    try {
+                        CurlFetch.Response a = CurlFetch.fetch(curlHelper, q, part);
+                        boolean redirect = a.status == 301 || a.status == 302 || a.status == 303
+                                || a.status == 307 || a.status == 308;
+                        if (redirect && a.location != null && !"POST".equals(method) && maxRedirects > 0) {
+                            if (hop >= maxRedirects) return fail(meta, t0, "too many redirects");
+                            url = checkedUrl(url, a.location, schemes, blockLocal, proxy != Proxy.NO_PROXY);
+                            continue;
+                        }
+                        put(meta, "status", a.status);
+                        put(meta, "finalUrl", url.toString());
+                        put(meta, "ttfbMs", (System.nanoTime() - t0) / 1_000_000L);
+                        if (a.userinfo != null && a.userinfo.length() <= 512) put(meta, "userinfo", a.userinfo);
+                        if (failOnError && a.status >= 400) {
+                            //noinspection ResultOfMethodCallIgnored
+                            part.delete();
+                            return fail(meta, t0, "HTTP " + a.status);
+                        }
+                        byte[] data = null;
+                        long size = "HEAD".equals(method) ? 0 : part.length();
+                        if (dest == null) data = "HEAD".equals(method) ? new byte[0] : readAll(part);
+                        put(meta, "size", size);
+                        put(meta, "totalMs", (System.nanoTime() - t0) / 1_000_000L);
+                        put(meta, "ok", true);
+                        String body;
+                        if (dest != null) body = dest.getPath();
+                        else if (b64) body = Base64.encodeToString(data, Base64.NO_WRAP);
+                        else body = new String(data, StandardCharsets.UTF_8);
+                        return new Reply(0, body, meta.toString());
+                    } finally {
+                        //noinspection ResultOfMethodCallIgnored
+                        if (dest == null) part.delete();
+                    }
+                }
                 HttpURLConnection c = (HttpURLConnection) url.openConnection(proxy);
                 try {
                     c.setInstanceFollowRedirects(false);
@@ -231,6 +296,11 @@ final class HttpBridge {
                     else if (b64) body = Base64.encodeToString(mem.toByteArray(), Base64.NO_WRAP);
                     else body = new String(mem.toByteArray(), StandardCharsets.UTF_8);
                     return new Reply(0, body, meta.toString());
+                } catch (SSLHandshakeException e) {
+                    // Android 9 and older: platform TLS has no 1.3. Ask curl for this URL and the rest of the chain.
+                    if (Build.VERSION.SDK_INT >= 29 || curlHelper == null || !curlHelper.canExecute()) throw e;
+                    curl = true;
+                    hop--;
                 } finally {
                     c.disconnect();
                 }
@@ -245,6 +315,32 @@ final class HttpBridge {
         } catch (JSONException e) {
             return fail(meta, t0, "bad options");
         }
+    }
+
+    /** The same headers and defaults the HttpURLConnection path sends. */
+    private static Map<String, String> curlHeaders(JSONObject headers) {
+        Map<String, String> out = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        out.put("User-Agent", DEFAULT_UA);
+        if (headers != null) {
+            Iterator<String> it = headers.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                String v = headers.optString(k, "");
+                if (!HEADER_NAME.matcher(k).matches() || v.indexOf('\r') >= 0 || v.indexOf('\n') >= 0) continue;
+                out.put(k, v);
+            }
+        }
+        return out;
+    }
+
+    private static byte[] readAll(File f) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[16 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+        return out.toByteArray();
     }
 
     private static Reply fail(JSONObject meta, long t0, String error) {
