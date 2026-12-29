@@ -127,12 +127,18 @@ need() {
 # 16 KB page devices: align the LOAD segments of every executable built here (a no-op for 32-bit ABIs).
 PAGE_LDFLAG="-Wl,-z,max-page-size=16384"
 
+# xray is dynamically linked against the device's bionic, so its NDK target must not exceed the app's minSdk
+# (app/build.gradle). With a newer target, cgo code binds to libc symbols that older Android does not export, e.g.
+# android_get_device_api_level (API 29+, used by github.com/wlynxg/anet) -> "CANNOT LINK EXECUTABLE".
+XRAY_ANDROID_API=26
+
 xray_src_hash() {
     {
         find core/xray-core -type f \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) \
             -not -path '*/.git/*' -print0 | sort -z | xargs -0 sha256sum
         go version
         echo "ldflag=${PAGE_LDFLAG}"
+        echo "android_api=${XRAY_ANDROID_API}"
     } | sha256sum | cut -d' ' -f1
 }
 
@@ -150,10 +156,10 @@ build_xray() {
     fi
     local goarch triple
     case "$arch" in
-        arm64-v8a)   goarch=arm64; triple="aarch64-linux-android31" ;;
-        armeabi-v7a) goarch=arm;   triple="armv7a-linux-androideabi31" ;;
-        x86_64)      goarch=amd64; triple="x86_64-linux-android31" ;;
-        x86)         goarch=386;   triple="i686-linux-android31" ;;
+        arm64-v8a)   goarch=arm64; triple="aarch64-linux-android${XRAY_ANDROID_API}" ;;
+        armeabi-v7a) goarch=arm;   triple="armv7a-linux-androideabi${XRAY_ANDROID_API}" ;;
+        x86_64)      goarch=amd64; triple="x86_64-linux-android${XRAY_ANDROID_API}" ;;
+        x86)         goarch=386;   triple="i686-linux-android${XRAY_ANDROID_API}" ;;
         *) echo "unknown arch: $arch" >&2; exit 1 ;;
     esac
     # GOOS=android needs external (cgo) linking, so build with the NDK clang.
