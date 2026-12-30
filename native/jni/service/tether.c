@@ -424,7 +424,13 @@ static void routes_sync(void)
 {
     rt_t cur[MAX_RT];
     int n = collect_routes(cur, MAX_RT);
-    if (n == g_nrt && !memcmp(cur, g_rt, (size_t)n * sizeof *cur)) return;
+    if (n == g_nrt && !memcmp(cur, g_rt, (size_t)n * sizeof *cur)) {
+        /* The kernel may have dropped them on a link / address flap that ended with the same subnet:
+         * NLM_F_REPLACE puts them back without flushing. */
+        for (int i = 0; i < n; i++)
+            (void)nl_route_add_net(cur[i].fam, REPLY_TABLE, cur[i].dev, cur[i].addr, cur[i].plen);
+        return;
+    }
     nl_route_flush_table(AF_INET, REPLY_TABLE);
     nl_route_flush_table(AF_INET6, REPLY_TABLE);
     for (int i = 0; i < n; i++) {
