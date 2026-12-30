@@ -1,43 +1,10 @@
-# Magic V2Ray v8.1.3 Release Notes
+# Magic V2Ray v8.1.4 Release Notes
 
-Patches for Magic V2Ray v8.1.1:
-
-- **SOCKS, HTTP and Shadowsocks nodes start again with the new Xray-core format.** Their settings are now flat (no `settings.servers`), and the hotspot proxy bridge uses the same format. Reselect your node after updating. Hand-written JSON configs that still use `settings.servers` need to be updated.
-- **Hysteria2 `user:pass` links.** The password is no longer dropped.
-- **MUX works again with the new Xray-core format.** It is now set with `settings.multiplex`, for VLESS and VMess only. With XTLS Vision, only UDP is multiplexed. Hand-written JSON configs that still use `"mux"` need to be updated.
-- **Apply proxy on (non-root mode).** Xray now keeps running on the unselected network, so its local inbounds stay usable there. The device's traffic still goes out directly. Xray restarts when you switch networks.
-
-# Magic V2Ray v8.1.1 Release Notes
-
-## New
-
-- **Linux server version (amd64 / arm64).** Run Magic V2Ray as a systemd service and manage it from a browser.
-  - `install.sh` installs, updates and uninstalls it; the `mv2` command shows the status and panel addresses and sets a custom user name and password (`mv2 help` lists everything).
-  - Password-protected panel, with optional HTTPS (`--tls`) or local-only access (`--local`). The default is plain HTTP on all interfaces, so use one of these options or a VPN on untrusted networks.
-  - Connections to the server stay outside the tunnel.
-- **Remember me** on the remote WebUI login page. It saves the user name and password in that browser, so use it only on your own device.
-- **IPv6 for hotspot clients (root mode).** With **Advertise IPv6 to apps** and **Allow tether from proxy** on, devices connected to the hotspot also get a decoy IPv6 address while the upstream network has no IPv6. It is withdrawn once real IPv6 is available or routing stops.
-- **Server test popup setting.** A new option in App settings opens the detailed log after testing a category (TCPing, Check HTTP, Check IP). It is off by default, so results now appear only next to each node.
-
-## Windows & Linux
-
-- System DNS servers are discovered automatically.
-- **Upstream network interface** can be selected. On Linux, tethering through the proxy can also be turned off.
-- With IPv6 disabled, IPv6 traffic is now dropped by the TUN.
-- Android-only settings are hidden.
-- The app version is shown correctly.
-
-## Improvements
-
-- Direct routing connects to the original IP when the domain was only sniffed from it.
-- Direct and Proxy DNS servers are now used for app queries and routing lookups only; outbound server names are left to the outbound DNS servers.
-- Node and category menus open in a centered, scrollable overlay.
-- Section headers stay visible while scrolling, with Save / Apply buttons moved into them. Exclude Apps controls moved there too.
-
-## Fixes
-
-- With the remote WebUI enabled, hotspot clients' traffic to the same port on other servers no longer bypasses the proxy.
-- TPROXY engine: the remote WebUI bypass no longer catches Xray's replies to apps when a server uses the same port.
+- **Xray-core on Android 9 and older.** Xray is now built for Android API 26, so it no longer links against system symbols that are missing on these versions (`CANNOT LINK EXECUTABLE`).
+- **TLS 1.3-only servers on Android 9 and older.** When the system TLS handshake fails, in-app requests such as subscription updates now retry with the bundled curl.
+- **Unsaved changes in the node editor.** Pressing Back now asks whether to save, discard or keep editing.
+- **Back navigation.** Going Back right after one window closes and another opens (for example menu → Edit) no longer leaves the WebUI unexpectedly.
+- **Decoy.** TLS ClientHello splitting is improved, with configurable TLS record cuts. Hop measurement and TTL caching adapt better, silent connection failures are detected, and resend and WinDivert recovery are improved on Windows.
 
 ---
 
