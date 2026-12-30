@@ -449,7 +449,7 @@ static void tp_reply_sync(const tp_dyn_t *d)
     nl_route_flush_table(AF_INET6, TP_REPLY_TABLE);
     bool have4 = false, have6 = false;
     for (int i = 0; i < d->nrt; i++) {
-        if (d->rt[i].fam == AF_INET6 && !g_tp_ipv6) continue;
+        if (d->rt[i].fam == AF_INET6 && !g_tp_have6) continue;   /* v6 DNS is intercepted even with IPv6 off */
         if (nl_route_add_net(d->rt[i].fam, TP_REPLY_TABLE, d->rt[i].dev, d->rt[i].net, d->rt[i].plen) == 0) {
             if (d->rt[i].fam == AF_INET) have4 = true;
             else have6 = true;
@@ -739,6 +739,15 @@ static void add_v6_block_filter(ipt_tx *t, const tp_policy *p, bool dns6_tproxie
     NOP(ipt_insert(t, "FORWARD", 1, &jfwd));
 }
 
+/* NLM_F_REPLACE: idempotent, restores missing routes without flushing the table (no gap for live flows). */
+static void tp_reply_ensure(const tp_dyn_t *d)
+{
+    for (int i = 0; i < d->nrt; i++) {
+        if (d->rt[i].fam == AF_INET6 && !g_tp_have6) continue;   /* v6 DNS is intercepted even with IPv6 off */
+        NOP(nl_route_add_net(d->rt[i].fam, TP_REPLY_TABLE, d->rt[i].dev, d->rt[i].net, d->rt[i].plen));
+    }
+}
+
 /* ====================================== live address / hotspot monitor === */
 
 static void refresh_dynamic_locked(void)
@@ -770,7 +779,12 @@ static void refresh_dynamic_locked(void)
             if (rc < 0) log_msg("tproxy: v6 dynamic sync failed: %s", strerror(-rc));
         }
     }
-    if (g_tp_tether && rt_changed) tp_reply_sync(&cur);
+    /* The kernel drops a device's routes in every table when the link goes down or loses its address, but keeps
+     * the rule. A hotspot restart that ends with the same subnet looks unchanged here, so re-assert them. */
+    if (g_tp_tether) {
+        if (rt_changed) tp_reply_sync(&cur);
+        else tp_reply_ensure(&cur);
+    }
     if (hs_changed && g_tp_icmp) {
         for (int i = 0; i < g_dyn.nhs; i++) fake_icmp_hs_iface(g_dyn.hs[i], g_tp_ipv6, false);
         for (int i = 0; i < cur.nhs; i++) fake_icmp_hs_iface(cur.hs[i], g_tp_ipv6, true);
