@@ -205,6 +205,16 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Android 8..10: needed to write the update APK to /sdcard/Download. True when a dialog was opened. */
+    static boolean askDownloadsPermission() {
+        final MainActivity a = current;
+        if (a == null || android.os.Build.VERSION.SDK_INT >= 30) return false;
+        final String p = android.Manifest.permission.WRITE_EXTERNAL_STORAGE;
+        if (a.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+        a.runOnUiThread(() -> a.requestPermissions(new String[]{p}, 38));
+        return true;
+    }
+
     /** Progress / result of the in-app update (ApkInstaller): window.mvApkInstall(json). */
     static void apkEvent(final String json) {
         final MainActivity a = current;

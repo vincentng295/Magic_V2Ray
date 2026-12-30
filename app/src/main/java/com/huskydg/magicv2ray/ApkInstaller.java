@@ -10,6 +10,7 @@ import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.provider.Settings;
 
 import org.json.JSONException;
@@ -30,8 +31,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * In-app update: downloads the new APK into the app cache (cacheDir/updates/update.apk) and installs it with
- * {@link PackageInstaller}, without opening a browser. The download goes through the engine's SOCKS inbound while
+ * In-app update: downloads the new APK to /sdcard/Download/MagicV2Ray-&lt;versionCode&gt;.apk (app cache only when
+ * shared storage is not writable) and installs it with {@link PackageInstaller}, without opening a browser. The download goes through the engine's SOCKS inbound while
  * the proxy runs ({@link LocalProxy}) and falls back to a direct connection.
  *
  * The address is NOT taken from the WebUI: it is read from the last good update check (see
@@ -53,7 +54,6 @@ final class ApkInstaller {
     static final String ACTION_RESULT = "com.huskydg.magicv2ray.action.APK_INSTALL_RESULT";
 
     private static final String DIR = "updates";
-    private static final String FILE = "update.apk";
     private static final long MAX_BYTES = 300L * 1024 * 1024;
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 30_000;
@@ -64,6 +64,8 @@ final class ApkInstaller {
     private static volatile boolean cancelled;
     /** The user was sent to the "install unknown apps" screen: continue when the app comes back. */
     private static volatile boolean awaitingPermission;
+    /** The storage permission is asked once; after a refusal the app cache is used. */
+    private static volatile boolean askedStorage;
 
     private ApkInstaller() {
     }
@@ -136,11 +138,21 @@ final class ApkInstaller {
         final String[] urls = UpdateChecker.apkUrls(app);
         if (urls.length == 0) throw new IOException("no download address, check for updates first");
         final long expectedCode = UpdateChecker.lastVersionCode(app);
+        if (!askedStorage && MainActivity.askDownloadsPermission()) {
+            askedStorage = true;
+            awaitingPermission = true;       // onResume (dialog closed) starts again
+            emit("need_permission", 0, 0, 0, null, null);
+            return;
+        }
 
-        File dir = new File(app.getCacheDir(), DIR);
-        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create cache folder");
-        File apk = new File(dir, FILE);
-        File part = new File(dir, FILE + ".part");
+        File dir = targetDir(app);
+        String name = "MagicV2Ray-" + expectedCode + ".apk";
+        File apk = new File(dir, name);
+        // left by a previous installation of the app: it is not ours to overwrite on scoped storage
+        if (apk.exists() && !apk.canWrite() && verify(app, apk, expectedCode) != null) {
+            apk = new File(dir, "MagicV2Ray-" + expectedCode + "-" + System.currentTimeMillis() + ".apk");
+        }
+        File part = new File(dir, apk.getName() + ".part");
 
         // A file from an earlier try (e.g. the permission screen in between) is reused when it is the right one.
         if (apk.isFile() && verify(app, apk, expectedCode) == null) {
@@ -244,6 +256,24 @@ final class ApkInstaller {
         return out;
     }
 
+    // ------------------------------------------------------------------ target folder
+
+    /** /sdcard/Download when a file can really be created there, else the app cache. */
+    private static File targetDir(Context app) throws IOException {
+        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        try {
+            if (dir.isDirectory() || dir.mkdirs()) {
+                File probe = File.createTempFile("mv2r", ".tmp", dir);
+                probe.delete();
+                return dir;
+            }
+        } catch (IOException | SecurityException ignored) {
+        }
+        File cache = new File(app.getCacheDir(), DIR);
+        if (!cache.isDirectory() && !cache.mkdirs()) throw new IOException("cannot create cache folder");
+        return cache;
+    }
+
     // ------------------------------------------------------------------ verify
 
     /** Returns null when the file may be installed, else the reason. */
@@ -253,13 +283,16 @@ final class ApkInstaller {
             PackageManager pm = c.getPackageManager();
             int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
             PackageInfo ai = pm.getPackageArchiveInfo(f.getAbsolutePath(), flags);
+            // some ROMs (MIUI) fail the whole parse when certificates are requested
+            if (ai == null) ai = pm.getPackageArchiveInfo(f.getAbsolutePath(), 0);
             if (ai == null) return "the downloaded file is not a valid APK";
             if (!c.getPackageName().equals(ai.packageName)) return "the APK is for another app (" + ai.packageName + ")";
             PackageInfo me = pm.getPackageInfo(c.getPackageName(), flags);
             long code = codeOf(ai);
             if (code < codeOf(me)) return "the APK is older than the installed version";
             if (expectedCode > 0 && code != expectedCode) return "the APK version (" + code + ") is not the announced one (" + expectedCode + ")";
-            if (!sameSigner(ai, me)) return "the APK is signed with a different key than the installed app";
+            // Unreadable certificates are not a mismatch: PackageInstaller enforces the signature anyway.
+            if (hasSigner(ai) && hasSigner(me) && !sameSigner(ai, me)) return "the APK is signed with a different key than the installed app";
             return null;
         } catch (PackageManager.NameNotFoundException | RuntimeException e) {
             return "cannot verify the APK: " + message(e);
@@ -269,6 +302,17 @@ final class ApkInstaller {
     @SuppressWarnings("deprecation")
     private static long codeOf(PackageInfo p) {
         return Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean hasSigner(PackageInfo p) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            SigningInfo s = p.signingInfo;
+            if (s == null) return false;
+            Signature[] c = s.getApkContentsSigners();
+            return c != null && c.length > 0;
+        }
+        return p.signatures != null && p.signatures.length > 0;
     }
 
     @SuppressWarnings("deprecation")

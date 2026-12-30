@@ -19,8 +19,13 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- In-app update: install the downloaded APK through PackageInstaller (ApkInstaller). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- In-app update on Android 8..10: download the APK straight into /sdcard/Download (11+ needs no permission). -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <application
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:allowBackup="false"
         android:extractNativeLibs="true"
