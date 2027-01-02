@@ -41,6 +41,7 @@
             setCls(tabs[i], 'mg-right', tabs[i] === right);
             setCls(tabs[i], 'mg-full', tabs[i] === full);
         }
+        setCls(document.querySelector('.container > header'), 'mg-full', !!full);   // header spans the full width with its page
         var rows = document.querySelectorAll('.mg-hub-row');
         for (var j = 0; j < rows.length; j++) rows[j].classList.toggle('selected', split && rows[j].getAttribute('data-tab') === id);
         // The Log panel beside the Dashboard needs the same live refresh the Log tab has.
