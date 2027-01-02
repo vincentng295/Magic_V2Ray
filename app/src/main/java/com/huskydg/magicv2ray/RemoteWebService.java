@@ -142,6 +142,19 @@ public final class RemoteWebService extends Service {
         @Override public void probeStop(String handle) { probes.stop(handle); }
         @Override public boolean probeSocks(String addr) { return probes.hasSocks(addr); }
 
+        @Override
+        public byte[] exportLogs(String webFilesJson) {
+            try {
+                // the process may have been started by this service alone
+                RootShell.setNonRoot(true);
+                RootShell.init(ctx);
+                return LogExporter.buildForRemote(ctx, webFilesJson);
+            } catch (java.io.IOException | RuntimeException e) {
+                android.util.Log.w("RemoteWebService", "cannot export the logs", e);
+                return null;
+            }
+        }
+
         @Override public String mode() { return "nonroot"; }
         @Override public File moddir() { return NonRootEnv.moddir(ctx); }
         @Override public File datadir() { return NonRootEnv.datadir(ctx); }

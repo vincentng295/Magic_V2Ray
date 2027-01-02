@@ -461,6 +461,7 @@ Jobs: shell (dash/shellcheck), native compile + iptables tests, web UI (syntax, 
 * **Runtime dir** `/mnt/runtime/magicv2ray` is recreated on every service start; never store persistent state there.
 * **Counters survive table commits** in `ipt.c` via `IPT_SO_SET_ADD_COUNTERS`; keep that invariant when touching table replacement.
 * **Tethering offload** in hardware bypasses netfilter, so traffic counters can under-report; the `H` interface line exposes it.
+* **Log export over the remote WebUI:** `POST /api/logs/export` returns the zip as a browser download, without `app.log`. In root mode `LogExporter.buildForDaemon` runs in the daemon, which has no `Context`.
 * **Remote WebUI is deliberately locked down:** auth required, PBKDF2 hash, CSRF, strict CSP, typed endpoints only. Do not add generic exec/file endpoints.
 * Fork-specific Xray behavior lives in the `huskydg/xhuskydg` branch; changing `core/xray-core` changes the verified SHA-256 and rebuilds the helper.
 

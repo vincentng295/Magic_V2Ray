@@ -32,6 +32,8 @@ public class RemoteWebTest {
         public File rundir() { return new File(dd, "run"); }
         public Result proxy(String v) { calls.add("proxy:" + v); return new Result(v.equals("status") ? 0 : 0, v.equals("status") ? "running\n" : "ok\n", ""); }
         public Result traffic(String v) { calls.add("traffic:" + v); return new Result(0, "", ""); }
+        volatile String lastExport;
+        public byte[] exportLogs(String files) { lastExport = files; return "PK-zip".getBytes(); }
         public String addrInfo() { return "1: lo inet 127.0.0.1/8"; }
         public String socksLoopback() { return "127.17.1.3:808"; }
         public void onConfigChanged() { calls.add("cfgchanged"); }
@@ -201,6 +203,12 @@ public class RemoteWebTest {
         check("PUT config", r.statusCode() == 200 && new String(Files.readAllBytes(new File(dd, "config.v3.json").toPath())).equals("{\"a\":1}"));
         r = req("GET", "/api/files/config", null, ck, null, null);
         check("GET config", jstr(r.body(), "content").equals("{\"a\":1}"));
+        r = req("POST", "/api/logs/export", "{\"files\":{\"settings.txt\":\"s\",\"app.log\":\"x\"}}", ck, csrf, null);
+        check("log export is a zip", r.statusCode() == 200 && r.body().equals("PK-zip")
+                && r.headers().firstValue("content-type").orElse("").equals("application/zip"));
+        check("log export keeps only the page's files", stub.lastExport.contains("settings.txt") && !stub.lastExport.contains("app.log"));
+        check("log export needs csrf", req("POST", "/api/logs/export", "{\"files\":{}}", ck, null, null).statusCode() == 403);
+        check("log export needs files", req("POST", "/api/logs/export", "{}", ck, csrf, null).statusCode() == 400);
         check("PUT unknown key", req("PUT", "/api/files/passwd", "{\"content\":\"x\"}", ck, csrf, null).statusCode() == 404);
         check("PUT traversal key", req("PUT", "/api/files/..%2f..%2fetc%2fcron", "{\"content\":\"x\"}", ck, csrf, null).statusCode() == 404);
         check("PUT NUL refused", req("PUT", "/api/files/hosts", "{\"content\":\"a\\u0000b\"}", ck, csrf, null).statusCode() == 400);

@@ -57,6 +57,7 @@ final class RootShell {
 
     private static final AtomicLong SEQ = new AtomicLong();
     private static Context appContext;
+    private static File daemonDir;              // script directory of a process without a Context
     private static volatile boolean nonRoot;    // non-root mode: scripts run as the app's own user
 
     private static final Object LOCK = new Object();        // guards idle + open
@@ -69,6 +70,15 @@ final class RootShell {
 
     static synchronized void init(Context ctx) {
         appContext = ctx.getApplicationContext();
+    }
+
+    /**
+     * For the remote WebUI daemon (bare app_process, already root, no Context): scripts run directly as this
+     * process' user, no libsu, and are staged in {@code dir}.
+     */
+    static synchronized void initDaemon(File dir) {
+        daemonDir = dir;
+        nonRoot = true;
     }
 
     /** Single-quotes a value for POSIX sh. */
@@ -100,7 +110,7 @@ final class RootShell {
 
     /** Runs a script as root. timeoutMs <= 0 means no timeout. */
     static Result run(String script, long timeoutMs) {
-        File dir = new File(appContext.getCacheDir(), "sh");
+        File dir = new File(daemonDir != null ? daemonDir : appContext.getCacheDir(), "sh");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         long n = SEQ.incrementAndGet();

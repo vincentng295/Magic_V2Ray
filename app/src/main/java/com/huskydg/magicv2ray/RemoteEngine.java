@@ -136,6 +136,17 @@ interface RemoteEngine {
         f.setWritable(true, true);
     }
 
+    /**
+     * "Export app logs": the zip (without app.log) built from the WebUI's own files plus the device's logs; null =
+     * failed. The default is for the root daemon and reaches {@code LogExporter} by name (it needs Android).
+     */
+    default byte[] exportLogs(String webFilesJson) {
+        Object o = RemoteReflect.call("LogExporter", "buildForDaemon",
+                new Class<?>[]{File.class, File.class, File.class, String.class},
+                moddir(), datadir(), rundir(), webFilesJson);
+        return o instanceof byte[] ? (byte[]) o : null;
+    }
+
     // ---- node probes (Check HTTP / Check IP): a throw-away xray per node, root mode only
 
     /**

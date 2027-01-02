@@ -18,6 +18,13 @@
             '#nonroot-notice', '#btn-log-export', '.root-only-note', '[data-tab="tab-access"]']).join(',') + '{display:none !important}';
         document.head.appendChild(style);
     }
+    // "Export app logs" is a browser download here and has no app.log: say so
+    var desc = document.querySelector('[data-i18n="desc_export_logs"]');
+    if (desc) {
+        desc.setAttribute('data-i18n', 'desc_export_logs_remote');
+        if (typeof t === 'function') desc.textContent = t('desc_export_logs_remote');
+    }
+
     window.writeFileB64 = function (path, content, callback) {
         var cb = callback || function () { };
         var key = window.MV_REMOTE.fileKey(String(path));

@@ -36,6 +36,7 @@ import java.util.regex.Pattern;
  *   GET  /api/apps, GET /api/app/icon/{package}                   installed apps for the pickers
  *   GET|PUT|DELETE /api/files/{key}   key in {@link #FILES}        PUT {"content":".."}
  *   GET  /api/log?src=service|xray&lines=N,  DELETE /api/log?src=xray
+ *   POST /api/logs/export      {"files":{"settings.txt":"..",..}} -> application/zip (logs, no app.log)
  *   GET  /api/latency                                              -> latest probe of the latency monitor (root)
  *   GET  /api/traffic                                              -> raw snapshot of the Traffic Monitor
  *   POST /api/traffic          {"verb":"traffic_block","args":["aa:bb:cc:dd:ee:ff"]}
@@ -155,6 +156,7 @@ final class RemoteApi {
                 RemoteEngine.Result x = engine.xrayLogClear();
                 return Resp.json(200, MiniJson.obj("ok", x.code == 0, "error", x.err));
             }
+            if ("/api/logs/export".equals(path) && "POST".equals(r.method)) return exportLogs(r);
             if ("/api/latency".equals(path) && "GET".equals(r.method)) return latency();
             if ("/api/traffic".equals(path)) return traffic(r);
             if ("/api/net/addr".equals(path) && "GET".equals(r.method)) {
@@ -352,6 +354,27 @@ final class RemoteApi {
             count++;
         }
         return Resp.json(200, MiniJson.obj("ok", true, "text", text.substring(i < 0 ? 0 : i + 1)));
+    }
+
+    /** The only files the page may add to the export (exportlogs.js builds them). */
+    private static final String[] EXPORT_WEB_FILES = {"settings.txt", "config.txt", "session.txt"};
+    private final java.util.concurrent.Semaphore exportSlot = new java.util.concurrent.Semaphore(1);
+
+    private Resp exportLogs(Req r) throws MiniJson.ParseException {
+        Object files = MiniJson.parseObject(r.body).get("files");
+        if (!(files instanceof Map)) return Resp.error(400, "files (object) required");
+        Map<String, Object> keep = new LinkedHashMap<>();
+        for (String name : EXPORT_WEB_FILES) {
+            Object text = ((Map<?, ?>) files).get(name);
+            if (text instanceof String) keep.put(name, text);
+        }
+        if (!exportSlot.tryAcquire()) return Resp.error(429, "an export is already running");
+        try {
+            byte[] zip = engine.exportLogs(MiniJson.write(keep));
+            return zip == null ? Resp.error(500, "cannot collect the logs") : Resp.bytes("application/zip", zip);
+        } finally {
+            exportSlot.release();
+        }
     }
 
     /** Root mode: keeps the service's latency probe alive (heartbeat) and returns its latest result. */

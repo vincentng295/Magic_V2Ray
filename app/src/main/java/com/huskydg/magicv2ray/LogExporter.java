@@ -56,6 +56,9 @@ import java.util.zip.ZipOutputStream;
  * Anything that looks like a UUID is replaced with "xxxxx" in every file. The zip is
  * saved to Download/MagicV2Ray (MediaStore, no permission needed on Android 10+); older
  * versions fall back to the system "save as" dialog (see MainActivity.saveZipFile).
+ *
+ * The remote WebUI gets the same zip as a browser download, without app.log. In root mode it is built
+ * by the {@link RemoteWebMain} daemon, which has no Context: everything that needs one is left out.
  */
 final class LogExporter {
 
@@ -83,11 +86,53 @@ final class LogExporter {
 
     /** @param webFiles JSON object name -> text for the files the WebUI builds itself. */
     static File build(Context c, String webFiles) throws IOException {
+        return build(c, webFiles, new File(c.getCacheDir(), "export"), true);
+    }
+
+    /** The zip for the remote WebUI served by the app itself (non-root): no app.log. */
+    static synchronized byte[] buildForRemote(Context c, String webFiles) throws IOException {
+        // its own directory: build() empties it, and the in-app "save as" dialog may still hold a zip
+        return readAndDelete(build(c, webFiles, new File(c.getCacheDir(), "export-remote"), false));
+    }
+
+    /**
+     * The zip for the remote WebUI daemon (root mode, no Context). Called by name from
+     * {@link RemoteEngine#exportLogs}; null = failed (the reason goes to stderr).
+     */
+    static synchronized byte[] buildForDaemon(File moddir, File datadir, File rundir, String webFiles) {
+        try {
+            File work = new File(rundir, "export");
+            //noinspection ResultOfMethodCallIgnored
+            work.mkdirs();
+            RootShell.initDaemon(work);
+            return readAndDelete(build(null, false, datadir.getPath(), rundir.getParent(), moddir.getPath(),
+                    webFiles, work, false));
+        } catch (IOException | RuntimeException e) {
+            System.err.println("cannot export the logs: " + e);
+            return null;
+        }
+    }
+
+    private static byte[] readAndDelete(File zip) throws IOException {
+        try {
+            return java.nio.file.Files.readAllBytes(zip.toPath());
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            zip.delete();
+        }
+    }
+
+    private static File build(Context c, String webFiles, File dir, boolean withAppLog) throws IOException {
         final boolean nonRoot = RunMode.isNonRoot(c);
         final String datadir = nonRoot ? NonRootEnv.datadir(c).getPath() : ModuleInstaller.DATADIR;
         final String stubdir = nonRoot ? NonRootEnv.stubdir(c).getPath() : ModuleInstaller.STUB_DIR;
         final String moddir = nonRoot ? NonRootEnv.moddir(c).getPath() : ModuleInstaller.MODDIR;
+        return build(c, nonRoot, datadir, stubdir, moddir, webFiles, dir, withAppLog);
+    }
 
+    /** {@code c} is null in the root daemon. */
+    private static File build(Context c, boolean nonRoot, String datadir, String stubdir, String moddir,
+                              String webFiles, File dir, boolean withAppLog) throws IOException {
         LinkedHashMap<String, String> entries = new LinkedHashMap<>();
 
         // 1. files composed by the WebUI (settings.txt, config.txt)
@@ -104,7 +149,7 @@ final class LogExporter {
 
         // 2. everything the app can see on its own
         entries.put("deviceinfo.txt", deviceInfo(c, nonRoot, datadir, moddir));
-        entries.put("app.log", appLog());
+        if (withAppLog) entries.put("app.log", appLog());
         // Root mode: Xray's output only lives in the service's ring buffer, so it has to be
         // dumped with `proxy_control log_read`. Non-root: the VpnService appends it to a plain file.
         entries.put("xray.log", nonRoot ? tailFile(stubdir + "/logs/xray.log") : xrayLogFromService(moddir, stubdir));
@@ -117,16 +162,19 @@ final class LogExporter {
             entries.put("hotspot.log", tailFile(stubdir + "/logs/hotspot.log"));
         }
         // While another app's session runs, the engine uses the session's own config (override dir), not the user's.
-        final boolean session = ExternalSession.isActive(c);
-        final String cfgDir = session ? ExternalSession.overrideDir(c) : datadir;
+        // Without a Context the override config itself is the sign of a session (as in the service, xray.c).
+        final String overrideDir = c == null ? stubdir + "/run/override" : ExternalSession.overrideDir(c);
+        final boolean session = c == null ? new File(overrideDir, "config.v3.json").isFile() : ExternalSession.isActive(c);
+        final String cfgDir = session ? overrideDir : datadir;
         if (session) {
-            entries.putIfAbsent("session.txt", sessionInfo(c, cfgDir));
+            entries.putIfAbsent("session.txt", c == null
+                    ? "An external session is running: config.json is the session's config, not the user's own.\n"
+                    : sessionInfo(c, cfgDir));
         }
         entries.put("config.json", configJson(cfgDir + "/config.v3.json"));
         entries.put("network.txt", networkInfo(nonRoot, datadir, stubdir));
 
         // 3. zip it
-        File dir = new File(c.getCacheDir(), "export");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         File[] old = dir.listFiles();
@@ -324,7 +372,7 @@ final class LogExporter {
         line(sb, "SoC", firstNonEmpty(props, "ro.soc.manufacturer") + " " + firstNonEmpty(props, "ro.soc.model")
                 + " (platform " + firstNonEmpty(props, "ro.board.platform") + ")");
         line(sb, "CPU ABIs", Arrays.toString(Build.SUPPORTED_ABIS));
-        try {
+        if (c != null) try {
             ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
             ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
             if (am != null) {
@@ -334,8 +382,10 @@ final class LogExporter {
             }
         } catch (RuntimeException ignored) {
         }
-        android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
-        line(sb, "Screen", dm.widthPixels + "x" + dm.heightPixels + " @" + dm.densityDpi + "dpi");
+        if (c != null) {
+            android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
+            line(sb, "Screen", dm.widthPixels + "x" + dm.heightPixels + " @" + dm.densityDpi + "dpi");
+        }
         line(sb, "Locale / time zone", Locale.getDefault().toLanguageTag() + " / " + TimeZone.getDefault().getID());
 
         // ---- android
@@ -354,21 +404,9 @@ final class LogExporter {
             if (v != null && !v.isEmpty()) line(sb, k, v);
         }
 
-        // ---- app
+        // ---- app (the root daemon has no Context: the version is in the module.prop section below)
         sb.append("\n== App ==\n");
-        try {
-            PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
-            line(sb, "Package", c.getPackageName());
-            line(sb, "Version", pi.versionName + " (" + pi.versionCode + ")");
-            line(sb, "Installer", String.valueOf(c.getPackageManager().getInstallerPackageName(c.getPackageName())));
-        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
-            line(sb, "Package", c.getPackageName());
-        }
-        try {
-            PackageInfo wv = WebView.getCurrentWebViewPackage();
-            if (wv != null) line(sb, "WebView", wv.packageName + " " + wv.versionName);
-        } catch (RuntimeException ignored) {
-        }
+        if (c != null) appDetails(c, sb);
         line(sb, "Run mode", nonRoot ? (RunMode.isProxyOnly(c) ? "Proxy only" : "Non-root (VpnService)") : "Root (iptables / policy routing)");
 
         // ---- system tools (run as root in root mode, as the app otherwise)
@@ -398,6 +436,22 @@ final class LogExporter {
             sb.append('[').append(e.getKey()).append("]: [").append(e.getValue()).append("]\n");
         }
         return sb.toString();
+    }
+
+    private static void appDetails(Context c, StringBuilder sb) {
+        try {
+            PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            line(sb, "Package", c.getPackageName());
+            line(sb, "Version", pi.versionName + " (" + pi.versionCode + ")");
+            line(sb, "Installer", String.valueOf(c.getPackageManager().getInstallerPackageName(c.getPackageName())));
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            line(sb, "Package", c.getPackageName());
+        }
+        try {
+            PackageInfo wv = WebView.getCurrentWebViewPackage();
+            if (wv != null) line(sb, "WebView", wv.packageName + " " + wv.versionName);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     /** Runs a script (root in root mode) and returns its stdout, never null. */

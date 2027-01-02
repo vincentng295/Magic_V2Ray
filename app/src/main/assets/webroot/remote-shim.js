@@ -165,8 +165,8 @@
                     })();
                 });
             }],
-        // cat <file> 2>/dev/null || echo <fallback>
-        [new RegExp("^cat\\s+(" + WORD + ")\\s+2>/dev/null\\s*\\|\\|\\s*echo\\s*(" + WORD + "?)\\s*$"),
+        // cat <file> 2>/dev/null [|| echo <fallback>]
+        [new RegExp("^cat\\s+(" + WORD + ")\\s+2>/dev/null(?:\\s*\\|\\|\\s*echo\\s*(" + WORD + "?))?\\s*$"),
             function (m, cb) {
                 var key = fileKey(unq(m[1])), fb = m[2] ? unq(m[2]) : '';
                 if (!key) return finish(cb, NOPE, '', 'not allowed');
@@ -325,6 +325,51 @@
         inp.click();
     }
 
+    // ksu.exportLogs(filesJson, callbackName): the device builds the zip and the browser downloads it.
+    // Callback: (0, fileName, '') | (1, '', reason).
+    function exportLogs(filesJson, cbId) {
+        var cb = window[cbId];
+        if (typeof cb !== 'function') return;
+        var fail = function (why) { cb(1, '', String(why)); };
+        var files;
+        try { files = JSON.parse(filesJson || '{}'); } catch (e) { return fail('bad files'); }
+        var x = new XMLHttpRequest();
+        x.open('POST', '/api/logs/export', true);
+        x.setRequestHeader('Content-Type', 'application/json');
+        var c = csrf();
+        if (c) x.setRequestHeader('X-MV-CSRF', c);
+        x.responseType = 'blob';
+        x.timeout = 180000;                       // several shell commands run on the device
+        x.onerror = function () { fail('network error'); };
+        x.ontimeout = function () { fail('timeout'); };
+        x.onabort = function () { fail('aborted'); };
+        x.onload = function () {
+            if (x.status === 401) { location.replace('/login.html'); return; }
+            if (x.status === 200) return save(x.response);
+            var fr = new FileReader();            // an error reply is JSON inside the blob
+            fr.onload = function () {
+                var why = 'HTTP ' + x.status;
+                try { why = JSON.parse(fr.result).error || why; } catch (e) { /* keep the status */ }
+                fail(why);
+            };
+            fr.readAsText(x.response);
+        };
+        function save(blob) {
+            var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+            var name = 'MagicV2Ray_logs_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' +
+                p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.zip';
+            var url = URL.createObjectURL(blob), a = document.createElement('a');
+            a.href = url;
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+            cb(0, name, '');
+        }
+        x.send(JSON.stringify({ files: files }));
+    }
+
     // Installed apps for the pickers (Exclude apps, routing rules by app): one synchronous request, kept for the page's life.
     var appsCache = null;
     function apps() {
@@ -366,6 +411,8 @@
         httpRequest: httpRequest,
         httpDownload: httpDownload,
         importGeoFile: importGeoFile,
+        // the desktop backend has no such endpoint
+        exportLogs: info.platform === 'pc' ? undefined : exportLogs,
         mode: function () { return info.mode; },
         moddir: function () { return MOD; },
         datadir: function () { return DATA; },
