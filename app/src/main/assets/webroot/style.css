@@ -793,9 +793,14 @@ textarea::placeholder { color: var(--md-outline); }
     color: var(--md-on-surface-variant);
     margin-top: 2px;
     font-family: var(--md-font-mono);
-    white-space: nowrap;
+    /* Node address: wrap to at most 2 lines, then "…" (long hosts / IPv6 have no spaces to break at). */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    flex: none;
     overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
 }
 
 /* ===== Category Menu ===== */
@@ -4031,10 +4036,12 @@ html[data-ui="bottombar"] .dash-card { border-radius: 20px; }
     html[data-ui="bottombar"] header.mg-full > .control-actions { grid-column: 2; grid-row: 2; margin: 0; }
 }
 
-/* Wide Home: every node is its own bordered card. 2 per row by default (about 1:1), 4 per row on wide (16:9) screens */
+/* Wide Home: every node is its own bordered card. As many per row as fit at 260px or wider, never more than 4.
+   CSS px already follow the screen density (and the app DPI setting), so a phone in landscape gets 2-3, a desktop 4. */
 @media (orientation: landscape) and (max-height: 600px), (min-width: 900px) {
     html[data-ui="bottombar"] #tab-dashboard .nodes-list:not([style*="display: none"]) {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));   /* old WebView without max() */
+        grid-template-columns: repeat(auto-fill, minmax(max(260px, (100% - 30px) / 4), 1fr));
         gap: 10px;
         padding: 12px;
     }
@@ -4049,11 +4056,5 @@ html[data-ui="bottombar"] .dash-card { border-radius: 20px; }
     html[data-ui="bottombar"] #tab-dashboard .nodes-list .config-item.selected {
         border-color: var(--md-primary);
         box-shadow: inset 0 0 0 1px var(--md-primary);
-    }
-}
-@media ((orientation: landscape) and (max-height: 600px)) and (min-aspect-ratio: 14/10),
-       (min-width: 900px) and (min-aspect-ratio: 14/10) {
-    html[data-ui="bottombar"] #tab-dashboard .nodes-list:not([style*="display: none"]) {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 }
