@@ -64,6 +64,16 @@
             try { window.ksu.applyUiScale(); } catch (e) { /* host without applyUiScale */ }
         });
     }
+    // ---- app interface (classic menu / bottom bar): the screen is restarted so the layout is built fresh
+    var uiSel = $('app-ui');
+    if (uiSel) {
+        uiSel.value = T.get().ui;
+        uiSel.addEventListener('change', function () {
+            T.set({ ui: uiSel.value });
+            try { if (window.ksu && typeof window.ksu.applyUiScale === 'function') { window.ksu.applyUiScale(); return; } } catch (e) { /* fall through */ }
+            location.reload();
+        });
+    }
     var testLog = $('app-test-log');
     testLog.checked = !!T.get().testLog;
     testLog.addEventListener('change', function () { T.set({ testLog: testLog.checked }); });

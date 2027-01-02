@@ -322,7 +322,7 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 | `excludeapps.js` | Exclude Apps tab (draft → commit, writes `excludelist.txt`) |
 | `settingsio.js` | Backup & restore by scope (nodes, traffic, network, DNS, routing, hosts, exclude, appearance) |
 | `exportlogs.js` | Builds `settings.txt`/`config.txt` for "Export app logs" (UUIDs masked) |
-| `appsettings.js`, `theme.js`, `backnav.js`, `updatecheck.js`, `geoassets.js` | App settings, theming, predictive-back, update check, geo database management |
+| `appsettings.js`, `theme.js`, `backnav.js`, `bottomnav.js` (bottom navigation bar, `App interface` setting), `updatecheck.js`, `geoassets.js` | App settings, theming, predictive-back, update check, geo database management |
 | `remote-shim.js`, `remote-login.*`, `remotewebui.js`, `remote-override.js`, `login.html` | Remote (browser) mode: replaces `window.ksu` by calls to the app's REST API; **no remote shell** |
 
 ### Config generation flow

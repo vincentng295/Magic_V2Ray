@@ -3884,3 +3884,57 @@ html.has-bg .view-head {
 }
 .view-head-actions { display: flex; align-items: center; gap: 12px; flex: none; }
 .view-head-save:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ===== Bottom-bar interface (html[data-ui="bottombar"]): bottom navigation bar, cards, no top menu ===== */
+.mg-nav { display: none; }
+html[data-ui="bottombar"] .tab-menu { display: none; }
+html[data-ui="bottombar"] .container { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+html[data-ui="bottombar"] .mg-nav {
+    display: flex;
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 200;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--md-surface-2);
+    border-top: 1px solid var(--md-outline-variant);
+    justify-content: center;
+    gap: 4px;
+}
+.mg-nav button {
+    flex: 1 1 0;
+    max-width: 200px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 0 2px;
+    background: none;
+    border: 0;
+    color: var(--md-on-surface-variant, var(--md-on-surface));
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+.mg-nav button svg {
+    width: 64px; height: 32px;
+    padding: 4px 20px;
+    box-sizing: border-box;
+    border-radius: 16px;
+    transition: background .15s;
+}
+.mg-nav button.active { color: var(--md-on-surface); font-weight: 600; }
+.mg-nav button.active svg { background: var(--md-secondary-container, var(--md-outline-variant)); color: var(--md-primary); }
+html[data-ui="bottombar"] .settings-group-box,
+html[data-ui="bottombar"] .dash-card { border-radius: 20px; }
+.mg-hub { padding: 4px 0; }
+.mg-hub-row {
+    display: flex; width: 100%;
+    align-items: center; justify-content: space-between;
+    padding: 14px 16px;
+    background: none; border: 0;
+    border-bottom: 1px solid var(--md-outline-variant);
+    color: var(--md-on-surface);
+    font: inherit; font-size: 15px; text-align: start;
+    cursor: pointer;
+}
+.mg-hub-row:last-child { border-bottom: 0; }
