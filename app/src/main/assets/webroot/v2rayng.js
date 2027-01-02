@@ -52,16 +52,6 @@
     var current = '';
     try { current = localStorage.getItem('ng-category') || ''; } catch (e) { /* no storage */ }
 
-    function decorate(item) {
-        if (!item.querySelector('.node-menu-container') || item.getAttribute('data-ng')) return;
-        item.setAttribute('data-ng', '1');
-        var meta = item.querySelector('.config-meta'), cut = meta.textContent.indexOf(' | ');
-        if (cut > 0) {                                     // address first, protocol under it
-            var proto = el('div', 'ng-proto', meta.textContent.slice(0, cut));
-            meta.textContent = meta.textContent.slice(cut + 3);
-            meta.after(proto);
-        }
-    }
     function render() {
         var groups = Array.prototype.slice.call(box.querySelectorAll('.category-group'));
         var names = groups.map(function (g) { return g.dataset.category; });
@@ -81,7 +71,6 @@
             tab.appendChild(el('span', '', String(g.querySelectorAll('.nodes-list .config-item').length)));
             tabs.appendChild(tab);
         });
-        box.querySelectorAll('.config-item').forEach(decorate);
     }
     var queued = false;
     new MutationObserver(function () {

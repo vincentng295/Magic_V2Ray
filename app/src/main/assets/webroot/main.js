@@ -2329,6 +2329,27 @@ function _mkCategoryLoadingRow() {
     return row;
 }
 
+// "VLESS / ws / tls": protocol, transport, security ("none" is left out), read from the node URI.
+function _nodeProtoLine(node) {
+    const protocol = (node.protocol || '').toLowerCase();
+    let net = '', security = '';
+    try {
+        const uri = String(node.rawUri || '');
+        if (protocol === 'vmess') {
+            const c = JSON.parse(decodeBase64(uri.slice('vmess://'.length).split('#')[0].trim()));
+            net = c.net || 'tcp';
+            security = c.tls || '';
+        } else if (protocol === 'vless' || protocol === 'trojan') {
+            const q = new URLSearchParams(uri.split('#')[0].split('?')[1] || '');
+            net = q.get('type') || 'tcp';
+            security = q.get('security') || (protocol === 'trojan' ? 'tls' : '');
+        } else if (protocol === 'hysteria2' || protocol === 'hy2' || protocol === 'masque') {
+            security = 'tls';
+        }
+    } catch (e) { /* unreadable URI: show the protocol only */ }
+    return [protocol.toUpperCase(), net, security === 'none' ? '' : security].filter(Boolean).join(' / ');
+}
+
 function renderProfiles() {
     _migrateLegacyPolicyGroups();
     const container = document.getElementById('profiles-container');
@@ -2467,7 +2488,7 @@ function renderProfiles() {
 
             // Chain nodes show hop labels instead of address:port
             const isGroup = _isGroupNode(node);
-            let metaLine;
+            let metaLine, protoLine = '';
             if (isGroup) {
                 const g = _findPolicyGroup(node.id);
                 metaLine = g ? _policyGroupMeta(g) : '';
@@ -2478,7 +2499,8 @@ function renderProfiles() {
                     : '⛓ CHAIN';
             } else {
                 // Assigned via textContent below, so no manual escaping here.
-                metaLine = `${(node.protocol || '').toUpperCase()} | ${bracketIPv6(node.address)}:${node.port}`;
+                protoLine = _nodeProtoLine(node);
+                metaLine = `${bracketIPv6(node.address)}:${node.port}`;
             }
 
             const info = document.createElement('div');
@@ -2491,6 +2513,12 @@ function renderProfiles() {
             metaEl.className = 'config-meta';
             metaEl.textContent = metaLine;
             info.appendChild(nameEl);
+            if (protoLine) {
+                const protoEl = document.createElement('div');
+                protoEl.className = 'config-proto';
+                protoEl.textContent = protoLine;
+                info.appendChild(protoEl);
+            }
             info.appendChild(metaEl);
             info.addEventListener('click', () => selectNode(category, node.id));
             if (!isGroup) {
