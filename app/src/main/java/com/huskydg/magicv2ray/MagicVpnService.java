@@ -37,7 +37,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Non-root engine. Owns the VPN interface and one xray process:
+ * Non-root engine. Owns the VPN interface and one xray process (in proxy-only mode: the process alone, as a plain
+ * foreground service without any interface):
  *
  *   VpnService.establish() --tun fd--> `xhuskydg_helper vpnrun` --exec--> xray (tun inbound)
  *
@@ -64,6 +65,7 @@ public class MagicVpnService extends VpnService {
     private final Object lock = new Object();
     private ParcelFileDescriptor tun;
     private Process xray;
+    private boolean proxyOnly;                   // this session runs without a VPN interface
     private volatile boolean closing;
 
     // ---- "Apply proxy on" (networkMode) ----
@@ -106,7 +108,7 @@ public class MagicVpnService extends VpnService {
         } else if (intent == null || SERVICE_INTERFACE_ACTION.equals(action)) {
             // Started by the system, not by the app: "Always-on VPN" (boot, after a crash, after the
             // app was updated). Nobody is waiting for an answer here, so the saved config decides.
-            if (tun != null || VpnController.isStarting()) {
+            if (tun != null || (proxyOnly && xrayAlive()) || VpnController.isStarting()) {
                 return START_NOT_STICKY;           // already up / coming up: nothing to do
             }
             if (canAutoStart()) {
@@ -124,7 +126,8 @@ public class MagicVpnService extends VpnService {
 
     /** True when the engine can come up without the UI: VpnService mode, a saved config, VPN consent given. */
     private boolean canAutoStart() {
-        return RunMode.isNonRoot(this) && NonRootEnv.configReady(this) && VpnService.prepare(this) == null;
+        // the system only starts us for a VPN, which proxy-only mode is not
+        return RunMode.isNonRoot(this) && !RunMode.isProxyOnly(this) && NonRootEnv.configReady(this) && VpnService.prepare(this) == null;
     }
 
     @Override
@@ -149,11 +152,13 @@ public class MagicVpnService extends VpnService {
                 NonRootEnv.ensure(this);
                 JSONObject st = NonRootEnv.settings(this);
                 int mode = st.optInt("networkMode", 0);
-                netMode = mode >= 1 && mode <= 2 ? mode : 0;
+                proxyOnly = RunMode.isProxyOnly(this);
+                // "Apply proxy on" pauses the tunnel; without one there is nothing to pause
+                netMode = !proxyOnly && mode >= 1 && mode <= 2 ? mode : 0;
                 // this app is excluded from the VPN, so it sees the physical default network
                 netKind = netMode == 0 ? NET_UNKNOWN : currentKind();
                 boolean routed = wantRouted(netMode, netKind, true);
-                openTun(st, routed);
+                if (!proxyOnly) openTun(st, routed);
                 resetLog();
                 // xray runs on every network; "standby" only means the tunnel captures nothing
                 standby = !routed;
@@ -185,7 +190,7 @@ public class MagicVpnService extends VpnService {
     /** New config, same tunnel: only the xray process is replaced. */
     void reloadXray() throws IOException {
         synchronized (lock) {
-            if (tun == null) throw new IOException("VPN is not established");
+            if (tun == null && !proxyOnly) throw new IOException("VPN is not established");
             killXray();
             startXray();
         }
@@ -462,7 +467,7 @@ public class MagicVpnService extends VpnService {
         // answers xray's process lookups for routing rules with "process" (getConnectionOwnerUid, VPN app only)
         UidLookupServer uidSrv = null;
         try {
-            uidSrv = new UidLookupServer(this);
+            if (!proxyOnly) uidSrv = new UidLookupServer(this);
         } catch (IOException | RuntimeException ignored) {    // not fatal: such rules just do not match
         }
         final UidLookupServer uid = uidSrv;
@@ -473,8 +478,12 @@ public class MagicVpnService extends VpnService {
         } catch (IOException | RuntimeException ignored) {
         }
         final SystemDnsServer dnsSrv = dnsSrvObj;
+        // Proxy-only has no tun, but vpnrun (it verifies xray and passes the DNS fd on) always expects a first fd:
+        // give it /dev/null. The config has no tun inbound, so xray never reads it.
+        ParcelFileDescriptor devNull = null;
         final Process p;
         try {
+            if (proxyOnly) devNull = ParcelFileDescriptor.open(new File("/dev/null"), ParcelFileDescriptor.MODE_READ_WRITE);
             ProcessBuilder pb = new ProcessBuilder(
                     NonRootEnv.bin(this, "xhuskydg_helper").getPath(), "vpnrun", sock,
                     NonRootEnv.bin(this, "xray").getPath(), "run", "-c", cfg.getPath());
@@ -488,13 +497,14 @@ public class MagicVpnService extends VpnService {
             server.close();
             if (uid != null) uid.close();
             if (dnsSrv != null) dnsSrv.close();
+            if (devNull != null) devNull.close();
             throw e;
         }
 
         // hand the tun fd (and system DNS fd) to the helper as soon as it connects
         final CountDownLatch sent = new CountDownLatch(1);
         final AtomicBoolean ok = new AtomicBoolean();
-        final FileDescriptor fd = tun.getFileDescriptor();
+        final FileDescriptor fd = (proxyOnly ? devNull : tun).getFileDescriptor();
         final FileDescriptor dnsChild = dnsSrv != null ? dnsSrv.childFd() : null;
         Thread t = new Thread(() -> {
             try (LocalSocket s = server.accept()) {
@@ -522,11 +532,17 @@ public class MagicVpnService extends VpnService {
         } catch (IOException ignored) {
         }
         if (dnsSrv != null) dnsSrv.closeChildFd();
+        if (devNull != null) {
+            try {
+                devNull.close();
+            } catch (IOException ignored) {
+            }
+        }
         if (!done || !ok.get()) {
             p.destroyForcibly();
             if (uid != null) uid.close();
             if (dnsSrv != null) dnsSrv.close();
-            throw new IOException("could not hand the VPN interface to xray");
+            throw new IOException("could not hand the file descriptors to xray");
         }
 
         pump(p);

@@ -64,7 +64,7 @@ final class ExternalApi {
     static final String EXTRA_SESSION = "session";              // boolean: an external session is involved
     static final String EXTRA_SESSION_NAME = "sessionName";
     static final String EXTRA_CALLER = "caller";                // package that started the session ("" if unknown)
-    static final String EXTRA_MODE = "mode";                    // "root" | "nonroot"
+    static final String EXTRA_MODE = "mode";                    // "root" | "nonroot" | "proxy"
     static final String EXTRA_TIME = "time";                    // System.currentTimeMillis()
     static final String EXTRA_SEQ = "seq";                      // increases with every event of this process
 
@@ -204,6 +204,7 @@ final class ExternalApi {
     }
 
     static String mode(Context c) {
+        if (RunMode.isProxyOnly(c)) return RunMode.PROXY;     // traffic is not captured: apps must know
         return RunMode.isNonRoot(c) ? RunMode.NONROOT : RunMode.ROOT;
     }
 

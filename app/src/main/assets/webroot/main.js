@@ -1004,13 +1004,17 @@ function updateSpoofUi() {
 // Run mode (root / non-root). The mode box only exists in the APK host. In non-root mode the
 // engine is a VpnService, so everything that is implemented with iptables / ip rules / netlink
 // is greyed out (the values are still saved, they just have no effect).
+function _runModeValue() {
+    return MV_PROXYONLY ? 'proxy' : MV_NONROOT ? 'nonroot' : 'root';
+}
+
 function applyRunModeUi() {
     const k = window.ksu;
     const box = document.getElementById('runmode-box');
     if (box && k && typeof k.setMode === 'function') {
         box.style.display = '';
         const sel = document.getElementById('set-runmode');
-        if (sel) sel.value = MV_NONROOT ? 'nonroot' : 'root';
+        if (sel) sel.value = _runModeValue();
     }
     // "Root engine" (TUN / bpf2socks) only exists for the root engine: hide it in non-root mode
     const reRow = document.getElementById('set-rootengine')?.closest('.setting-item-row');
@@ -1047,6 +1051,15 @@ function applyRunModeUi() {
     if (nmDesc) {
         nmDesc.setAttribute('data-i18n', 'desc_networkmode_nonroot');
         nmDesc.textContent = t('desc_networkmode_nonroot');
+    }
+    if (MV_PROXYONLY) {
+        // No VPN: nothing captures traffic, so the options about what gets captured have no effect
+        if (notice) {
+            notice.setAttribute('data-i18n', 'proxyonly_notice');
+            notice.textContent = t('proxyonly_notice');
+        }
+        ['set-networkmode', 'set-mtu'].forEach(id => grey(document.getElementById(id)?.closest('.setting-item-row'), true));
+        grey(document.getElementById('lan-bypass-list')?.closest('.settings-group-box'), true);
     }
     // The PC backend implements the upstream interface, and tethering on Linux.
     const pc = pcBackend();
@@ -1101,7 +1114,7 @@ function changeRunMode(mode) {
     if (!k || typeof k.setMode !== 'function') return;
     if (!confirm(t('runmode_switch_confirm'))) {
         const sel = document.getElementById('set-runmode');
-        if (sel) sel.value = MV_NONROOT ? 'nonroot' : 'root';
+        if (sel) sel.value = _runModeValue();
         return;
     }
     k.setMode(mode);

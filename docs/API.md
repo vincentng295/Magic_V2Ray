@@ -428,3 +428,4 @@ startActivity(i);
 - `exclude.listMode`: `"blacklist"` (default): the listed apps bypass the proxy. `"whitelist"`: only the listed apps (and system UIDs) are proxied. A whitelist with no valid app is ignored.
 - `exclude.mode: "add"`: Extends the user's setup. While their Exclude Apps is on, their list mode is kept: apps are added to the list, or removed from it when `listMode` is the opposite one.
 - `routing.mode`: `"replace"` (default), `"prepend"` (before the user's rules) or `"append"` (after them; a user's catch-all rule still wins).
+- `mode` may also be `"proxy"`: no traffic is captured, apps must use SOCKS5 / HTTP `127.0.0.1:10808`; `exclude` has no effect there.

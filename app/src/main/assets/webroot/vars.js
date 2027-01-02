@@ -1,6 +1,8 @@
 // Run mode, answered by the APK host (KsuBridge): "root" = the iptables engine, "nonroot" = the
 // VpnService engine, whose files live in the app's private storage instead of /data/adb.
 const MV_NONROOT = !!(window.ksu && typeof ksu.mode === 'function' && ksu.mode() === 'nonroot');
+// Proxy-only is a flavour of non-root (same paths and engine host), without the VPN.
+const MV_PROXYONLY = MV_NONROOT && typeof ksu.proxyOnly === 'function' && ksu.proxyOnly();
 const MODDIR = MV_NONROOT ? ksu.moddir() : "/data/adb/modules/magic_v2ray";
 const DATADIR = MV_NONROOT ? ksu.datadir() : "/data/adb/magic_v2ray";
 const PROFILES_FILE = `${DATADIR}/profiles.base64`;

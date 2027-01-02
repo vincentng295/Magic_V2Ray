@@ -432,6 +432,7 @@ final class NonRootEnv {
             if (root instanceof JSONObject) {
                 JSONArray ins = ((JSONObject) root).optJSONArray("inbounds");
                 if (ins != null) pinSocksInbound(ins, socksHost(c), socksPort(c));
+                if (ins != null && RunMode.isProxyOnly(c)) toProxyOnly((JSONObject) root);
             }
             if (blockIpv6 && root instanceof JSONObject) dropIpv6((JSONObject) root);
             File dst = new File(workdir(c), "config.nonroot.json");
@@ -443,6 +444,41 @@ final class NonRootEnv {
             return dst;
         } catch (JSONException e) {
             throw new IOException("config.v3.json is not valid JSON: " + e.getMessage());
+        }
+    }
+
+    /** Proxy-only mode: the local SOCKS5 / HTTP endpoint for other apps. */
+    static final int PROXY_ONLY_PORT = 10808;
+
+    /**
+     * Proxy-only mode has no tun: the tun inbound becomes a loopback SOCKS5 / HTTP inbound that keeps its tag and
+     * sniffing, so routing and DNS rules apply unchanged. Rules with "process" are dropped: only a VpnService may ask
+     * who owns a connection, and an unresolved owner would match "unknown apps" for every connection.
+     */
+    static void toProxyOnly(JSONObject root) throws JSONException {
+        JSONArray ins = root.getJSONArray("inbounds");
+        boolean taken = false;          // "Expose SOCKS" may already listen on the port (on every address)
+        for (int i = 0; i < ins.length(); i++) {
+            JSONObject in = ins.optJSONObject(i);
+            if (in != null && !"tun".equals(in.optString("protocol")) && in.optInt("port") == PROXY_ONLY_PORT) taken = true;
+        }
+        for (int i = ins.length() - 1; i >= 0; i--) {
+            JSONObject in = ins.optJSONObject(i);
+            if (in == null || !"tun".equals(in.optString("protocol"))) continue;
+            if (taken) {
+                ins.remove(i);
+                continue;
+            }
+            in.put("protocol", "mixed").put("listen", "127.0.0.1").put("port", PROXY_ONLY_PORT)
+                    .put("settings", new JSONObject().put("auth", "noauth").put("udp", true).put("ip", "127.0.0.1"));
+            in.remove("streamSettings");
+            taken = true;
+        }
+        JSONObject routing = root.optJSONObject("routing");
+        JSONArray rules = routing == null ? null : routing.optJSONArray("rules");
+        for (int i = rules == null ? -1 : rules.length() - 1; i >= 0; i--) {
+            JSONObject r = rules.optJSONObject(i);
+            if (r != null && r.has("process")) rules.remove(i);
         }
     }
 

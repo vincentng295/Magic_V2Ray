@@ -429,3 +429,4 @@ Chuỗi tối đa 2000 ký tự: các mục ngăn cách bằng dấu phẩy ho�
 - `exclude.listMode`: `"blacklist"` (mặc định): app trong danh sách đi thẳng, không qua proxy. `"whitelist"`: chỉ app trong danh sách (và UID hệ thống) đi qua proxy. Whitelist không có app hợp lệ nào sẽ bị bỏ qua.
 - `exclude.mode: "add"`: Bổ sung vào thiết lập của người dùng. Khi họ đang bật Exclude Apps thì giữ nguyên chế độ của họ: app được thêm vào danh sách, hoặc bị gỡ khỏi danh sách nếu `listMode` ngược lại.
 - `routing.mode`: `"replace"` (mặc định), `"prepend"` (trước rule của người dùng) hoặc `"append"` (sau rule của họ; rule catch-all của người dùng vẫn được ưu tiên).
+- `mode` còn có thể là `"proxy"`: không bắt traffic, app phải tự dùng SOCKS5 / HTTP `127.0.0.1:10808`; `exclude` không có tác dụng.

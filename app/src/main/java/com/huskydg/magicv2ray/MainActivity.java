@@ -873,7 +873,7 @@ public class MainActivity extends Activity {
     /** Android 17, non-root mode only (root processes are not the app's uid). True if a prompt was shown. */
     private boolean askLocalNetworkOnce() {
         String permission = "android.permission.ACCESS_LOCAL_NETWORK";
-        if (android.os.Build.VERSION.SDK_INT < 37 || !RunMode.NONROOT.equals(RunMode.get(this))
+        if (android.os.Build.VERSION.SDK_INT < 37 || !RunMode.isNonRoot(this)
                 || checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
         android.content.SharedPreferences sp = getSharedPreferences("local_network", MODE_PRIVATE);
         if (sp.getBoolean("asked", false)) return false;

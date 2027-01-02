@@ -98,7 +98,7 @@ final class VpnController {
 
     private static RootShell.Result start(Context ctx, Activity host) {
         if (!NonRootEnv.configReady(ctx)) return new RootShell.Result(1, "", "no config");
-        if (VpnService.prepare(ctx) != null) {
+        if (!RunMode.isProxyOnly(ctx) && VpnService.prepare(ctx) != null) {
             if (host == null) return new RootShell.Result(1, "", "VPN permission required: open the app once");
             if (!awaitPermission(host)) return new RootShell.Result(1, "", "VPN permission denied");
         }

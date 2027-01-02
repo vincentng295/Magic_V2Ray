@@ -523,6 +523,12 @@ final class KsuBridge {
         return RunMode.isNonRoot(ctx) ? RunMode.NONROOT : RunMode.ROOT;
     }
 
+    /** Proxy-only mode. {@link #mode} still says "nonroot": paths and engine host are the same. */
+    @JavascriptInterface
+    public boolean proxyOnly() {
+        return RunMode.isProxyOnly(ctx);
+    }
+
     /**
      * "127.x.y.z:port" of the engine's SOCKS5 inbound (socks-test-in), which the latency / IP checks and
      * the app's own HTTP bridge dial. Non-root mode: a random loopback endpoint picked once with
@@ -667,11 +673,11 @@ final class KsuBridge {
         }
     }
 
-    /** Switches between root and non-root mode; the old engine is stopped first. */
+    /** Switches between root, VpnService and proxy-only mode; the old engine is stopped first. */
     @JavascriptInterface
     public void setMode(final String mode) {
-        if (!RunMode.ROOT.equals(mode) && !RunMode.NONROOT.equals(mode)) return;
-        if (mode.equals(mode())) return;
+        if (!RunMode.ROOT.equals(mode) && !RunMode.NONROOT.equals(mode) && !RunMode.PROXY.equals(mode)) return;
+        if (mode.equals(RunMode.get(ctx))) return;
         POOL.execute(() -> {
             if (RunMode.isNonRoot(ctx)) {
                 VpnController.stop();

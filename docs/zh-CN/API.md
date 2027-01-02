@@ -444,3 +444,4 @@ startActivity(i);
 - `exclude.listMode`: `"blacklist"`（默认）：列表中的应用绕过代理。`"whitelist"`：仅列表中的应用（及系统 UID）走代理。没有任何有效应用的白名单会被忽略。
 - `exclude.mode: "add"`: 在用户设置基础上扩展。用户开启了应用排除时保留其列表模式：应用会加入列表；若 `listMode` 相反，则从列表中移除。
 - `routing.mode`: `"replace"`（默认）、`"prepend"`（在用户规则之前）或 `"append"`（在其之后；用户的兜底规则仍然优先）。
+- `mode` 还可能是 `"proxy"`：不拦截流量，应用需自行使用 SOCKS5 / HTTP `127.0.0.1:10808`；`exclude` 不生效。

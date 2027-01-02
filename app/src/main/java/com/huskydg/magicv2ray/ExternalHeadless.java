@@ -79,7 +79,7 @@ final class ExternalHeadless {
         if (RunMode.get(c) == null) return false;
         if (RunMode.isNonRoot(c)) {
             try {
-                if (VpnService.prepare(c) != null) return false;
+                if (!RunMode.isProxyOnly(c) && VpnService.prepare(c) != null) return false;
             } catch (RuntimeException e) {
                 return false;
             }

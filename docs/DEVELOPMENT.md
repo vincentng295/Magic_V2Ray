@@ -304,7 +304,9 @@ hotspot client ─► tc ingress/egress ─► bpf2socks bridge ─► (same)
 | **DNS / logs / updates** | `GetRealInterface` (app_process: physical interface for Auto (Workaround)), `DnsRefresh` + `DnsRefreshMain` (re-pin `dns.hosts` before xray starts, replaying metadata the WebUI stored), `LogExporter`, `UpdateChecker` + `UpdateJobService`, `ApkInstaller`, `GeoAssets` |
 | **Utilities** | `RunMode` (root vs nonroot pref), `AppPrefs`, `MiniJson` (dependency-free JSON, shared by app and `app_process` daemon), `NetInfo`, `BatteryOpt`, `Terms`, `SystemUi`, `HiddenApi` |
 
-**Run-mode switch:** `RunMode.get()` → `root` / `nonroot`. The WebUI asks `ksu.mode()`; in non-root mode `KsuBridge` routes `proxy_control` commands to `VpnController.intercept()` instead of a shell.
+**Proxy-only mode** (`proxy`): non-root without a VPN. `RunMode.isNonRoot()` is also true, so paths and `VpnController` are shared; `MagicVpnService` runs xray as a plain foreground service and `NonRootEnv.toProxyOnly()` turns the tun inbound into SOCKS5 / HTTP on `127.0.0.1:10808` and drops `process` rules. `ksu.mode()` says `nonroot`, `ksu.proxyOnly()` tells them apart.
+
+**Run-mode switch:** `RunMode.get()` → `root` / `nonroot` / `proxy`. The WebUI asks `ksu.mode()`; in non-root mode `KsuBridge` routes `proxy_control` commands to `VpnController.intercept()` instead of a shell.
 
 ---
 
