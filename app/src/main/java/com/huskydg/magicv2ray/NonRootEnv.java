@@ -372,8 +372,21 @@ final class NonRootEnv {
      */
     static List<String> excludedApps(Context c, JSONObject settings) {
         List<String> out = new ArrayList<>();
-        if (settings.optBoolean("excludeApps", false)) readPkgList(pick(c, "excludelist.txt"), out);
+        if (settings.optBoolean("excludeApps", false) && !whitelist(settings)) readPkgList(pick(c, "excludelist.txt"), out);
         if (ExternalSession.isActive(c)) readPkgList(new File(overrideDir(c), ExternalSession.SESSION_EXCLUDE_FILE), out);
+        return out;
+    }
+
+    static boolean whitelist(JSONObject settings) {
+        return settings.optBoolean("excludeApps", false) && "whitelist".equals(settings.optString("excludeMode"));
+    }
+
+    /** Whitelist mode: the only packages that go into the VPN (never this app or a session's apps). */
+    static List<String> includedApps(Context c, JSONObject settings) {
+        List<String> out = new ArrayList<>();
+        readPkgList(pick(c, "excludelist.txt"), out);
+        out.removeAll(excludedApps(c, settings));
+        out.remove(c.getPackageName());
         return out;
     }
 

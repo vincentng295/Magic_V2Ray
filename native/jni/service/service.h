@@ -62,6 +62,7 @@ bool bpf_config_token(char out[33]);                   /* true: the active confi
 bool bpf_running_with(const char *token);
 int  bpf_start(const char *token, const bpf_policy *p);
 void bpf_stop(void);
+bool exclude_whitelist(void);                           /* exclude.c: only listed apps + uid < 10000 are captured */
 int  exclude_uids(uint32_t *out, int max);             /* exclude.c */
 
 /* tether.c - hotspot clients under the bpf2socks engine: tc filters, reply routes, forward guard */

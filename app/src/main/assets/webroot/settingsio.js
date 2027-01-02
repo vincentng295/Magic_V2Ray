@@ -30,7 +30,7 @@
         if (k === 'lang') return 'appearance';
         if (k === 'routingRules' || k === 'policyGroups') return 'routing';
         if (k === 'customHosts') return 'hosts';
-        if (k === 'excludeApps' || k === 'excludeAutoApply') return 'exclude';
+        if (k === 'excludeApps' || k === 'excludeMode' || k === 'excludeAutoApply') return 'exclude';
         if (/^(networkMode|allowTether|rootEngine|shizuku.*|bypass.*|upstreamIface|lanProxyCidrs|enableIPv6.*)$/.test(k)) return 'network';
         if (/^(dns.*|queryStrategy|hijackDns|localDns|fakeDnsLocal|foreignDns|directDns.*)$/.test(k)) return 'dns';
         return 'traffic';

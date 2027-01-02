@@ -533,6 +533,13 @@
 
                 <div class="settings-group-box">
                     <div class="setting-item-row toggle-row">
+                        <label for="set-exclude-mode"><span data-i18n="lbl_exclude_mode">Mode</span><small data-i18n="desc_exclude_mode">Blacklist: selected apps bypass the proxy. Whitelist: only selected apps and system processes use it.</small></label>
+                        <select id="set-exclude-mode" onchange="onExcludeModeChange(this)">
+                            <option value="blacklist" data-i18n="opt_exclude_black">Blacklist</option>
+                            <option value="whitelist" data-i18n="opt_exclude_white">Whitelist</option>
+                        </select>
+                    </div>
+                    <div class="setting-item-row toggle-row">
                         <label for="set-exclude-autoapply"><span data-i18n="lbl_exclude_autoapply">Apply changes immediately</span><small data-i18n="desc_exclude_autoapply">Restart the engine automatically a moment after each change. Turn off to review your changes and apply them yourself.</small></label>
                         <input type="checkbox" id="set-exclude-autoapply" onchange="onExcludeAutoApplyChange(this)">
                     </div>

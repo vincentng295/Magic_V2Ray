@@ -98,12 +98,17 @@ static bool write_config(const char *token, const bpf_policy *p)
     /* xray (the loop guard) and radio, then Exclude apps. NOT uid 0: netd runs there, and it sends the system DNS (:53)
      * and Android Private DNS (DoT :853) of every app; bypassing root let both leave outside xray. The root helpers
      * that must reach the real network (dnsjson, tcping, probe xray) already switch to MV_XRAY_UID first. */
-    fprintf(f, "  \"policy\": { \"mode\": 2, \"bypassUids\": [%u,1001", (unsigned)MV_XRAY_UID);
+    bool wl = exclude_whitelist();
+    fprintf(f, "  \"policy\": { \"mode\": %d, \"bypassUids\": [%u,1001", wl ? 1 : 2, (unsigned)MV_XRAY_UID);
     static uint32_t uids[BPF_MAX_UIDS];
     int n = exclude_uids(uids, BPF_MAX_UIDS);
+    if (wl) {                  /* selected uids: root, system AIDs (the bridge takes no ranges, 8192 max) and the list */
+        fprintf(f, "], \"uids\": [0");
+        for (unsigned u = 1000; u < 8000; u++) fprintf(f, ",%u", u);
+    }
     for (int i = 0; i < n; i++) fprintf(f, ",%u", (unsigned)uids[i]);
     fprintf(f, "] }\n}\n");
-    log_msg("bpf2socks: %d excluded uids", n);
+    log_msg("bpf2socks: %d %s uids", n, wl ? "whitelisted" : "excluded");
     return fclose(f) == 0;
 }
 

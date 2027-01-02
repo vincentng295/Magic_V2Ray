@@ -196,6 +196,8 @@ function onExcludeTabOpened() {
     _exclude.inited = true;
 
     _exclude.enabled = advSettings.excludeApps === true;
+    _exclude.mode = advSettings.excludeMode === 'whitelist' ? 'whitelist' : 'blacklist';
+    document.getElementById('set-exclude-mode').value = _exclude.mode;
     document.getElementById('set-exclude-enabled').checked = _exclude.enabled;
     document.getElementById('set-exclude-autoapply').checked = advSettings.excludeAutoApply === true;
     _syncExcludeChrome();
@@ -468,6 +470,11 @@ function _onExcludeDraftChanged() {
     if (document.getElementById('set-exclude-autoapply').checked) _scheduleExcludeApply();
 }
 
+function onExcludeModeChange(sel) {
+    _exclude.mode = sel.value;
+    _onExcludeDraftChanged();
+}
+
 // Debounced so ticking several apps in a row costs one restart, not many.
 function _scheduleExcludeApply() {
     clearTimeout(_exclude.applyTimer);
@@ -492,6 +499,7 @@ function applyExcludeChanges() {
     // temporarily) so the selection comes back with them.
     const lines = Array.from(_exclude.set).filter(p => EXCLUDE_ENTRY_RE.test(p)).sort();
     advSettings.excludeApps = _exclude.enabled;
+    advSettings.excludeMode = _exclude.mode;
 
     execShell(`mkdir -p ${shQuote(DATADIR)} && chmod 700 ${shQuote(DATADIR)}`, () => {
         writeFileB64(EXCLUDE_LIST_FILE, lines.length ? lines.join('\n') + '\n' : '', () => {

@@ -675,7 +675,20 @@ static void dns_nat_apply(const cfg_t *c, const char *const *ifaces, int n)
     uids[nu++] = MV_XRAY_UID; uids[nu++] = 1001;     /* not uid 0: netd (a hook on it is planned) is rewritten too */
     long self = self_app_uid(1);
     if (self >= 0) uids[nu++] = (uint32_t)self;
-    nu += exclude_uids(uids + nu, DNS_NAT_UIDS);
+    static uint32_t app[DNS_NAT_UIDS];
+    int na = exclude_uids(app, DNS_NAT_UIDS);
+    if (!exclude_whitelist()) { memcpy(uids + nu, app, na * sizeof *app); nu += na; }
+    else {                                     /* skip the gaps between the whitelisted app uids */
+        uint32_t lo = 10000;
+        for (;;) {
+            uint32_t next = 0xFFFFFFFFu;
+            for (int i = 0; i < na; i++) if (app[i] >= lo && app[i] < next) next = app[i];
+            uint32_t hi = next == 0xFFFFFFFFu ? 0xFFFFFFFEu : next - 1;
+            if (hi >= lo) NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.owner = true, .uid_lo = lo, .uid_hi = hi, .target = MVT_RETURN)));
+            if (next == 0xFFFFFFFFu) break;
+            lo = next + 1;
+        }
+    }
     for (int i = 0; i < nu; i++)
         NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.owner = true, .uid_lo = uids[i], .uid_hi = uids[i], .target = MVT_RETURN)));
     NOP(ipt_append(t, DNS_NAT_CHAIN, &SPEC(.out_if = "lo", .target = MVT_RETURN)));

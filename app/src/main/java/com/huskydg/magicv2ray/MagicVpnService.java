@@ -238,17 +238,31 @@ public class MagicVpnService extends VpnService {
             }
         }
 
-        // Xray runs under this uid: keeping the app out of the VPN is what stops its own
-        // outgoing connections from looping back into the tunnel.
-        try {
-            b.addDisallowedApplication(getPackageName());
-        } catch (PackageManager.NameNotFoundException ignored) {
-        }
-        List<String> skip = NonRootEnv.excludedApps(this, st);
-        for (String pkg : skip) {
+        if (NonRootEnv.whitelist(st)) {
+            // Allow-list only (Android forbids mixing it with disallowed apps); this app stays outside.
+            int allowed = 0;
+            for (String pkg : NonRootEnv.includedApps(this, st)) {
+                try {
+                    b.addAllowedApplication(pkg);
+                    allowed++;
+                } catch (PackageManager.NameNotFoundException ignored) {
+                }
+            }
+            // An empty allow-list means "every app" to Android, so refuse instead.
+            if (allowed == 0) throw new IOException("Whitelist is empty: select at least one app");
+        } else {
+            // Xray runs under this uid: keeping the app out of the VPN is what stops its own
+            // outgoing connections from looping back into the tunnel.
             try {
-                b.addDisallowedApplication(pkg);
+                b.addDisallowedApplication(getPackageName());
             } catch (PackageManager.NameNotFoundException ignored) {
+            }
+            List<String> skip = NonRootEnv.excludedApps(this, st);
+            for (String pkg : skip) {
+                try {
+                    b.addDisallowedApplication(pkg);
+                } catch (PackageManager.NameNotFoundException ignored) {
+                }
             }
         }
 

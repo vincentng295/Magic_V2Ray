@@ -309,6 +309,7 @@ let advSettings = {
     // excludeAutoApply: UI-only - restart the engine automatically after each
     // change to the list instead of waiting for the Apply button.
     excludeApps: false,
+    excludeMode: "blacklist",   // "whitelist": only the listed apps (and uid < 10000) are proxied
     excludeAutoApply: false,
     mux: false,
     mux_connections: 8,

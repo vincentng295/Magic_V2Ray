@@ -76,12 +76,34 @@ static void read_file(const char *path, char ***v, int *n, bool *self)
     free(raw);
 }
 
+/* Whitelist mode: the chains let listed uids and system uids through and bypass every other app uid. */
+bool exclude_whitelist(void)
+{
+    char m[16] = "";
+    if (!settings_is_true("excludeApps")) return false;
+    settings_query("excludeMode", m, sizeof m);
+    return !strcmp(m, "whitelist");
+}
+
 /* The user's list (only while the switch is on, see sync_exclude_apps) plus the session list; SELF_PKG
  * always present. Caller frees. */
 static char **read_list(int *n, bool with_user_list)
 {
     char **v = NULL; *n = 0;
     bool self = false;
+    if (exclude_whitelist()) {                 /* the captured apps: never ourselves or a session's apps */
+        char path[300], **sv = NULL; int sn = 0, k = 0; bool x = false;
+        read_file(u_ov_path(path, sizeof path, "excludelist.txt", EXCLUDE_LIST_FILE), &v, n, &x);
+        read_file(EXCLUDE_SESSION_FILE, &sv, &sn, &x);
+        for (int i = 0; i < *n; i++) {
+            bool drop = !strcmp(v[i], SELF_PKG);
+            for (int j = 0; j < sn; j++) drop |= !strcmp(v[i], sv[j]);
+            if (drop) free(v[i]); else v[k++] = v[i];
+        }
+        for (int j = 0; j < sn; j++) free(sv[j]);
+        free(sv); *n = k;
+        return v;
+    }
     if (with_user_list) {
         char path[300];
         read_file(u_ov_path(path, sizeof path, "excludelist.txt", EXCLUDE_LIST_FILE), &v, n, &self);
@@ -237,14 +259,15 @@ static bool held_by_other(const char *key, long uid)
 /* x NULL => open, edit and commit our own transactions. */
 static void uid_rule(long uid, bool add, xtx *x)
 {
-    ipt_spec acc = IPT_SPEC(.owner = true, .uid_lo = uid, .uid_hi = uid, .target = MVT_ACCEPT);
-    ipt_spec blk = IPT_SPEC(.owner = true, .uid_lo = uid, .uid_hi = uid, .target = MVT_DROP);
+    bool wl = exclude_whitelist();   /* listed uid: RETURN (captured), inserted ahead of the catch-all */
+    ipt_spec acc = IPT_SPEC(.owner = true, .uid_lo = uid, .uid_hi = uid, .target = wl ? MVT_RETURN : MVT_ACCEPT);
+    ipt_spec blk = IPT_SPEC(.owner = true, .uid_lo = uid, .uid_hi = uid, .target = wl ? MVT_RETURN : MVT_DROP);
     for (int i = 0; i < 2; i++) {
         int fam = i ? AF_INET6 : AF_INET;
         ipt_tx *m = x ? (i ? x->m6 : x->m4) : ipt_tx_begin(fam, "mangle");
         ipt_tx *f = x ? (i ? x->f6 : x->f4) : ipt_tx_begin(fam, "filter");
-        if (m) { if (add) ipt_append(m, CHAIN, &acc); else ipt_delete(m, CHAIN, &acc); }
-        if (f) { if (add) ipt_append(f, TUN_CHAIN, &blk); else ipt_delete(f, TUN_CHAIN, &blk); }
+        if (m) { if (add && wl) ipt_insert(m, CHAIN, 1, &acc); else if (add) ipt_append(m, CHAIN, &acc); else ipt_delete(m, CHAIN, &acc); }
+        if (f) { if (add && wl) ipt_insert(f, TUN_CHAIN, 1, &blk); else if (add) ipt_append(f, TUN_CHAIN, &blk); else ipt_delete(f, TUN_CHAIN, &blk); }
         if (!x) { if (m) ipt_tx_commit(m); if (f) ipt_tx_commit(f); }
     }
 }
@@ -320,7 +343,14 @@ void sync_exclude_apps(void)
     u_clear_dir(EXCLUDE_MAP_DIR);
     u_mkdir_p(EXCLUDE_MAP_DIR, 0700);
     if (!on) log_msg("exclude apps: disabled");
-    else reconcile(&x);            /* a missing family (e.g. no ip6tables) is simply skipped */
+    else {
+        if (exclude_whitelist()) {             /* tail rule: every app uid that is not listed bypasses */
+            ipt_spec acc = IPT_SPEC(.owner = true, .uid_lo = 10000, .uid_hi = 0xFFFFFFFEu, .target = MVT_ACCEPT);
+            ipt_spec blk = IPT_SPEC(.owner = true, .uid_lo = 10000, .uid_hi = 0xFFFFFFFEu, .target = MVT_DROP);
+            for (int i = 0; i < 4; i++) if (ts[i]) ipt_append(ts[i], cn[i], i < 2 ? &acc : &blk);
+        }
+        reconcile(&x);
+    }            /* a missing family (e.g. no ip6tables) is simply skipped */
     for (int i = 0; i < 4; i++) if (ts[i]) ipt_tx_commit(ts[i]);
     if (on) {
         int cnt = 0; DIR *d = opendir(EXCLUDE_MAP_DIR); struct dirent *e;
