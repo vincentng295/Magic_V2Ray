@@ -438,10 +438,9 @@ const i18n = {
         lbl_dialmode: "Call mode",
         hint_dialmode: "How TCP connections are dialed (dialMode): oob.0, oob.0,0 or Decoy222.auto.chatgpt.com. Empty: normal. Decoy222 replaces Spoof SNI.",
         toast_finalmask_invalid: "FinalMask is not valid JSON — node not saved.",
+        toast_transport_removed: "This transport was removed from Xray-core, choose another one",
 
         // H2
-        lbl_h2_host: "H2 host",
-        lbl_h2_path: "H2 path",
         
         // Dynamic strings
         status_checking: "Status: Checking...",
@@ -1506,10 +1505,9 @@ const i18n = {
         lbl_dialmode: "拨号模式",
         hint_dialmode: "TCP 连接的建立方式（dialMode）：oob.0、oob.0,0 或 Decoy222.auto.chatgpt.com。留空为普通模式。Decoy222 会取代伪造 SNI。",
         toast_finalmask_invalid: "FinalMask 不是有效的 JSON，节点未保存。",
+        toast_transport_removed: "该传输方式已从 Xray-core 移除，请选择其他方式",
 
         // H2
-        lbl_h2_host: "H2 Host",
-        lbl_h2_path: "H2 路径",
 
         // Dynamic strings
         status_checking: "状态：检测中...",
@@ -2574,10 +2572,9 @@ const i18n = {
         lbl_dialmode: "撥號模式",
         hint_dialmode: "TCP 連線的建立方式（dialMode）：oob.0、oob.0,0 或 Decoy222.auto.chatgpt.com。留空為一般模式。Decoy222 會取代偽造 SNI。",
         toast_finalmask_invalid: "FinalMask 不是有效的 JSON，節點未儲存。",
+        toast_transport_removed: "該傳輸方式已從 Xray-core 移除，請選擇其他方式",
 
         // H2
-        lbl_h2_host: "H2 Host",
-        lbl_h2_path: "H2 路徑",
 
         // Dynamic strings
         status_checking: "狀態：檢查中...",
@@ -3642,10 +3639,9 @@ const i18n = {
         lbl_dialmode: "Chế độ gọi",
         hint_dialmode: "Cách gọi kết nối TCP (dialMode): oob.0, oob.0,0 hoặc Decoy222.auto.chatgpt.com. Để trống: bình thường. Decoy222 thay cho SNI giả.",
         toast_finalmask_invalid: "FinalMask không phải JSON hợp lệ — chưa lưu nút.",
+        toast_transport_removed: "Transport này đã bị gỡ khỏi Xray-core, hãy chọn loại khác",
 
         // H2
-        lbl_h2_host: "H2 host",
-        lbl_h2_path: "H2 path",
 
         // Dynamic strings
         status_checking: "Trạng thái: Đang kiểm tra...",
@@ -4698,8 +4694,7 @@ const i18n = {
         lbl_dialmode: "Режим вызова",
         hint_dialmode: "Как устанавливаются TCP-соединения (dialMode): oob.0, oob.0,0 или Decoy222.auto.chatgpt.com. Пусто: обычный. Decoy222 заменяет поддельный SNI.",
         toast_finalmask_invalid: "FinalMask — невалидный JSON — узел не сохранён.",
-        lbl_h2_host: "H2 host",
-        lbl_h2_path: "H2 path",
+        toast_transport_removed: "Этот транспорт удалён из Xray-core, выберите другой",
         status_checking: "Статус: Проверка...",
         status_loading: "Статус: Загрузка...",
         status_prefix: "Статус: ",
@@ -5731,8 +5726,7 @@ i18n.fa = Object.assign({}, i18n.en, {
     lbl_dialmode: "حالت تماس",
     hint_dialmode: "نحوه برقراری اتصال TCP (dialMode): oob.0، oob.0,0 یا Decoy222.auto.chatgpt.com. خالی: عادی. Decoy222 جایگزین SNI جعلی می‌شود.",
     toast_finalmask_invalid: "FinalMask یک JSON معتبر نیست — نود ذخیره نشد.",
-    lbl_h2_host: "هاست H2",
-    lbl_h2_path: "مسیر H2",
+    toast_transport_removed: "این ترنسپورت از Xray-core حذف شده است، مورد دیگری انتخاب کنید",
     status_checking: "وضعیت: در حال بررسی...",
     status_loading: "وضعیت: در حال بارگذاری...",
     status_prefix: "وضعیت: ",

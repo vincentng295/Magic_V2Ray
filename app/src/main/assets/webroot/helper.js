@@ -1169,6 +1169,9 @@ function _extractFinalMaskFromUri(uri) {
     }
 }
 
+// Xray-core no longer builds a config with one of these.
+const REMOVED_TRANSPORTS = ['h2', 'h3', 'http'];
+
 // Call mode: sockopt.dialMode ("oob.0", "oob.0,0", "Decoy222.auto.chatgpt.com"...),
 // carried as the `dialMode` link param, or the key of that name in the vmess JSON.
 function _dialModeFromUri(uri) {
@@ -1671,11 +1674,6 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 if (c.mode && c.mode !== 'auto') xhttpSettings.mode = c.mode;
                 if (c.extra) { try { Object.assign(xhttpSettings, typeof c.extra === 'string' ? JSON.parse(c.extra) : c.extra); } catch(e) {} }
                 outbound.streamSettings.xhttpSettings = xhttpSettings;
-            } else if (vmessNet === 'h2' || vmessNet === 'http') {
-                outbound.streamSettings.httpSettings = {
-                    path: c.path || "/",
-                    host: c.host ? c.host.split(',').map(h => h.trim()) : []
-                };
             } else if (vmessNet === 'grpc') {
                 outbound.streamSettings.grpcSettings = {
                     serviceName: c.path || "",
@@ -1786,11 +1784,6 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 const extra = p.get('extra');
                 if (extra) { try { Object.assign(xhttpSettings, JSON.parse(extra)); } catch(e) {} }
                 outbound.streamSettings.xhttpSettings = xhttpSettings;
-            } else if (net === 'h2' || net === 'http') {
-                outbound.streamSettings.httpSettings = {
-                    path: p.get('path') || "/",
-                    host: p.get('host') ? p.get('host').split(',').map(h => h.trim()) : []
-                };
             } else if (net === 'grpc') {
                 outbound.streamSettings.grpcSettings = {
                     serviceName: p.get('serviceName') || p.get('path') || "",
@@ -1889,7 +1882,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 if (netType) {
                     // Extended format (this project's own convention, same shape as
                     // vless/trojan): ?type=...&security=...&... — supports the full
-                    // range of Xray transports (tcp/kcp/ws/httpupgrade/xhttp/h2/grpc)
+                    // range of Xray transports (tcp/kcp/ws/httpupgrade/xhttp/grpc)
                     // and security layers (tls/reality) for Shadowsocks outbounds.
                     const net = netType || 'tcp';
                     const sec = ssParams.get('security') || 'none';
@@ -1964,11 +1957,6 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                         const extra = ssParams.get('extra');
                         if (extra) { try { Object.assign(xhttpSettings, JSON.parse(extra)); } catch(e) {} }
                         outbound.streamSettings.xhttpSettings = xhttpSettings;
-                    } else if (net === 'h2' || net === 'http') {
-                        outbound.streamSettings.httpSettings = {
-                            path: ssParams.get('path') || "/",
-                            host: ssParams.get('host') ? ssParams.get('host').split(',').map(h => h.trim()) : []
-                        };
                     } else if (net === 'grpc') {
                         outbound.streamSettings.grpcSettings = {
                             serviceName: ssParams.get('serviceName') || ssParams.get('path') || "",
@@ -2286,6 +2274,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     // FinalMask — applied after every protocol branch so it works uniformly for
     // vmess/vless/trojan/ss/hysteria2, and merges with (rather than clobbers)
     // the salamander layer Hysteria2's obfs param may already have built.
+    if (REMOVED_TRANSPORTS.includes(outbound.streamSettings?.network)) {
+        return JSON.stringify({ error: "Transport " + outbound.streamSettings.network + " was removed from Xray-core. The server has to move to XHTTP (stream-one)." }, null, 2);
+    }
+
     // None of the transport obfuscation layers below mean anything for a
     // freedom outbound, so the built-in no-proxy node skips them all.
     if (outbound.streamSettings && !isDirectOnly) {
@@ -2817,10 +2809,6 @@ function _convert_outbound_to_uri(outbound) {
                 obj.path = xs.path || '/';
                 obj.host = xs.host || '';
                 if (xs.mode) obj.mode = xs.mode;
-            } else if (net === 'h2' || net === 'http') {
-                const hs = ss.httpSettings || {};
-                obj.path = hs.path || '/';
-                obj.host = Array.isArray(hs.host) ? hs.host.join(',') : (hs.host || '');
             } else if (net === 'grpc') {
                 const gs = ss.grpcSettings || {};
                 obj.path = gs.serviceName || '';
@@ -2900,10 +2888,6 @@ function _convert_outbound_to_uri(outbound) {
                 const xrest = Object.assign({}, xd);
                 delete xrest.service; delete xrest.remoteFolder; delete xrest.secrets;
                 if (Object.keys(xrest).length) q.extra = JSON.stringify(xrest);
-            } else if (net === 'h2' || net === 'http') {
-                const hs = ss.httpSettings || {};
-                q.path = hs.path || '/';
-                q.host = Array.isArray(hs.host) ? hs.host.join(',') : (hs.host || '');
             } else if (net === 'grpc') {
                 const gs = ss.grpcSettings || {};
                 q.serviceName = gs.serviceName || '';
@@ -2961,10 +2945,10 @@ function _convert_outbound_to_uri(outbound) {
                 return `ss://${userInfo}@${ssHost}:${srv.port}${pluginQuery}#${pct(nodeTag)}`;
             }
 
-            // Every other transport (tcp/kcp/ws/httpupgrade/xhttp/h2/grpc) plus
+            // Every other transport (tcp/kcp/ws/httpupgrade/xhttp/grpc) plus
             // tls/reality security is expressed the same way as vless/trojan —
             // this project's own parser understands these params natively, and
-            // it covers cases (grpc, h2, httpupgrade, xhttp, tcp+http header,
+            // it covers cases (grpc, httpupgrade, xhttp, tcp+http header,
             // mKCP obfuscation) that the old SIP003 plugin= convention never could.
             const q = {};
             q.type = net;
@@ -3002,10 +2986,6 @@ function _convert_outbound_to_uri(outbound) {
                 q.path = xs.path || '/';
                 q.host = xs.host || '';
                 if (xs.mode && xs.mode !== 'auto') q.mode = xs.mode;
-            } else if (net === 'h2' || net === 'http') {
-                const hs = ss.httpSettings || {};
-                q.path = hs.path || '/';
-                q.host = Array.isArray(hs.host) ? hs.host.join(',') : (hs.host || '');
             } else if (net === 'grpc') {
                 const gs = ss.grpcSettings || {};
                 q.serviceName = gs.serviceName || '';

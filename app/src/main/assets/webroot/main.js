@@ -2777,9 +2777,6 @@ function getFullNodeDetails(node) {
         // FinalMask (streamSettings.finalmask, network-agnostic)
         finalMask: "",
         dialMode: _dialModeFromUri(uri),
-        // H2
-        h2Host: "",
-        h2Path: "/",
         // gRPC
         grpcMode: "gun",
         grpcAuth: "",
@@ -2874,9 +2871,6 @@ function getFullNodeDetails(node) {
                 d.xhttpHost = c.host || "";
                 d.xhttpPath = c.path || "/";
                 d.xhttpExtra = c.extra ? JSON.stringify(c.extra) : "";
-            } else if (c.net === 'h2' || c.net === 'http') {
-                d.h2Host = c.host || "";
-                d.h2Path = c.path || "/";
             } else if (c.net === 'grpc') {
                 d.grpcServiceName = c.path || "";
                 d.grpcMode = c.mode || "gun";
@@ -2952,9 +2946,6 @@ function getFullNodeDetails(node) {
                 d.xdriveFolder = p.get('folder') || '';
                 d.xdriveSecrets = p.get('secrets') || '';
                 try { d.xdriveExtra = p.get('extra') ? JSON.stringify(JSON.parse(p.get('extra'))) : ''; } catch(e) { d.xdriveExtra = p.get('extra') || ''; }
-            } else if (d.network === 'h2' || d.network === 'http') {
-                d.h2Host = p.get('host') || '';
-                d.h2Path = p.get('path') || '/';
             } else if (d.network === 'grpc') {
                 d.grpcServiceName = p.get('serviceName') || p.get('path') || '';
                 d.grpcMode = p.get('mode') || 'gun';
@@ -3046,9 +3037,6 @@ function getFullNodeDetails(node) {
                         d.xhttpHost = p.get('host') || '';
                         d.xhttpPath = p.get('path') || '/';
                         try { d.xhttpExtra = p.get('extra') ? JSON.stringify(JSON.parse(p.get('extra'))) : ''; } catch(e) { d.xhttpExtra = p.get('extra') || ''; }
-                    } else if (d.network === 'h2' || d.network === 'http') {
-                        d.h2Host = p.get('host') || '';
-                        d.h2Path = p.get('path') || '/';
                     } else if (d.network === 'grpc') {
                         d.grpcServiceName = p.get('serviceName') || p.get('path') || '';
                         d.grpcMode = p.get('mode') || 'gun';
@@ -3192,7 +3180,7 @@ function _serializeNodeDetailsToUri(d, protocol) {
         let urlStr = `ss://${userPart}@${bracketIPv6(d.address)}:${d.port}`;
 
         // Same transport/security query params as vless/trojan — covers
-        // tcp/kcp/ws/httpupgrade/xhttp/h2/grpc plus tls/reality.
+        // tcp/kcp/ws/httpupgrade/xhttp/grpc plus tls/reality.
         let params = new URLSearchParams();
         params.set('type', d.network || 'tcp');
         params.set('security', d.security || 'none');
@@ -3239,9 +3227,6 @@ function _serializeNodeDetailsToUri(d, protocol) {
             if (d.xdriveFolder) params.set('folder', d.xdriveFolder);
             if (d.xdriveSecrets) params.set('secrets', d.xdriveSecrets);
             if (d.xdriveExtra) params.set('extra', d.xdriveExtra);
-        } else if (d.network === 'h2' || d.network === 'http') {
-            if (d.h2Host) params.set('host', d.h2Host);
-            if (d.h2Path) params.set('path', d.h2Path);
         } else if (d.network === 'grpc') {
             if (d.grpcServiceName) params.set('serviceName', d.grpcServiceName);
             if (d.grpcMode && d.grpcMode !== 'gun') params.set('mode', d.grpcMode);
@@ -3407,8 +3392,6 @@ function _serializeNodeDetailsToUri(d, protocol) {
             c.mode = d.xhttpMode || "auto";
             c.host = d.xhttpHost || ""; c.path = d.xhttpPath || "/";
             if (d.xhttpExtra) { try { c.extra = JSON.parse(d.xhttpExtra); } catch(e) {} }
-        } else if (d.network === 'h2' || d.network === 'http') {
-            c.host = d.h2Host || ""; c.path = d.h2Path || "/";
         } else if (d.network === 'grpc') {
             c.path = d.grpcServiceName || "";
             c.mode = d.grpcMode || "gun";
@@ -3466,9 +3449,6 @@ function _serializeNodeDetailsToUri(d, protocol) {
             if (d.xdriveFolder) params.set('folder', d.xdriveFolder);
             if (d.xdriveSecrets) params.set('secrets', d.xdriveSecrets);
             if (d.xdriveExtra) params.set('extra', d.xdriveExtra);
-        } else if (d.network === 'h2' || d.network === 'http') {
-            if (d.h2Host) params.set('host', d.h2Host);
-            if (d.h2Path) params.set('path', d.h2Path);
         } else if (d.network === 'grpc') {
             if (d.grpcServiceName) params.set('serviceName', d.grpcServiceName);
             if (d.grpcMode && d.grpcMode !== 'gun') params.set('mode', d.grpcMode);
@@ -3743,7 +3723,7 @@ function _populateEditModal(node, isNew = false) {
         kcpHeader: "none", kcpHost: "", kcpSeed: "", wsPath: "/", wsHost: "",
         httpupgradeHost: "", httpupgradePath: "/", xhttpMode: "auto", xhttpHost: "",
         xhttpPath: "/", xhttpExtra: "", xdriveService: "google-drive", xdriveFolder: "", xdriveSecrets: "", 
-        xdriveExtra: "", finalMask: "", dialMode: "", h2Host: "", h2Path: "/", grpcMode: "gun",
+        xdriveExtra: "", finalMask: "", dialMode: "", grpcMode: "gun",
         grpcAuth: "", grpcServiceName: "", security: node.security || "none", sni: "",
         fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", spoof: "", spoofMethod: "wrong-sequence", spoofCount: "1", spoofTTL: "", alterId: "0",
         headerType: "none", wgSecretKey: "", wgPublicKey: "", wgPresharedKey: "",
@@ -3802,8 +3782,6 @@ function _populateEditModal(node, isNew = false) {
         fmEl.value = fmText;
     }
     // H2
-    document.getElementById('edit-h2-host').value = d.h2Host;
-    document.getElementById('edit-h2-path').value = d.h2Path;
     // gRPC
     document.getElementById('edit-grpc-mode').value = d.grpcMode;
     document.getElementById('edit-grpc-auth').value = d.grpcAuth;
@@ -3960,7 +3938,6 @@ function updateEditFormVisibility() {
     document.getElementById('subfields-httpupgrade').style.display = (net === 'httpupgrade') ? 'flex' : 'none';
     document.getElementById('subfields-xhttp').style.display = (net === 'xhttp' || net === 'splithttp') ? 'flex' : 'none';
     document.getElementById('subfields-xdrive').style.display = (net === 'xdrive') ? 'flex' : 'none';
-    document.getElementById('subfields-h2').style.display = (net === 'h2' || net === 'http') ? 'flex' : 'none';
     document.getElementById('subfields-grpc').style.display = (net === 'grpc') ? 'flex' : 'none';
 
     // Security subfields
@@ -4069,9 +4046,6 @@ function _collectEditFormData() {
             if (!raw) return "";
             try { return JSON.stringify(JSON.parse(raw)); } catch (e) { return raw; }
         })(),
-        // H2
-        h2Host: document.getElementById('edit-h2-host').value.trim(),
-        h2Path: document.getElementById('edit-h2-path').value.trim() || "/",
         // gRPC
         grpcMode: document.getElementById('edit-grpc-mode').value,
         grpcAuth: document.getElementById('edit-grpc-auth').value.trim(),
@@ -4179,6 +4153,9 @@ function saveEditedNode() {
 
     const isNew = currentEditingNodeId.startsWith('__new__');
     const d = _collectEditFormData();
+
+    // an old h2 node matches no option of the transport list: saving would turn it into tcp
+    if (!d.network) return showToast(t('toast_transport_removed'), "error");
 
     // FinalMask must be a JSON object, otherwise it would be silently dropped
     // when the link is rebuilt — tell the user instead of losing their input.
