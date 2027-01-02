@@ -274,7 +274,8 @@ let advSettings = {
     // works even when the physical network is IPv4-only. Read by service.sh
     // (setting_is_true enableIPv6ULA); ignored while enableIPv6 is off.
     enableIPv6ULA: false,
-    // Xray dns.queryStrategy: UseIP | UseIPv4 | UseIPv6 | UseSystem.
+    // Xray dns.queryStrategy: UseIP | UseIPv4 | UseIPv6 | UseSystem, and
+    // UseIP/UseIPv4/UseIPv6 "+DNS64" (AAAA synthesized in 64:ff9b:1::/96, Xray fork).
     // Replaces the old boolean `preferIpv6` (true -> UseIPv6, false -> UseIPv4);
     // see resolveDnsQueryStrategy() in helper.js for the migration.
     queryStrategy: "UseIPv4",
@@ -563,12 +564,15 @@ const customConfigTemplate = () => `{
 // the file layout it already knows.
 const DIRECT_NODE_URI = "freedom://direct";
 
-const DNS_QUERY_STRATEGIES = ["UseIP", "UseIPv4", "UseIPv6", "UseSystem"];
+const DNS_QUERY_STRATEGIES = ["UseIP", "UseIPv4", "UseIPv6", "UseSystem", "UseIP+DNS64", "UseIPv4+DNS64", "UseIPv6+DNS64"];
 const DNS_QUERY_STRATEGY_HINT_KEYS = {
     UseIP: 'hint_qs_useip',
     UseIPv4: 'hint_qs_useipv4',
     UseIPv6: 'hint_qs_useipv6',
-    UseSystem: 'hint_qs_usesystem'
+    UseSystem: 'hint_qs_usesystem',
+    'UseIP+DNS64': 'hint_qs_useip_dns64',
+    'UseIPv4+DNS64': 'hint_qs_useipv4_dns64',
+    'UseIPv6+DNS64': 'hint_qs_useipv6_dns64'
 };
 
 let currentLang = 'en';
