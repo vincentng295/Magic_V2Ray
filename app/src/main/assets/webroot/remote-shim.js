@@ -381,6 +381,15 @@
             var r = xhr('GET', '/api/traffic/host', null, false);
             return JSON.stringify(r && r.ok ? r : null);
         },
+        // MASQUE WARP: P-256 pair from the PC backend (WebCrypto is missing when the page comes over plain HTTP)
+        warpP256Key: info.platform !== 'pc' ? undefined : function () {
+            return new Promise(function (resolve, reject) {
+                xhr('POST', '/api/warp/p256', {}, true, function (r) {
+                    if (r.ok) resolve({ privateKey: r.privateKey, publicKey: r.publicKey });
+                    else reject(new Error(r.error || 'key generation failed'));
+                });
+            });
+        },
         listPackages: listPackages,
         getPackagesInfo: getPackagesInfo,
         getAppSettings: function () { try { return store ? (store.getItem('mv_app_settings') || '') : ''; } catch (e) { return ''; } },

@@ -49,9 +49,9 @@ import javax.net.ssl.X509TrustManager;
  * Options (JSON):
  * <pre>
  *   url              http(s) URL (required)
- *   method           GET (default) | POST | HEAD
+ *   method           GET (default) | POST | PATCH | HEAD
  *   headers          {name: value}
- *   body             request body (POST), UTF-8
+ *   body             request body (POST / PATCH), UTF-8
  *   socks            "127.x.y.z:port": go through a loopback SOCKS5 inbound. The host name is sent to the
  *                    proxy unresolved (curl's --socks5-hostname); without it the request is direct
  *   schemes          "https" (default) | "http,https": what the URL and every redirect may use
@@ -141,7 +141,7 @@ final class HttpBridge {
             JSONObject o = new JSONObject(optionsJson == null || optionsJson.isEmpty() ? "{}" : optionsJson);
 
             String method = o.optString("method", "GET").toUpperCase(Locale.ROOT);
-            if (!method.equals("GET") && !method.equals("POST") && !method.equals("HEAD")) {
+            if (!method.equals("GET") && !method.equals("POST") && !method.equals("PATCH") && !method.equals("HEAD")) {
                 return fail(meta, t0, "unsupported method");
             }
             Set<String> schemes = new HashSet<>();
@@ -163,7 +163,7 @@ final class HttpBridge {
             boolean b64 = "base64".equals(o.optString("encoding", "text"));
             long cap = dest != null ? clamp(o.optLong("maxBytes", MAX_DL_BYTES), 1, MAX_DL_BYTES)
                     : clamp(o.optLong("maxBytes", DEF_MAX_BYTES), 1, MAX_MEM_BYTES);
-            byte[] payload = "POST".equals(method) ? o.optString("body", "").getBytes(StandardCharsets.UTF_8) : null;
+            byte[] payload = "POST".equals(method) || "PATCH".equals(method) ? o.optString("body", "").getBytes(StandardCharsets.UTF_8) : null;
             JSONObject headers = o.optJSONObject("headers");
             final long deadline = t0 + timeout * 1_000_000L;
 
@@ -187,7 +187,7 @@ final class HttpBridge {
                         CurlFetch.Response a = CurlFetch.fetch(curlHelper, q, part);
                         boolean redirect = a.status == 301 || a.status == 302 || a.status == 303
                                 || a.status == 307 || a.status == 308;
-                        if (redirect && a.location != null && !"POST".equals(method) && maxRedirects > 0) {
+                        if (redirect && a.location != null && payload == null && maxRedirects > 0) {
                             if (hop >= maxRedirects) return fail(meta, t0, "too many redirects");
                             url = checkedUrl(url, a.location, schemes, blockLocal, proxy != Proxy.NO_PROXY);
                             continue;
@@ -255,7 +255,7 @@ final class HttpBridge {
 
                     boolean redirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
                     String loc = c.getHeaderField("Location");
-                    if (redirect && loc != null && !"POST".equals(method) && maxRedirects > 0) {
+                    if (redirect && loc != null && payload == null && maxRedirects > 0) {
                         if (hop >= maxRedirects) return fail(meta, t0, "too many redirects");
                         url = checkedUrl(url, loc.trim(), schemes, blockLocal, proxy != Proxy.NO_PROXY);
                         continue;

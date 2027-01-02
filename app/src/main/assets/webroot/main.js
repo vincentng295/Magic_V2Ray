@@ -3646,6 +3646,91 @@ async function generateWarpAccount() {
     }
 }
 
+// ---- Cloudflare WARP over MASQUE (the same steps as `usque register`) ----
+const WARP_MASQUE_API = 'https://api.cloudflareclient.com/v0a4471';
+const WARP_MASQUE_H2_HOST = '162.159.198.2';   // the API returns the HTTP/3 endpoint only
+
+const _b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const _fromB64Url = s => Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+// P-256 key pair as base64 DER: private = SEC1 "EC PRIVATE KEY" (what Xray parses), public = PKIX.
+async function _warpP256KeyPair() {
+    // PC: the page may be served over plain HTTP, where WebCrypto does not exist, so the server makes the key
+    if (window.ksu && typeof ksu.warpP256Key === 'function') return ksu.warpP256Key();
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const jwk = await crypto.subtle.exportKey('jwk', pair.privateKey);
+    const d = _fromB64Url(jwk.d), x = _fromB64Url(jwk.x), y = _fromB64Url(jwk.y);
+    // WebCrypto only exports PKCS#8, so the SEC1 structure (with the curve OID) is put together here
+    const sec1 = [0x30, 0x77, 0x02, 0x01, 0x01, 0x04, 0x20, ...d,
+        0xa0, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07,
+        0xa1, 0x44, 0x03, 0x42, 0x00, 0x04, ...x, ...y];
+    return { privateKey: _b64(sec1), publicKey: _b64(await crypto.subtle.exportKey('spki', pair.publicKey)) };
+}
+
+async function _warpApi(method, path, body, token) {
+    const headers = {
+        'User-Agent': 'WARP for Android',
+        'CF-Client-Version': 'a-6.35-4471',
+        'Content-Type': 'application/json; charset=UTF-8'
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await httpRequest({ url: WARP_MASQUE_API + path, method, headers, body: JSON.stringify(body), timeoutMs: 30000 });
+    if (!res.ok) throw new Error(`${method} ${path.split('/')[1]}: ${res.error || res.status}`);
+    return JSON.parse(res.body);
+}
+
+async function _registerMasqueWarp() {
+    const key = await _warpP256KeyPair();     // first, so a failure here does not leave an unused account
+    const random = n => crypto.getRandomValues(new Uint8Array(n));
+    // 1: register like the Android app, with a throwaway WireGuard key
+    const account = await _warpApi('POST', '/reg', {
+        key: _b64(random(32)), install_id: '', fcm_token: '', tos: new Date().toISOString(), model: 'PC',
+        serial_number: Array.from(random(8), b => b.toString(16).padStart(2, '0')).join(''),
+        os_version: '', key_type: 'curve25519', tunnel_type: 'wireguard', locale: 'en_US'
+    });
+    // 2: swap it for the P-256 key, which switches the device to MASQUE
+    const path = `/reg/${encodeURIComponent(account.id)}`;
+    let device = await _warpApi('PATCH', path,
+        { key: key.publicKey, key_type: 'secp256r1', tunnel_type: 'masque' }, account.token);
+    if (device.warp_enabled === false) {
+        device = Object.assign({}, device, await _warpApi('PATCH', path, { warp_enabled: true }, account.token));
+    }
+    const { peers, interface: iface } = device.config;
+    return {
+        privateKey: key.privateKey,
+        edgeKey: peers[0].public_key.replace(/-----[^-]+-----|\s/g, ''),
+        address: `${iface.addresses.v4}/32,${iface.addresses.v6}/128`
+    };
+}
+
+async function generateMasqueWarpAccount() {
+    if (!(await showConfirm(t('confirm_warp_tos')))) return;
+    await asyncShowLoading(t('btn_generate_warp_running'));
+    try {
+        const warp = await _registerMasqueWarp();
+        const set = (id, value) => { document.getElementById(id).value = value; };
+        set('edit-address', WARP_MASQUE_H2_HOST);
+        set('edit-port', '443');
+        set('edit-masque-sni', 'consumer-masque.cloudflareclient.com');
+        _setAlpnSelect('edit-masque-alpn', 'h2');
+        set('edit-masque-wpk', warp.privateKey);
+        set('edit-masque-wpub', warp.edgeKey);
+        set('edit-masque-address', warp.address);
+        set('edit-masque-dns', '1.1.1.1');
+        // leftovers of another server would break the WARP edge
+        ['edit-masque-host', 'edit-masque-path', 'edit-masque-headers', 'edit-masque-pcs', 'edit-masque-vcn',
+            'edit-proxy-username', 'edit-proxy-password'].forEach(id => set(id, ''));
+        const name = document.getElementById('edit-remarks');
+        if (name && !name.value.trim()) name.value = 'MASQUE-H2';
+        showToast(t('toast_warp_success'), 'success');
+    } catch (e) {
+        console.warn('MASQUE WARP registration failed:', e && e.message);
+        showToast(t('toast_warp_failed'), 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
 function _populateEditModal(node, isNew = false) {
     const d = isNew ? {
         name: "", address: "", port: node.port || "443", uuid: "", encryption: "auto", vlessEncryption: "none",

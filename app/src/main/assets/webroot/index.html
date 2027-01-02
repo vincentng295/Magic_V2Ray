@@ -1577,6 +1577,10 @@ extras  uri, name, exclude</pre>
                         <input type="text" id="edit-masque-vcn" placeholder="">
                     </div>
                     <div class="modal-section-divider" style="flex-basis:100%;" data-i18n="lbl_masque_warp_title">CLOUDFLARE WARP (optional)</div>
+                    <div class="edit-item-field" style="flex-basis:100%;">
+                        <button type="button" class="btn btn-secondary" onclick="generateMasqueWarpAccount()" data-i18n="btn_generate_warp" style="width:100%;">🌐 Generate built-in WARP account</button>
+                        <small data-i18n="hint_generate_warp" style="opacity:.7;display:block;margin-top:4px;">Registers a free Cloudflare WARP account and fills the fields below. Run again anytime for a new account.</small>
+                    </div>
                     <div class="edit-item-field">
                         <label data-i18n="lbl_masque_warp_private_key">Device private key (P-256)</label>
                         <input type="text" id="edit-masque-wpk" placeholder="MHcCAQEE...">

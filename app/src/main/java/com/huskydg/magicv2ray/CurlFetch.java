@@ -28,7 +28,7 @@ final class CurlFetch {
         URL url;
         String method = "GET";
         Map<String, String> headers;
-        String body;                 // POST only
+        String body;                 // POST / PATCH only
         String socks = "";           // "127.x.y.z:port", or empty for a direct request
         boolean insecure;
         boolean checkLocal;          // remote WebUI: refuse a host that resolves to a local address
@@ -77,6 +77,7 @@ final class CurlFetch {
         }
         if ("HEAD".equals(q.method)) add(a, "-I");
         else if ("POST".equals(q.method)) add(a, "--data-raw", q.body == null ? "" : q.body);
+        else if ("PATCH".equals(q.method)) add(a, "-X", "PATCH", "--data-raw", q.body == null ? "" : q.body);
         add(a, "-D", headerFile.getPath());
         add(a, "-o", bodyFile.getPath());
         add(a, "--url", q.url.toString());

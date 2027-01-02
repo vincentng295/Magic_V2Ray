@@ -4,8 +4,11 @@ package main
 
 import (
 	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"net/http"
 )
@@ -25,6 +28,23 @@ func newWGKey() (private, public string, err error) {
 		return
 	}
 	return base64.StdEncoding.EncodeToString(k[:]), base64.StdEncoding.EncodeToString(p.PublicKey().Bytes()), nil
+}
+
+// newP256Key returns the MASQUE device key pair as base64 DER: private SEC1, public PKIX.
+func newP256Key() (private, public string, err error) {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return
+	}
+	priv, err := x509.MarshalECPrivateKey(k)
+	if err != nil {
+		return
+	}
+	pub, err := x509.MarshalPKIXPublicKey(&k.PublicKey)
+	if err != nil {
+		return
+	}
+	return base64.StdEncoding.EncodeToString(priv), base64.StdEncoding.EncodeToString(pub), nil
 }
 
 // warpTLS: the WARP API tends to answer 403 to Go's TLS 1.3 handshake, so it gets TLS 1.2 (as wgcf does).

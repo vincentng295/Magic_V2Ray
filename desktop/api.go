@@ -170,6 +170,15 @@ func routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/http", httpFetch)
 
+	mux.HandleFunc("POST /api/warp/p256", func(w http.ResponseWriter, r *http.Request) {
+		private, public, err := newP256Key()
+		if err != nil {
+			reply(w, 500, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		ok(w, map[string]any{"privateKey": private, "publicKey": public})
+	})
+
 	mux.HandleFunc("POST /api/wg/genkey", func(w http.ResponseWriter, r *http.Request) {
 		private, public, err := newWGKey()
 		if err != nil {
