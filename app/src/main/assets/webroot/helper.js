@@ -638,6 +638,8 @@ function _setChainDialer(o, prevTag) {
         delete so.domainStrategy;
         delete so.happyEyeballs;
         so.dialerProxy = prevTag;
+        // acts on the TCP connection a hop dials itself
+        delete so.dialMode;
         // a hop dialed through another one has no TCP socket for decoy222
         const tls = o.streamSettings.tlsSettings;
         if (tls && _autoSpoofed.has(tls)) {
@@ -1167,6 +1169,43 @@ function _extractFinalMaskFromUri(uri) {
     }
 }
 
+// Call mode: sockopt.dialMode ("oob.0", "oob.0,0", "Decoy222.auto.chatgpt.com"...),
+// carried as the `dialMode` link param, or the key of that name in the vmess JSON.
+function _dialModeFromUri(uri) {
+    try {
+        if (/^vmess:\/\//i.test(uri)) {
+            const json = tryDecodeBase64(uri.substring(8).split('#')[0]);
+            return String((json && JSON.parse(json).dialMode) || '').trim();
+        }
+        const noHash = uri.split('#')[0];
+        const q = noHash.indexOf('?');
+        return q === -1 ? '' : String(new URLSearchParams(noHash.substring(q + 1)).get('dialMode') || '').trim();
+    } catch (e) {
+        return '';
+    }
+}
+
+function _withDialMode(uri, dialMode) {
+    if (!dialMode || typeof uri !== 'string') return uri;
+    if (/^vmess:\/\//i.test(uri)) {
+        const [payload, ...name] = uri.substring(8).split('#');
+        const json = tryDecodeBase64(payload);
+        if (!json) return uri;
+        const obj = { ...JSON.parse(json), dialMode };
+        const b64 = utoa(JSON.stringify(obj));
+        return 'vmess://' + [b64, ...name].join('#');
+    }
+    const hash = uri.indexOf('#');
+    const head = hash === -1 ? uri : uri.substring(0, hash);
+    const tail = hash === -1 ? '' : uri.substring(hash);
+    return head + (head.includes('?') ? '&' : '?') + 'dialMode=' + encodeURIComponent(dialMode) + tail;
+}
+
+// A Decoy222 call mode does the spoofing itself, on the bare TCP connection.
+function _isDecoyDialMode(sockopt) {
+    return !!sockopt && /(^|;)Decoy222\./.test(sockopt.dialMode || '');
+}
+
 // Merge a user-supplied FinalMaskObject onto whatever a protocol branch already
 // produced (Hysteria2's obfs builds finalmask.udp = [salamander] on its own).
 // The user's tcp/udp layers are appended after the built-in ones so the
@@ -1235,7 +1274,7 @@ const _autoSpoofed = new WeakSet();
 function _addAutoSpoof(outbound) {
     const ss = outbound.streamSettings;
     const tls = ss && ss.security === "tls" && ss.tlsSettings;
-    if (!tls || tls.spoof) return;
+    if (!tls || tls.spoof || _isDecoyDialMode(ss.sockopt)) return;
     // decoy222 needs a plain TCP connection
     if (/^(kcp|mkcp|quic|hysteria)$/.test(ss.network || "") || outbound.protocol === "masque") return;
     if ([].concat(tls.alpn || []).join(",") === "h3") return;
@@ -1269,7 +1308,7 @@ function _addFragmentMask(streamSettings, settings) {
     // decoy222 writes on the bare TCP connection itself; the other spoof methods
     // send their fake apart from it, so only the real data gets fragmented
     const sec = streamSettings.tlsSettings || streamSettings.realitySettings || {};
-    if (sec.spoof && sec.spoofMethod === "decoy222") return;
+    if ((sec.spoof && sec.spoofMethod === "decoy222") || _isDecoyDialMode(streamSettings.sockopt)) return;
 
     const lengths = _fragmentRanges(settings.fragment_length, "50-100");
     // xray-core refuses to start when the last length can be 0
@@ -2261,6 +2300,21 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         outbound.settings.multiplex = _buildMultiplex(outbound.settings.flow, settings.mux_connections);
     }
 
+    const dialMode = isDirectOnly ? '' : _dialModeFromUri(uri);
+    if (dialMode && outbound.streamSettings) {
+        const ss = outbound.streamSettings;
+        ss.sockopt = ss.sockopt || {};
+        ss.sockopt.dialMode = dialMode;
+        // not spoofed twice
+        const sec = ss.tlsSettings || ss.realitySettings;
+        if (sec && _isDecoyDialMode(ss.sockopt)) {
+            delete sec.spoof;
+            delete sec.spoofMethod;
+            delete sec.spoofCount;
+            delete sec.spoofTTL;
+        }
+    }
+
     // before Fragment and TCP Fast Open, which step aside for decoy222
     if (settings.auto_spoof_sni && !isDirectOnly) {
         _addAutoSpoof(outbound);
@@ -2272,7 +2326,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
 
     // TCP Fast Open: streamSettings.sockopt.tcpFastOpen = true on every proxy outbound (not on `direct`)
     const tlsOpts = outbound.streamSettings.tlsSettings;
-    if (settings.tcpFastOpen && !isDirectOnly && !(tlsOpts && tlsOpts.spoofMethod === "decoy222")) {
+    if (settings.tcpFastOpen && !isDirectOnly && !(tlsOpts && tlsOpts.spoofMethod === "decoy222") && !_isDecoyDialMode(outbound.streamSettings.sockopt)) {
         outbound.streamSettings.sockopt.tcpFastOpen = true;
     }
 
@@ -2706,6 +2760,10 @@ function _serializeFinalMaskForUri(ss, opts) {
 }
 
 function convert_outbound_to_uri(outbound) {
+    return _withDialMode(_convert_outbound_to_uri(outbound), outbound.streamSettings?.sockopt?.dialMode);
+}
+
+function _convert_outbound_to_uri(outbound) {
     const proto   = (outbound.protocol || '').toLowerCase();
     const ss      = outbound.streamSettings || {};
     const net     = ss.network || 'tcp';

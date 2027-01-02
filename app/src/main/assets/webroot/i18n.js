@@ -435,6 +435,8 @@ const i18n = {
         lbl_finalmask: "FINALMASK",
         lbl_finalmask_json: "FinalMask (JSON)",
         hint_finalmask: "Full FinalMaskObject: keys tcp / udp / quicParams. Leave empty to disable.",
+        lbl_dialmode: "Call mode",
+        hint_dialmode: "How TCP connections are dialed (dialMode): oob.0, oob.0,0 or Decoy222.auto.chatgpt.com. Empty: normal. Decoy222 replaces Spoof SNI.",
         toast_finalmask_invalid: "FinalMask is not valid JSON — node not saved.",
 
         // H2
@@ -1501,6 +1503,8 @@ const i18n = {
         lbl_finalmask: "最终伪装",
         lbl_finalmask_json: "FinalMask（JSON）",
         hint_finalmask: "完整的 FinalMaskObject：支持 tcp / udp / quicParams 字段。留空则不启用。",
+        lbl_dialmode: "拨号模式",
+        hint_dialmode: "TCP 连接的建立方式（dialMode）：oob.0、oob.0,0 或 Decoy222.auto.chatgpt.com。留空为普通模式。Decoy222 会取代伪造 SNI。",
         toast_finalmask_invalid: "FinalMask 不是有效的 JSON，节点未保存。",
 
         // H2
@@ -2567,6 +2571,8 @@ const i18n = {
         lbl_finalmask: "最終偽裝",
         lbl_finalmask_json: "FinalMask（JSON）",
         hint_finalmask: "完整的 FinalMaskObject：支援 tcp / udp / quicParams 欄位。留空則不啟用。",
+        lbl_dialmode: "撥號模式",
+        hint_dialmode: "TCP 連線的建立方式（dialMode）：oob.0、oob.0,0 或 Decoy222.auto.chatgpt.com。留空為一般模式。Decoy222 會取代偽造 SNI。",
         toast_finalmask_invalid: "FinalMask 不是有效的 JSON，節點未儲存。",
 
         // H2
@@ -3633,6 +3639,8 @@ const i18n = {
         lbl_finalmask: "FINALMASK",
         lbl_finalmask_json: "FinalMask (JSON)",
         hint_finalmask: "Toàn bộ FinalMaskObject: các khoá tcp / udp / quicParams. Để trống nếu không dùng.",
+        lbl_dialmode: "Chế độ gọi",
+        hint_dialmode: "Cách gọi kết nối TCP (dialMode): oob.0, oob.0,0 hoặc Decoy222.auto.chatgpt.com. Để trống: bình thường. Decoy222 thay cho SNI giả.",
         toast_finalmask_invalid: "FinalMask không phải JSON hợp lệ — chưa lưu nút.",
 
         // H2
@@ -4687,6 +4695,8 @@ const i18n = {
         lbl_finalmask: "FINALMASK",
         lbl_finalmask_json: "FinalMask (JSON)",
         hint_finalmask: "Полный FinalMaskObject: ключи tcp / udp / quicParams. Оставьте пустым, чтобы отключить.",
+        lbl_dialmode: "Режим вызова",
+        hint_dialmode: "Как устанавливаются TCP-соединения (dialMode): oob.0, oob.0,0 или Decoy222.auto.chatgpt.com. Пусто: обычный. Decoy222 заменяет поддельный SNI.",
         toast_finalmask_invalid: "FinalMask — невалидный JSON — узел не сохранён.",
         lbl_h2_host: "H2 host",
         lbl_h2_path: "H2 path",
@@ -5718,6 +5728,8 @@ i18n.fa = Object.assign({}, i18n.en, {
     lbl_finalmask: "FINALMASK",
     lbl_finalmask_json: "FinalMask (JSON)",
     hint_finalmask: "شیء کامل FinalMaskObject: کلیدهای tcp / udp / quicParams. برای غیرفعال کردن خالی بگذارید.",
+    lbl_dialmode: "حالت تماس",
+    hint_dialmode: "نحوه برقراری اتصال TCP (dialMode): oob.0، oob.0,0 یا Decoy222.auto.chatgpt.com. خالی: عادی. Decoy222 جایگزین SNI جعلی می‌شود.",
     toast_finalmask_invalid: "FinalMask یک JSON معتبر نیست — نود ذخیره نشد.",
     lbl_h2_host: "هاست H2",
     lbl_h2_path: "مسیر H2",

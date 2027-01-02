@@ -1778,6 +1778,18 @@ extras  uri, name, exclude</pre>
 
                 </div><!-- end section-transport-wrapper -->
 
+                <!-- Call mode (streamSettings.sockopt.dialMode) -->
+                <div class="edit-item-field">
+                    <label for="edit-dialmode" data-i18n="lbl_dialmode">Call mode</label>
+                    <input type="text" id="edit-dialmode" list="dialmode-presets" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Decoy222.auto.chatgpt.com">
+                    <datalist id="dialmode-presets">
+                        <option value="oob.0">
+                        <option value="oob.0,0">
+                        <option value="Decoy222.auto.chatgpt.com">
+                    </datalist>
+                    <small class="field-hint" data-i18n="hint_dialmode">How TCP connections are dialed (dialMode): oob.0, oob.0,0 or Decoy222.auto.&lt;domain&gt;. Empty: normal. Decoy222 replaces Spoof SNI.</small>
+                </div>
+
                 <!-- FINALMASK section (streamSettings.finalmask).
                      Network-agnostic: it sits alongside tcpSettings/tlsSettings
                      rather than inside them, so it is shown for the classic

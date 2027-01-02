@@ -2776,6 +2776,7 @@ function getFullNodeDetails(node) {
         xdriveExtra: "",
         // FinalMask (streamSettings.finalmask, network-agnostic)
         finalMask: "",
+        dialMode: _dialModeFromUri(uri),
         // H2
         h2Host: "",
         h2Path: "/",
@@ -3179,6 +3180,10 @@ function getFullNodeDetails(node) {
 }
 
 function serializeNodeDetailsToUri(d, protocol) {
+    return _withDialMode(_serializeNodeDetailsToUri(d, protocol), d.dialMode);
+}
+
+function _serializeNodeDetailsToUri(d, protocol) {
     // Shadowsocks
     if (protocol === 'shadowsocks') {
         const method = d.ssMethod || "aes-256-gcm";
@@ -3738,7 +3743,7 @@ function _populateEditModal(node, isNew = false) {
         kcpHeader: "none", kcpHost: "", kcpSeed: "", wsPath: "/", wsHost: "",
         httpupgradeHost: "", httpupgradePath: "/", xhttpMode: "auto", xhttpHost: "",
         xhttpPath: "/", xhttpExtra: "", xdriveService: "google-drive", xdriveFolder: "", xdriveSecrets: "", 
-        xdriveExtra: "", finalMask: "", h2Host: "", h2Path: "/", grpcMode: "gun",
+        xdriveExtra: "", finalMask: "", dialMode: "", h2Host: "", h2Path: "/", grpcMode: "gun",
         grpcAuth: "", grpcServiceName: "", security: node.security || "none", sni: "",
         fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", spoof: "", spoofMethod: "wrong-sequence", spoofCount: "1", spoofTTL: "", alterId: "0",
         headerType: "none", wgSecretKey: "", wgPublicKey: "", wgPresharedKey: "",
@@ -3789,6 +3794,7 @@ function _populateEditModal(node, isNew = false) {
     document.getElementById('edit-xdrive-secrets').value = d.xdriveSecrets || '';
     document.getElementById('edit-xdrive-extra').value = d.xdriveExtra || '';
     // FinalMask — pretty-printed so a multi-layer mask is readable in the textarea
+    document.getElementById('edit-dialmode').value = d.dialMode || '';
     const fmEl = document.getElementById('edit-finalmask');
     if (fmEl) {
         let fmText = d.finalMask || "";
@@ -4057,6 +4063,7 @@ function _collectEditFormData() {
             try { return JSON.stringify(JSON.parse(raw)); } catch (e) { return raw; }
         })(),
         // FinalMask — stored minified; the textarea holds the pretty-printed form
+        dialMode: document.getElementById('edit-dialmode').value.trim(),
         finalMask: (() => {
             const raw = (document.getElementById('edit-finalmask')?.value || "").trim();
             if (!raw) return "";
