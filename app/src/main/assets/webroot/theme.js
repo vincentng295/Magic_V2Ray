@@ -150,7 +150,7 @@
             bg: o.bg === true,
             bgTheme: o.bgTheme === true,
             bgSeed: /^#[0-9a-fA-F]{6}$/.test(o.bgSeed || '') ? o.bgSeed.toUpperCase() : '',
-            ui: o.ui === 'classic' ? 'classic' : 'bottombar',
+            ui: o.ui === 'classic' || o.ui === 'v2rayng' ? o.ui : 'bottombar',
             dpi: Math.max(60, Math.min(200, Number(o.dpi) >= 60 ? Math.round(Number(o.dpi)) : DEFAULTS.dpi)),
             bgDim: Math.max(0, Math.min(80, Number(o.bgDim) >= 0 ? Math.round(Number(o.bgDim)) : DEFAULTS.bgDim))
         };
