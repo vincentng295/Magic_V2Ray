@@ -170,6 +170,15 @@ func routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/http", httpFetch)
 
+	mux.HandleFunc("POST /api/wg/genkey", func(w http.ResponseWriter, r *http.Request) {
+		private, public, err := newWGKey()
+		if err != nil {
+			reply(w, 500, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		ok(w, map[string]any{"privateKey": private, "publicKey": public})
+	})
+
 	mux.HandleFunc("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
 		u, err := url.Parse(str(body(r), "url"))
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -330,6 +339,7 @@ func httpFetch(w http.ResponseWriter, r *http.Request) {
 	dialer := &net.Dialer{Timeout: 15 * time.Second}
 	tr := &http.Transport{}
 	defer tr.CloseIdleConnections()
+	warpTLS(tr, u.Hostname())
 	if socks := str(o, "socks"); socks != "" {
 		h, _, err := net.SplitHostPort(socks)
 		if ip := net.ParseIP(h); err != nil || ip == nil || !ip.IsLoopback() {

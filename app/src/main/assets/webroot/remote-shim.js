@@ -112,6 +112,16 @@
             if (!/\/logs\/xray\.log$/.test(unq(m[1]))) return finish(cb, NOPE, '', 'not allowed');
             clearLog(cb);
         }],
+        // WireGuard editor, "Generate WARP account" (PC backend only): same text as `xray wg genkey` prints
+        [new RegExp("^(" + WORD + ")\\s+wg\\s+genkey$"), function (m, cb) {
+            if (window.MV_REMOTE.info.platform !== 'pc' || unq(m[1]) !== MOD + '/bin/xray') {
+                return finish(cb, NOPE, '', 'not available over the remote WebUI');
+            }
+            xhr('POST', '/api/wg/genkey', {}, true, function (r) {
+                if (!r.ok) return finish(cb, 1, '', r.error);
+                finish(cb, 0, 'PrivateKey: ' + r.privateKey + '\nPassword (PublicKey): ' + r.publicKey + '\n', '');
+            });
+        }],
         // Latency tab (root): heartbeat + latest result + interface addresses in one command
         [new RegExp("^\\[ -f " + WORD + " \\] && date \\+%s > " + WORD + "; cat " + WORD + " 2>/dev/null; echo '___ADDR_INFO_SPLIT___'; "), function (m, cb) {
             xhr('GET', '/api/latency', null, true, function (r) {
