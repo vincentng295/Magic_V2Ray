@@ -53,8 +53,7 @@
     try { current = localStorage.getItem('ng-category') || ''; } catch (e) { /* no storage */ }
 
     function decorate(item) {
-        var actions = item.querySelector('.node-menu-container');
-        if (!actions || item.getAttribute('data-ng')) return;
+        if (!item.querySelector('.node-menu-container') || item.getAttribute('data-ng')) return;
         item.setAttribute('data-ng', '1');
         var meta = item.querySelector('.config-meta'), cut = meta.textContent.indexOf(' | ');
         if (cut > 0) {                                     // address first, protocol under it
@@ -62,15 +61,6 @@
             meta.textContent = meta.textContent.slice(cut + 3);
             meta.after(proto);
         }
-        var kebab = actions.querySelector('.btn-menu-trigger');
-        [['menu_copy_payload', '⤴'], ['menu_edit', '✎'], ['menu_delete', '🗑']].forEach(function (a) {
-            var src = Array.prototype.find.call(actions.querySelectorAll('.node-dropdown-menu button'),
-                function (b) { return b.textContent === t(a[0]); });
-            if (!src) return;
-            var b = el('button', 'ng-icon ng-act', a[1], function (e) { e.stopPropagation(); src.click(); });
-            b.title = src.textContent;
-            actions.insertBefore(b, kebab);
-        });
     }
     function render() {
         var groups = Array.prototype.slice.call(box.querySelectorAll('.category-group'));

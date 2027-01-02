@@ -4071,7 +4071,6 @@ html[data-ui="v2rayng"] .category-header { display: none !important; }   /* it h
 .ng-top { position: fixed; inset: 0 0 auto; z-index: 150; height: 56px; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--md-surface); }
 .ng-title { flex: 1; font-size: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ng-icon, .ng-top #dash-more-btn { width: 40px; height: 40px; flex: none; border: 0; background: none; color: var(--md-on-surface); font-size: 22px; cursor: pointer; }
-.ng-act { width: 32px; font-size: 16px; }
 .ng-top [hidden], .ng-status[hidden] { display: none !important; }
 .ng-tabs { display: flex; overflow-x: auto; margin: 4px 0 8px; padding: 4px; border-radius: 24px; background: var(--md-surface-2); scrollbar-width: none; }
 .ng-tabs button { flex: 1 0 auto; padding: 8px 16px; border: 0; border-radius: 20px; background: none; color: var(--md-on-surface-variant); font: inherit; font-size: 13px; }
