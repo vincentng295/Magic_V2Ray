@@ -13,7 +13,7 @@
         return el ? el.id : 'tab-dashboard';
     }
     // ---- wide / landscape: use the free space as a second pane (master-detail)
-    //   Home     -> Dashboard | Log
+    //   Home     -> Dashboard full width (nodes in several columns)
     //   Log      -> Log full width
     //   Settings -> settings list | the selected settings page
     // Layout is only a set of classes (mg-left / mg-right / mg-full) on the tab panels; switchTab() is untouched.
@@ -29,7 +29,7 @@
             if (id === 'tab-hub') {                       // nothing selected yet: open the last (or first) settings page
                 if (typeof window.switchTab === 'function') { window.switchTab(lastDetail); return; }
             } else if (id === 'tab-dashboard') {
-                left = document.getElementById(id); right = logTab; wantLog = true;
+                full = document.getElementById(id);           // Home uses the full width; its nodes flow into columns
             } else if (id === 'tab-log') {
                 full = logTab;
             } else {

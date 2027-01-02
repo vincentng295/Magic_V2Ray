@@ -4006,3 +4006,13 @@ html[data-ui="bottombar"] .dash-card { border-radius: 20px; }
     }
     html[data-ui="bottombar"] .tab-content .view-head { top: 0; }
 }
+
+/* Wide Home: node lists flow into several columns instead of one long list */
+@media (orientation: landscape) and (max-height: 600px), (min-width: 900px) {
+    html[data-ui="bottombar"] #tab-dashboard .nodes-list:not([style*="display: none"]) {
+        display: grid !important;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    }
+    html[data-ui="bottombar"] #tab-dashboard .nodes-list .config-item { min-width: 0; border-bottom: 1px solid var(--md-outline-variant); }
+    html[data-ui="bottombar"] #tab-dashboard .nodes-list .config-item:last-child { border-bottom: 1px solid var(--md-outline-variant); }
+}
