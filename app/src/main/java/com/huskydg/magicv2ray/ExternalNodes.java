@@ -498,6 +498,14 @@ final class ExternalNodes {
         return m;
     }
 
+    /** The saved node with this id, an empty object when there is none, null when the files can not be read. */
+    static JSONObject savedNode(Context c, String id) {
+        Map<String, JSONObject> byId = nodesById(c);
+        if (byId == null) return null;
+        JSONObject n = byId.get(id);
+        return n == null ? new JSONObject() : n;
+    }
+
     /** The id of the node the user selected ("category:id" in active_config.txt), "" when none (the direct node). */
     private static String selectedId(Context c) {
         String s = readFile(c, dataDir(c) + "/active_config.txt");

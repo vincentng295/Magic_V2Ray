@@ -21,7 +21,8 @@ import org.json.JSONObject;
  * </pre>
  *
  * Android 11+: the calling app needs {@code <queries><package android:name="com.huskydg.magicv2ray"/></queries>}.
- * Nothing here changes any state; the answers hold no server address and no settings.
+ * Nothing here changes any state (the latency tests only send a probe); the answers hold no server address and no
+ * settings, except what {@link ExternalNodes} gives an app the user allowed.
  */
 public class ExternalApiProvider extends ContentProvider {
 
@@ -34,6 +35,9 @@ public class ExternalApiProvider extends ContentProvider {
     static final String METHOD_NODES = "getNodes";
     static final String METHOD_ACTIVE_NODE = "getActiveNode";
     static final String METHOD_NODE_ACCESS = "getNodeAccess";
+    /** API level 5, see {@link ExternalTest}. testNode needs node access, arg = node id, nodeid://id or a link (full access). */
+    static final String METHOD_TEST_NODE = "testNode";
+    static final String METHOD_TEST_CONNECTION = "testConnection";
 
     private static final String[] COLUMNS = {"json", "versionName", "versionCode", "apiLevel", "connected", "mode"};
 
@@ -46,7 +50,11 @@ public class ExternalApiProvider extends ContentProvider {
     public Bundle call(String method, String arg, Bundle extras) {
         if (getContext() == null || method == null) return null;
         if (METHOD_NODES.equals(method) || METHOD_ACTIVE_NODE.equals(method) || METHOD_NODE_ACCESS.equals(method)) {
-            return nodeCall(method);
+            return nodeCall(method, null);
+        }
+        if (METHOD_TEST_NODE.equals(method)) return nodeCall(method, arg);
+        if (METHOD_TEST_CONNECTION.equals(method)) {
+            return testBundle(new Bundle(), ExternalTest.connection(getContext()), "http");
         }
         if (METHOD_INFO.equals(method)) return bundle(ExternalApi.info(getContext()), true);
         if (METHOD_STATE.equals(method)) {
@@ -67,7 +75,7 @@ public class ExternalApiProvider extends ContentProvider {
      * Without permission nothing but the status comes back; the app then starts
      * {@link ExternalNodes#ACTION_REQUEST_ACCESS} with startActivityForResult and asks again.
      */
-    private Bundle nodeCall(String method) {
+    private Bundle nodeCall(String method, String arg) {
         Context c = getContext();
         Bundle b = new Bundle();
         b.putInt("apiLevel", ExternalApi.API_LEVEL);
@@ -90,6 +98,13 @@ public class ExternalApiProvider extends ContentProvider {
             b.putString("requestAction", ExternalNodes.ACTION_REQUEST_ACCESS);
             return b;
         }
+        if (METHOD_TEST_NODE.equals(method) && ExternalTest.isLink(arg) && !ExternalNodes.LEVEL_FULL.equals(level)) {
+            b.putString("status", "permission_required");
+            b.putString("requestAction", ExternalNodes.ACTION_REQUEST_ACCESS);
+            b.putString("requestLevel", ExternalNodes.LEVEL_FULL);
+            return b;
+        }
+        if (METHOD_TEST_NODE.equals(method)) return testBundle(b, ExternalTest.node(c, arg), "tcp");
         JSONObject j = METHOD_NODES.equals(method) ? ExternalNodes.nodesJson(c, level) : ExternalNodes.activeJson(c, level);
         if (j == null) {
             b.putString("status", "unavailable");
@@ -105,6 +120,14 @@ public class ExternalApiProvider extends ContentProvider {
             b.putInt("count", arr == null ? 0 : arr.length());
             b.putString("activeId", j.optString("activeId"));
         }
+        return b;
+    }
+
+    private static Bundle testBundle(Bundle b, ExternalTest.Result r, String method) {
+        b.putInt("apiLevel", ExternalApi.API_LEVEL);
+        b.putString("status", r.status);
+        b.putLong("ms", r.ms);
+        b.putString("method", method);
         return b;
     }
 

@@ -47,6 +47,8 @@ final class ExternalApi {
      * {@code overrides.traffic.dnsOutboundDomain}, the DNS servers that resolve the domain of an outbound's address.
      * Level 5: {@code overrides.exclude.listMode} ("whitelist": only the listed apps are proxied) and
      * {@code overrides.routing.mode} "append" (the request's rules go after the user's own).
+     * Level 5 also has the latency tests through {@link ExternalApiProvider}: {@code testConnection} (real delay of the running
+     * proxy) and {@code testNode} (TCPing of a saved node, needs node access). See {@link ExternalTest}.
      */
     static final int API_LEVEL = 5;
 
@@ -148,7 +150,8 @@ final class ExternalApi {
                         .put("authority", ExternalApiProvider.AUTHORITY)
                         .put("methods", arr(ExternalApiProvider.METHOD_INFO, ExternalApiProvider.METHOD_STATE,
                                 ExternalApiProvider.METHOD_NODES, ExternalApiProvider.METHOD_ACTIVE_NODE,
-                                ExternalApiProvider.METHOD_NODE_ACCESS))
+                                ExternalApiProvider.METHOD_NODE_ACCESS, ExternalApiProvider.METHOD_TEST_NODE,
+                                ExternalApiProvider.METHOD_TEST_CONNECTION))
                         .put("uris", arr(ExternalApiProvider.INFO_URI.toString(), ExternalApiProvider.STATE_URI.toString())))
                 .put("nodes", new JSONObject()
                         .put("requestAction", ExternalNodes.ACTION_REQUEST_ACCESS)
@@ -159,7 +162,8 @@ final class ExternalApi {
                 .put("features", arr("connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider",
                         "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid",
                         "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup",
-                        "custom_outbounds", "dns_outbound_domain", "exclude_whitelist", "routing_append"));
+                        "custom_outbounds", "dns_outbound_domain", "exclude_whitelist", "routing_append",
+                        "test_connection", "test_node"));
     }
 
     /**

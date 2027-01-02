@@ -445,3 +445,28 @@ startActivity(i);
 - `exclude.mode: "add"`: Дополняет настройки пользователя. Пока у него включены исключения, сохраняется его режим списка: приложения добавляются в список или удаляются из него, если `listMode` противоположный.
 - `routing.mode`: `"replace"` (по умолчанию), `"prepend"` (перед правилами пользователя) или `"append"` (после них; его правило «всё остальное» остаётся главнее).
 - `mode` также может быть `"proxy"`: трафик не перехватывается, приложения должны использовать SOCKS5 / HTTP `127.0.0.1:10808`; `exclude` не действует.
+
+---
+
+### Проверка задержки (API уровня 5, только для приложений)
+
+**Проверка поддержки:** `getInfo` -> `api.level >= 5` или `"test_connection"` / `"test_node"` в `api.features`.
+
+| Метод | Разрешение | Что измеряется |
+|---|---|---|
+| `testConnection` | не требуется | HTTP `generate_204` через работающий прокси (`method` = `http`) |
+| `testNode` | доступ к узлам, любой уровень | TCP-рукопожатие с сервером узла в обход прокси (`method` = `tcp`) |
+
+```java
+Uri api = Uri.parse("content://com.huskydg.magicv2ray.api");
+// реальная задержка работающего прокси
+Bundle c = getContentResolver().call(api, "testConnection", null, null);
+// TCPing сохранённого узла (id из getNodes)
+Bundle n = getContentResolver().call(api, "testNode", "nodeid://3f9c2a", null);
+String status = n.getString("status");
+long ms = n.getLong("ms", -1);
+```
+
+`status`: `ok`, `busy`, `unavailable`; у `testConnection` также `not_connected`; у `testNode` также `permission_required`, `unknown_caller`, `not_found`, `unsupported` (цепочки, группы, freedom, узлы на UDP). При `ok` значение `ms` = -1 означает, что проверка не удалась. Успешный TCPing говорит лишь о том, что порт открыт, но не о том, что узел работает. Вызовы блокируются примерно до 20 с: не вызывайте их в главном потоке. Результат `testConnection` повторно используется 2 с.
+
+Аргументом `testNode` может быть и несохранённая ссылка на узел (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks://`, `http://`, с хостом и портом), чтобы приложение проверило конфигурацию до подключения. Нужен **полный** доступ к узлам. Loopback-адреса из такой ссылки не проверяются (`ms` = -1). Проверка идёт в обход прокси, поэтому сервер видит настоящий IP.

@@ -66,7 +66,7 @@
     <string name="ext_nodes_level_anon">اطلاعات ناشناس (پیش‌فرض)</string>
     <string name="ext_nodes_level_anon_desc">برنامه نام و شناسهٔ هر نود را دریافت می‌کند. سرور، پورت و اطلاعات ورود را هرگز نمی‌بیند.</string>
     <string name="ext_nodes_level_full">اطلاعات کامل نود</string>
-    <string name="ext_nodes_level_full_desc">برنامه پیوند کامل نودها، شامل سرورها و اطلاعات ورود را دریافت می‌کند.</string>
+    <string name="ext_nodes_level_full_desc">برنامه پیوند کامل نودها، شامل سرورها و اطلاعات ورود را دریافت می‌کند. برنامه همچنین می‌تواند پیوندهای خودش را بیرون از پروکسی آزمایش کند و آن سرورها IP واقعی شما را می‌بینند.</string>
     <string name="ext_nodes_warn_full">⚠ این گزینه را فقط برای برنامه‌ای انتخاب کنید که کاملاً به آن اعتماد دارید: می‌تواند از سرورها و اطلاعات ورود شما استفاده یا آن‌ها را کپی کند.</string>
     <string name="ext_nodes_wants_full">این برنامه اطلاعات کامل نودها را خواسته است.</string>
     <string name="ext_nodes_once_hint">«فقط این بار» 10 دقیقه اعتبار دارد. «همیشه مجاز» را می‌توان در مجوزهای دسترسی لغو کرد.</string>

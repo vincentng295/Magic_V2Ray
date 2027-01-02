@@ -298,7 +298,7 @@ hotspot client ─► tc ingress/egress ─► bpf2socks bridge ─► (same)
 | **UI host & bridge** | `MainActivity` (WebView, setup/welcome screens, Terms), `KsuBridge` (`window.ksu`: `exec`, `httpRequest`, `listPackages`, ext* and provider* hooks, …), `HttpBridge` (`ksu.httpRequest`/`httpDownload`) |
 | **Root plumbing** | `RootShell` (pooled libsu root shells; scripts run from files, not argv), `ModuleInstaller` (checks root, installs the module from the APK payload into MODDIR, copies `app.apk`), `OomGuard`, `AlwaysOn` |
 | **Non-root engine** | `MagicVpnService`, `VpnController` (answers `proxy_control` verbs without a shell), `NonRootEnv` (app-private layout mirroring root), `UidLookupServer` (resolves `process` routing rules via `getConnectionOwnerUid`), `CoreTileService`, `ProxyNotifier`, `TrafficMeter` |
-| **External API** | `ExternalApi` (info + state events, `API_LEVEL = 5`), `ExternalSession` (connect/disconnect, caller identity, trust), `ExternalNodes`, `ExternalAssets` (`.dat` override staging), `ExternalAppLog`, `ExternalApiProvider` (ContentProvider), `ExternalControlReceiver`, `ExternalHeadless[Service]`, `ExternalPromptActivity`, `ExternalNodeAccessActivity` |
+| **External API** | `ExternalApi` (info + state events, `API_LEVEL = 5`), `ExternalSession` (connect/disconnect, caller identity, trust), `ExternalNodes`, `ExternalTest` (latency tests), `NodeEndpoint` (server of a node link), `ExternalAssets` (`.dat` override staging), `ExternalAppLog`, `ExternalApiProvider` (ContentProvider), `ExternalControlReceiver`, `ExternalHeadless[Service]`, `ExternalPromptActivity`, `ExternalNodeAccessActivity` |
 | **Remote WebUI** | `RemoteWebServer` (plain HTTP/1.1, no libs), `RemoteApi` (typed REST endpoints), `RemoteAuth` (PBKDF2 hash, sessions, CSRF), `RemoteConfig`, `RemoteEngine`/`RemoteRootEngine`, `RemoteWebMain` (root: runs in bare `app_process`), `RemoteWebService`, `RemoteWebSettings`, `RemotePackages`, `RemoteProbes`, `RemoteReflect` |
 | **Hotspot without root** | `ShizukuHotspot` (app side), `HotspotService` + `IHotspotService.aidl` (privileged side), `HotspotMain`, `HotspotBinder*`, `AdbBridge/AdbHelper/AdbPair*/AdbPorts` (app's own ADB identity for pairing) |
 | **DNS / logs / updates** | `GetRealInterface` (app_process: physical interface for Auto (Workaround)), `DnsRefresh` + `DnsRefreshMain` (re-pin `dns.hosts` before xray starts, replaying metadata the WebUI stored), `LogExporter`, `UpdateChecker` + `UpdateJobService`, `ApkInstaller`, `GeoAssets` |
@@ -395,7 +395,7 @@ Full reference: [`API.md`](API.md). Implementation: `ExternalApi.java`, `Externa
 | 2 | Nodes (permission-gated, apps only); `freedom://`, `chain://`, `nodeid://` connect URIs |
 | 3 | Unlimited routing rules/hosts, `overridesUri`, custom `.dat` assets, `policygroup://` |
 | 4 | Custom outbounds (`overrides.routing.outbounds`), `traffic.dnsOutboundDomain` |
-| 5 | Whitelist (`overrides.exclude.listMode`), `overrides.routing.mode` = `append` |
+| 5 | Whitelist (`overrides.exclude.listMode`), `overrides.routing.mode` = `append`, provider `testConnection` (real delay) and `testNode` (TCPing of a saved node; of an unsaved link with full node access) |
 
 Rules of thumb: a connect request is only a *request* (the user confirms); the session is temporary and never touches the user's profiles; only `config.v3.json` is swapped (backup in `config.base.json`) so any ending path restores the previous node. Bump `API_LEVEL` whenever apps need something to feature-test.
 

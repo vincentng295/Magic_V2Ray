@@ -429,3 +429,28 @@ startActivity(i);
 - `exclude.mode: "add"`: Extends the user's setup. While their Exclude Apps is on, their list mode is kept: apps are added to the list, or removed from it when `listMode` is the opposite one.
 - `routing.mode`: `"replace"` (default), `"prepend"` (before the user's rules) or `"append"` (after them; a user's catch-all rule still wins).
 - `mode` may also be `"proxy"`: no traffic is captured, apps must use SOCKS5 / HTTP `127.0.0.1:10808`; `exclude` has no effect there.
+
+---
+
+### Latency tests (API level 5, apps only)
+
+**Test for it:** `getInfo` -> `api.level >= 5`, or `"test_connection"` / `"test_node"` in `api.features`.
+
+| Method | Permission | Measures |
+|---|---|---|
+| `testConnection` | none | HTTP `generate_204` through the running proxy (`method` = `http`) |
+| `testNode` | node access, either level | TCP handshake to the node's server, outside the proxy (`method` = `tcp`) |
+
+```java
+Uri api = Uri.parse("content://com.huskydg.magicv2ray.api");
+// real delay of the running proxy
+Bundle c = getContentResolver().call(api, "testConnection", null, null);
+// TCPing of a saved node (id from getNodes)
+Bundle n = getContentResolver().call(api, "testNode", "nodeid://3f9c2a", null);
+String status = n.getString("status");
+long ms = n.getLong("ms", -1);
+```
+
+`status`: `ok`, `busy`, `unavailable`; `testConnection` also `not_connected`; `testNode` also `permission_required`, `unknown_caller`, `not_found`, `unsupported` (chain, group, freedom, UDP-based nodes). With `ok`, `ms` = -1 means the test failed. A successful TCPing only shows that the port is open, not that the node works. The calls block for up to about 20 s: never call them on the main thread. `testConnection` results are reused for 2 s.
+
+The argument of `testNode` may also be a node link that is not saved (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks://`, `http://`, with host and port), so an app can test its config before connecting. This needs **full** node access. Loopback addresses in such a link are not probed (`ms` = -1). The probe goes outside the proxy, so that server sees the real IP.

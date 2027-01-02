@@ -66,7 +66,7 @@
     <string name="ext_nodes_level_anon">Anonymous info (default)</string>
     <string name="ext_nodes_level_anon_desc">The app gets each node\'s name and an ID. It never sees the server, port or credentials.</string>
     <string name="ext_nodes_level_full">Full node info</string>
-    <string name="ext_nodes_level_full_desc">The app gets the complete node links, including servers and credentials.</string>
+    <string name="ext_nodes_level_full_desc">The app gets the complete node links, including servers and credentials. It can also test its own node links outside the proxy, which shows those servers your real IP.</string>
     <string name="ext_nodes_warn_full">⚠ Only choose this for an app you fully trust: it will be able to use or copy your servers and credentials.</string>
     <string name="ext_nodes_wants_full">This app asked for full node info.</string>
     <string name="ext_nodes_once_hint">“Allow once” lasts 10 minutes. “Always allow” can be revoked in Access permissions.</string>

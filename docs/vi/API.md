@@ -430,3 +430,28 @@ Chuỗi tối đa 2000 ký tự: các mục ngăn cách bằng dấu phẩy ho�
 - `exclude.mode: "add"`: Bổ sung vào thiết lập của người dùng. Khi họ đang bật Exclude Apps thì giữ nguyên chế độ của họ: app được thêm vào danh sách, hoặc bị gỡ khỏi danh sách nếu `listMode` ngược lại.
 - `routing.mode`: `"replace"` (mặc định), `"prepend"` (trước rule của người dùng) hoặc `"append"` (sau rule của họ; rule catch-all của người dùng vẫn được ưu tiên).
 - `mode` còn có thể là `"proxy"`: không bắt traffic, app phải tự dùng SOCKS5 / HTTP `127.0.0.1:10808`; `exclude` không có tác dụng.
+
+---
+
+### Kiểm tra độ trễ (API level 5, chỉ dành cho ứng dụng)
+
+**Kiểm tra hỗ trợ:** `getInfo` -> `api.level >= 5`, hoặc `"test_connection"` / `"test_node"` trong `api.features`.
+
+| Method | Quyền | Đo gì |
+|---|---|---|
+| `testConnection` | không cần | HTTP `generate_204` qua proxy đang chạy (`method` = `http`) |
+| `testNode` | quyền đọc node, mức nào cũng được | TCP handshake tới server của node, không qua proxy (`method` = `tcp`) |
+
+```java
+Uri api = Uri.parse("content://com.huskydg.magicv2ray.api");
+// real delay của proxy đang chạy
+Bundle c = getContentResolver().call(api, "testConnection", null, null);
+// TCPing một node đã lưu (id lấy từ getNodes)
+Bundle n = getContentResolver().call(api, "testNode", "nodeid://3f9c2a", null);
+String status = n.getString("status");
+long ms = n.getLong("ms", -1);
+```
+
+`status`: `ok`, `busy`, `unavailable`; `testConnection` có thêm `not_connected`; `testNode` có thêm `permission_required`, `unknown_caller`, `not_found`, `unsupported` (chain, group, freedom, node chạy trên UDP). Khi `status` là `ok`, `ms` = -1 nghĩa là test thất bại. TCPing thành công chỉ cho biết cổng đang mở, không bảo đảm node dùng được. Lời gọi có thể chặn tới khoảng 20 giây: đừng gọi trên main thread. Kết quả `testConnection` được dùng lại trong 2 giây.
+
+Tham số của `testNode` cũng có thể là link node chưa lưu (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks://`, `http://`, có host và port), để app test config trước khi kết nối. Việc này cần quyền đọc node mức **Full**. Địa chỉ loopback trong link kiểu này không được test (`ms` = -1). Phép test đi ngoài proxy nên server đó thấy IP thật.

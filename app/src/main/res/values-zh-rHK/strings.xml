@@ -66,7 +66,7 @@
     <string name="ext_nodes_level_anon">匿名資訊（預設）</string>
     <string name="ext_nodes_level_anon_desc">應用程式只會取得每個節點的名稱和 ID，看不到伺服器、連接埠和憑證。</string>
     <string name="ext_nodes_level_full">完整節點資訊</string>
-    <string name="ext_nodes_level_full_desc">應用程式會取得完整的節點連結，包含伺服器和憑證。</string>
+    <string name="ext_nodes_level_full_desc">應用程式會取得完整的節點連結，包含伺服器和憑證。應用程式還可以不經代理測試它自己的節點連結，這些伺服器會看到你的真實 IP。</string>
     <string name="ext_nodes_warn_full">⚠ 僅對您完全信任的應用程式選擇此項：它可以使用或複製您的伺服器和憑證。</string>
     <string name="ext_nodes_wants_full">此應用程式要求完整節點資訊。</string>
     <string name="ext_nodes_once_hint">「允許一次」有效 10 分鐘。「一律允許」可在「存取權限」中撤銷。</string>

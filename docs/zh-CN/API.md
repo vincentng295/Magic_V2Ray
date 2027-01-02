@@ -445,3 +445,28 @@ startActivity(i);
 - `exclude.mode: "add"`: 在用户设置基础上扩展。用户开启了应用排除时保留其列表模式：应用会加入列表；若 `listMode` 相反，则从列表中移除。
 - `routing.mode`: `"replace"`（默认）、`"prepend"`（在用户规则之前）或 `"append"`（在其之后；用户的兜底规则仍然优先）。
 - `mode` 还可能是 `"proxy"`：不拦截流量，应用需自行使用 SOCKS5 / HTTP `127.0.0.1:10808`；`exclude` 不生效。
+
+---
+
+### 延迟测试（API 级别 5，仅限应用）
+
+**检测支持：** `getInfo` -> `api.level >= 5`，或 `api.features` 中包含 `"test_connection"` / `"test_node"`。
+
+| 方法 | 权限 | 测量内容 |
+|---|---|---|
+| `testConnection` | 无需 | 经当前代理请求 HTTP `generate_204`（`method` = `http`） |
+| `testNode` | 节点读取权限（任一级别） | 不经代理，与节点服务器进行 TCP 握手（`method` = `tcp`） |
+
+```java
+Uri api = Uri.parse("content://com.huskydg.magicv2ray.api");
+// 当前代理的真实延迟
+Bundle c = getContentResolver().call(api, "testConnection", null, null);
+// 对已保存节点进行 TCPing（id 来自 getNodes）
+Bundle n = getContentResolver().call(api, "testNode", "nodeid://3f9c2a", null);
+String status = n.getString("status");
+long ms = n.getLong("ms", -1);
+```
+
+`status`：`ok`、`busy`、`unavailable`；`testConnection` 另有 `not_connected`；`testNode` 另有 `permission_required`、`unknown_caller`、`not_found`、`unsupported`（链式、策略组、freedom、基于 UDP 的节点）。状态为 `ok` 时，`ms` = -1 表示测试失败。TCPing 成功只说明端口开放，不代表节点可用。调用最多阻塞约 20 秒，请勿在主线程调用。`testConnection` 的结果会复用 2 秒。
+
+`testNode` 的参数也可以是未保存的节点链接（`vless://`、`vmess://`、`trojan://`、`ss://`、`socks://`、`http://`，需含主机和端口），便于应用在连接前测试配置。这需要**完整**节点读取权限。此类链接中的回环地址不会被测试（`ms` = -1）。测试不经代理，因此该服务器会看到真实 IP。
