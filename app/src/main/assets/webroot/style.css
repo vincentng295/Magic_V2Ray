@@ -4088,6 +4088,11 @@ html[data-ui="bottombar"] .dash-card { border-radius: 20px; }
         overflow: hidden;
     }
     html[data-ui="bottombar"] #tab-dashboard .nodes-list .config-item:hover { border-color: var(--md-primary); }
+    /* Every card is clipped to its own corners, so the last node takes the same accent bar as the others
+       (not the tapered one meant for the bottom of a list) */
+    html[data-ui="bottombar"] #tab-dashboard .nodes-list .config-item:last-child::before { width: 3px; border-radius: 0; }
+    html[data-ui="bottombar"] #tab-dashboard .nodes-list .config-item.selected:last-child::before,
+    html[data-ui="bottombar"] #tab-dashboard .nodes-list .config-item:last-child:hover::before { background: var(--md-primary); }
     html[data-ui="bottombar"] #tab-dashboard .nodes-list .config-item.selected {
         border-color: var(--md-primary);
         box-shadow: inset 0 0 0 1px var(--md-primary);
