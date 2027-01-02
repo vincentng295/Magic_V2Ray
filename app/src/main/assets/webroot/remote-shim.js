@@ -500,16 +500,15 @@
         });
     }
 
-    // a small logout link
+    // Log out: a row in the App settings tab (the box is hidden everywhere else)
     document.addEventListener('DOMContentLoaded', function () {
-        var a = document.createElement('a');
-        a.href = '#'; a.textContent = /^vi/i.test(navigator.language || '') ? 'Đăng xuất' : 'Log out';
+        var box = document.getElementById('remote-logout-box'), btn = document.getElementById('btn-remote-logout');
+        if (!box || !btn) return;
         if (info.platform === 'pc' && !info.auth) return;    // local token session, nothing to log out of
-        a.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:99999;font:12px system-ui,sans-serif;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;text-decoration:none';
-        a.addEventListener('click', function (e) {
-            e.preventDefault();
+        box.style.display = '';
+        btn.addEventListener('click', function () {
+            btn.disabled = true;
             xhr('POST', '/api/logout', {}, true, function () { try { sessionStorage.removeItem('mv_csrf'); } catch (x) { /* ignore */ } location.replace('/login.html'); });
         });
-        document.body.appendChild(a);
     });
 })();

@@ -919,6 +919,15 @@
                         <button type="button" class="btn btn-secondary" id="btn-export-logs" data-i18n="btn_export_logs">Export</button>
                     </div>
                 </div>
+
+                <!-- Only shown in a browser on the remote WebUI; see remote-shim.js -->
+                <div class="settings-group-box" id="remote-logout-box" style="display:none;">
+                    <h4 data-i18n="grp_session">Session</h4>
+                    <div class="setting-item-row">
+                        <label for="btn-remote-logout"><span data-i18n="lbl_logout">Log out</span><small data-i18n="desc_logout">End the remote WebUI session on this browser.</small></label>
+                        <button type="button" class="btn btn-danger" id="btn-remote-logout" data-i18n="btn_logout">Log out</button>
+                    </div>
+                </div>
             </section>
         </div>
 
