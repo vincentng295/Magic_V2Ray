@@ -7525,13 +7525,10 @@ async function runNodeTest(event, category, nodeId, mode) {
 // Country flags. The exit country of a node comes from Cloudflare's trace
 // (https://cloudflare.com/cdn-cgi/trace, field "loc") fetched THROUGH the node with the HTTP bridge, the
 // same way "Check IP" does. The flag is stored on the node (node.loc = lowercase ISO code) and
-// drawn to the left of its name from flag/flags_w40/<code>.png; unknown.png is the fallback for
-// failures and for codes without an image.
+// drawn to the left of its name on a canvas; "?" stands for a failed lookup.
 // - "Auto get flags" (App settings, on by default) fetches the missing ones after an import.
 // - The category / node menu entry "Get flag" works whatever that switch says.
 // ---------------------------------------------------------------------------
-const FLAG_DIR = 'flag/flags_w40/';
-const FLAG_UNKNOWN = 'unknown';
 const FLAG_TRACE_URL = 'https://cloudflare.com/cdn-cgi/trace';
 const FLAG_RETRY_AFTER_MS = 6 * 60 * 60 * 1000;    // auto mode: a node whose lookup failed waits this long
 const FLAG_AUTO_KEY = 'mv_auto_flag';
@@ -7546,31 +7543,67 @@ function _flagCode(loc) {
     return /^[a-z]{2}$/.test(c) ? c : '';
 }
 
-function _flagSrc(loc) { return FLAG_DIR + (_flagCode(loc) || FLAG_UNKNOWN) + '.png'; }
+// Flags are the system's flag emoji drawn on a canvas, so no image files are shipped. A system
+// without that emoji (e.g. desktop Windows on the remote WebUI) gets the country code instead.
+const FLAG_W = 24, FLAG_H = 18;
 
-// The <img> shown left of a node name. A missing image (a code with no file) falls back once.
+function _drawFlag(canvas, loc) {
+    const code = _flagCode(loc);
+    if (canvas.dataset.code === code) return;
+    canvas.dataset.code = code;
+
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(FLAG_W * dpr);
+    canvas.height = Math.round(FLAG_H * dpr);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (code && _drawFlagEmoji(ctx, canvas, code)) return;
+
+    ctx.clearRect(0, 0, FLAG_W, FLAG_H);
+    ctx.fillStyle = 'rgba(128,128,128,0.25)';
+    ctx.fillRect(0, 0, FLAG_W, FLAG_H);
+    ctx.fillStyle = '#888';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(code ? code.toUpperCase() : '?', FLAG_W / 2, FLAG_H / 2 + 0.5);
+}
+
+function _drawFlagEmoji(ctx, canvas, code) {
+    // "vn" -> the two regional indicator symbols V + N
+    const chars = Array.from(code, c => String.fromCodePoint(0x1F1E6 + c.charCodeAt(0) - 97));
+    ctx.font = '20px "Apple Color Emoji","Noto Color Emoji",sans-serif';
+    ctx.fillStyle = '#000';
+    // Unsupported pairs show as two separate letters, about twice as wide as one.
+    const width = ctx.measureText(chars.join('')).width;
+    if (width > ctx.measureText(chars[0]).width * 1.8) return false;
+    ctx.fillText(chars.join(''), FLAG_W / 2, FLAG_H / 2 + 1, FLAG_W);
+    // A real flag has colour; plain black glyphs mean there is no colour emoji for it.
+    const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] > 200 && Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) > 40) return true;
+    }
+    return false;
+}
+
+// The <canvas> shown left of a node name.
 function _mkFlagImg(node) {
-    const img = document.createElement('img');
-    img.className = 'node-flag';
-    img.alt = '';
-    img.draggable = false;
-    img.loading = 'lazy';
-    img.dataset.nodeId = node.id;
-    img.src = _flagSrc(node.loc);
-    img.addEventListener('error', () => {
-        const fb = FLAG_DIR + FLAG_UNKNOWN + '.png';
-        if (!img.src.endsWith(fb)) img.src = fb;
-    }, { once: true });
-    return img;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'node-flag';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.dataset.nodeId = node.id;
+    _drawFlag(canvas, node.loc);
+    return canvas;
 }
 
 // Redraws the flag of one node in place (the list may have been re-rendered meanwhile).
 function _refreshFlagImg(category, node) {
     const group = Array.from(document.querySelectorAll('.category-group'))
         .find(g => g.dataset.category === category);
-    const img = group && Array.from(group.querySelectorAll('img.node-flag'))
+    const canvas = group && Array.from(group.querySelectorAll('canvas.node-flag'))
         .find(i => i.dataset.nodeId === node.id);
-    if (img) img.src = _flagSrc(node.loc);
+    if (canvas) _drawFlag(canvas, node.loc);
 }
 
 // Pulls the country out of the trace text ("loc=VN"). Returns '' when absent / not a country.
