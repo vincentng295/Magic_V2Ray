@@ -4094,3 +4094,18 @@ html[data-ui="v2rayng"] .nodes-list .config-item { min-width: 0; border-radius: 
 .ng-menu { display: none; position: fixed; top: 8px; right: 8px; z-index: 302; width: 240px; max-height: 80vh; overflow-y: auto; background: var(--md-surface-2); box-shadow: var(--md-shadow-2); border-radius: 8px; }
 .ng-drawer-open .ng-scrim, .ng-menu-open .ng-menu { display: block; }
 .ng-drawer-open .ng-drawer { transform: none; visibility: visible; }
+
+/* ===== First-run interface chooser (uipicker.js) ===== */
+.uip { position: fixed; inset: 0; z-index: 10000; display: flex; overflow-y: auto; padding: 16px; background: var(--md-surface); color: var(--md-on-surface); }
+.uip-panel { width: 100%; max-width: 560px; margin: auto; text-align: center; }
+.uip-panel h2 { margin: 0 0 4px; }
+.uip-panel p { margin: 0 0 16px; color: var(--md-on-surface-variant); font-size: 13px; }
+.uip-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.uip-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px; border: 2px solid var(--md-outline-variant); border-radius: 16px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.uip-card[aria-pressed="true"] { border-color: var(--md-primary); background: var(--md-surface-2); font-weight: 600; }
+.uip-card svg { width: 100%; max-height: 44vh; }
+.uip-fg { fill: var(--md-on-surface); opacity: .75; }
+.uip-soft { fill: var(--md-outline-variant); }
+.uip-box { fill: none; stroke: var(--md-outline-variant); }
+.uip-hi { fill: var(--md-primary); }
+.uip-ok { width: 100%; margin-top: 16px; }

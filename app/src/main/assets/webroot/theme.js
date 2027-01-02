@@ -245,6 +245,13 @@
         },
         clearImage: function () { putImage(''); img = ''; update({ bg: false, bgTheme: false, bgSeed: '' }); },
         systemColorSupported: systemColorSupported,
+        // False until "ui" has been saved: a fresh install, or an upgrade from a build without interface styles.
+        hasUiChoice: function () {
+            try {
+                var raw = hostHas('getAppSettings') ? host.getAppSettings() : localStorage.getItem('mv_app_settings');
+                return !!raw && 'ui' in JSON.parse(raw);
+            } catch (e) { return false; }
+        },
         defaultSeed: DEFAULT_SEED,
         // exposed for the picker + tests
         hexToRgb: hexToRgb, rgbToHex: rgbToHex, hexToLch: hexToLch, lch: lch,
