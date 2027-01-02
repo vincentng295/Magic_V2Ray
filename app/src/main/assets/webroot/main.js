@@ -6958,12 +6958,53 @@ function showToast(message, type = 'success') {
         toast.classList.add('show');
     }, 10);
 
-    setTimeout(() => {
+    let timer;
+    const dismiss = () => {
+        clearTimeout(timer);
         toast.classList.remove('show');
         setTimeout(() => {
             toast.remove();
         }, 300);
-    }, 3000);
+    };
+    const arm = () => { timer = setTimeout(dismiss, 3000); };
+    arm();
+    _attachToastSwipe(toast, dismiss, () => clearTimeout(timer), arm);
+}
+
+// Swipe left or right to dismiss. The auto-hide timer waits while a finger is on the toast.
+function _attachToastSwipe(toast, dismiss, hold, release) {
+    let startX = null, dx = 0;
+    toast.addEventListener('pointerdown', e => {
+        if (startX !== null) return;
+        startX = e.clientX;
+        dx = 0;
+        hold();
+        toast.setPointerCapture(e.pointerId);
+        toast.style.transition = 'none';
+    });
+    toast.addEventListener('pointermove', e => {
+        if (startX === null) return;
+        dx = e.clientX - startX;
+        toast.style.transform = `translateX(${dx}px)`;
+        toast.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / toast.offsetWidth));
+    });
+    const end = e => {
+        if (startX === null) return;
+        startX = null;
+        toast.style.transition = '';
+        if (e.type === 'pointerup' && Math.abs(dx) > Math.min(80, toast.offsetWidth / 3)) {
+            toast.style.pointerEvents = 'none';
+            toast.style.transform = `translateX(${Math.sign(dx) * window.innerWidth}px)`;
+            toast.style.opacity = '0';
+            dismiss();
+        } else {
+            toast.style.transform = '';
+            toast.style.opacity = '';
+            release();
+        }
+    };
+    toast.addEventListener('pointerup', end);
+    toast.addEventListener('pointercancel', end);
 }
 
 // Probe slots. Only NODE_TEST_CONCURRENCY probes of one category run at once, so a small pool

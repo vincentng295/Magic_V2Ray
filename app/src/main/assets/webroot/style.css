@@ -1759,6 +1759,8 @@ textarea::placeholder { color: var(--md-outline); }
     font-weight: 500;
     box-shadow: var(--md-shadow-3);
     pointer-events: auto;
+    touch-action: pan-y;
+    cursor: grab;
     opacity: 0;
     transform: translateY(12px) scale(0.98);
     transition: transform .3s var(--md-motion-enter), opacity .3s var(--md-motion-enter);
@@ -1780,6 +1782,14 @@ textarea::placeholder { color: var(--md-outline); }
 .toast-item.toast-success::before { background: var(--md-success); }
 .toast-item.toast-error::before { background: var(--md-error); }
 .toast-item.toast-info::before { background: var(--md-primary); }
+
+/* Sit above the bottom bar / v2rayNG status pill */
+html[data-ui="bottombar"] .toast-container { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+html[data-ui="v2rayng"] .toast-container { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+/* In wide layouts the bottom bar is a side rail */
+@media (orientation: landscape) and (max-height: 600px), (min-width: 900px) {
+    html[data-ui="bottombar"] .toast-container { bottom: 24px; }
+}
 
 /* ===== Edit Node Modal ===== */
 .modal-overlay {
