@@ -414,3 +414,17 @@ Intent i = new Intent("com.huskydg.magicv2ray.action.CONNECT").setPackage("com.h
 i.putExtra("overrides", ov.toString());
 startActivity(i);
 ```
+
+---
+
+### Whitelist and appended rules (API level 5)
+**Test for it:** `getInfo` -> `api.level >= 5` or `"exclude_whitelist"` / `"routing_append"` in `api.features`.
+
+```json
+{ "exclude": { "listMode": "whitelist", "apps": ["com.example.app"] },
+  "routing": { "mode": "append", "rules": [ { "domain": "geosite:google", "outboundTag": "direct" } ] } }
+```
+
+- `exclude.listMode`: `"blacklist"` (default): the listed apps bypass the proxy. `"whitelist"`: only the listed apps (and system UIDs) are proxied. A whitelist with no valid app is ignored.
+- `exclude.mode: "add"`: Extends the user's setup. While their Exclude Apps is on, their list mode is kept: apps are added to the list, or removed from it when `listMode` is the opposite one.
+- `routing.mode`: `"replace"` (default), `"prepend"` (before the user's rules) or `"append"` (after them; a user's catch-all rule still wins).

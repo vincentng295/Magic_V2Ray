@@ -430,3 +430,17 @@ Intent i = new Intent("com.huskydg.magicv2ray.action.CONNECT").setPackage("com.h
 i.putExtra("overrides", ov.toString());
 startActivity(i);
 ```
+
+---
+
+### Белый список и добавление правил в конец (уровень API 5)
+**Проверка:** `getInfo` -> `api.level >= 5` или `"exclude_whitelist"` / `"routing_append"` в `api.features`.
+
+```json
+{ "exclude": { "listMode": "whitelist", "apps": ["com.example.app"] },
+  "routing": { "mode": "append", "rules": [ { "domain": "geosite:google", "outboundTag": "direct" } ] } }
+```
+
+- `exclude.listMode`: `"blacklist"` (по умолчанию): приложения из списка идут мимо прокси. `"whitelist"`: через прокси идут только приложения из списка (и системные UID). Белый список без единого корректного приложения игнорируется.
+- `exclude.mode: "add"`: Дополняет настройки пользователя. Пока у него включены исключения, сохраняется его режим списка: приложения добавляются в список или удаляются из него, если `listMode` противоположный.
+- `routing.mode`: `"replace"` (по умолчанию), `"prepend"` (перед правилами пользователя) или `"append"` (после них; его правило «всё остальное» остаётся главнее).

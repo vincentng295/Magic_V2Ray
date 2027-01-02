@@ -415,3 +415,17 @@ Các DNS server dùng **chỉ** để phân giải địa chỉ mà outbound s�
 ```
 
 Chuỗi tối đa 2000 ký tự: các mục ngăn cách bằng dấu phẩy hoặc khoảng trắng; `localdns` là các resolver của thiết bị. Bỏ trống hoặc không gửi thì giữ thiết lập của người dùng; giá trị của người dùng không bao giờ bị đổi.
+
+---
+
+### Whitelist và append rule (API level 5)
+**Cách kiểm tra:** `getInfo` -> `api.level >= 5` hoặc `"exclude_whitelist"` / `"routing_append"` trong `api.features`.
+
+```json
+{ "exclude": { "listMode": "whitelist", "apps": ["com.example.app"] },
+  "routing": { "mode": "append", "rules": [ { "domain": "geosite:google", "outboundTag": "direct" } ] } }
+```
+
+- `exclude.listMode`: `"blacklist"` (mặc định): app trong danh sách đi thẳng, không qua proxy. `"whitelist"`: chỉ app trong danh sách (và UID hệ thống) đi qua proxy. Whitelist không có app hợp lệ nào sẽ bị bỏ qua.
+- `exclude.mode: "add"`: Bổ sung vào thiết lập của người dùng. Khi họ đang bật Exclude Apps thì giữ nguyên chế độ của họ: app được thêm vào danh sách, hoặc bị gỡ khỏi danh sách nếu `listMode` ngược lại.
+- `routing.mode`: `"replace"` (mặc định), `"prepend"` (trước rule của người dùng) hoặc `"append"` (sau rule của họ; rule catch-all của người dùng vẫn được ưu tiên).

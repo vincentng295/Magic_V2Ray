@@ -254,7 +254,11 @@ public class ExternalPromptActivity extends Activity {
             else if (e[0].equals("hosts")) n = o.optJSONObject("entries") == null ? 0 : o.optJSONObject("entries").length();
             else n = o.length();
             if (sb.length() > 0) sb.append('\n');
-            sb.append(getString(R.string.ext_ov_item, getString(getResources().getIdentifier(e[1], "string", getPackageName())), n));
+            String key = e[1];
+            if (e[0].equals("exclude") && "whitelist".equals(o.optString("listMode")) && o.optBoolean("enabled", true)) {
+                key = "ext_ov_whitelist";     // the opposite meaning: say so before the user agrees
+            }
+            sb.append(getString(R.string.ext_ov_item, getString(getResources().getIdentifier(key, "string", getPackageName())), n));
         }
         JSONArray as = ov.optJSONArray("assets");
         if (as != null && as.length() > 0) {

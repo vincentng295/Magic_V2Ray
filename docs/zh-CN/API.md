@@ -430,3 +430,17 @@ Intent i = new Intent("com.huskydg.magicv2ray.action.CONNECT").setPackage("com.h
 i.putExtra("overrides", ov.toString());
 startActivity(i);
 ```
+
+---
+
+### 白名单与追加规则（API 级别 5）
+**检测方法：** `getInfo` -> `api.level >= 5` 或 `"exclude_whitelist"` / `"routing_append"` 位于 `api.features`.
+
+```json
+{ "exclude": { "listMode": "whitelist", "apps": ["com.example.app"] },
+  "routing": { "mode": "append", "rules": [ { "domain": "geosite:google", "outboundTag": "direct" } ] } }
+```
+
+- `exclude.listMode`: `"blacklist"`（默认）：列表中的应用绕过代理。`"whitelist"`：仅列表中的应用（及系统 UID）走代理。没有任何有效应用的白名单会被忽略。
+- `exclude.mode: "add"`: 在用户设置基础上扩展。用户开启了应用排除时保留其列表模式：应用会加入列表；若 `listMode` 相反，则从列表中移除。
+- `routing.mode`: `"replace"`（默认）、`"prepend"`（在用户规则之前）或 `"append"`（在其之后；用户的兜底规则仍然优先）。

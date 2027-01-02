@@ -489,8 +489,8 @@ final class ExternalSession {
      * <pre>
      * { "traffic": { "mux": true, "mtu": 1400, "directDns": "...", ... },
      *   "network": { "networkMode": 1, "allowTether": false, "bypassIfaces": ["tailscale0"], ... },
-     *   "exclude": { "apps": ["pkg", ...], "mode": "replace" | "add", "enabled": true },
-     *   "routing": { "domainStrategy": "IPIfNonMatch", "mode": "replace" | "prepend",
+     *   "exclude": { "apps": ["pkg", ...], "mode": "replace" | "add", "listMode": "blacklist" | "whitelist", "enabled": true },
+     *   "routing": { "domainStrategy": "IPIfNonMatch", "mode": "replace" | "prepend" | "append",
      *                "outbounds": [ { "name": "work", "uri": "vless://..." | "freedom://localhost" | "chain://localhost/?hopList=..." } ],
      *                "rules": [ { "domain": "geosite:google", "ip": "", "port": "", "protocol": "", "network": "",
      *                             "sourceIP": "192.168.43.0/24", "sourcePort": "1000-2000",
@@ -552,8 +552,13 @@ final class ExternalSession {
                 }
                 ex.put("apps", apps);
                 ex.put("mode", "add".equals(inEx.optString("mode")) ? "add" : "replace");
-                ex.put("enabled", !inEx.has("enabled") || inEx.optBoolean("enabled", true));
-                out.put("exclude", ex);
+                boolean enabled = !inEx.has("enabled") || inEx.optBoolean("enabled", true);
+                ex.put("enabled", enabled);
+                // API level 5. Only written for a whitelist: a missing key means blacklist, as before.
+                boolean whitelist = "whitelist".equals(inEx.optString("listMode"));
+                if (whitelist) ex.put("listMode", "whitelist");
+                // A whitelist without a single app would capture nothing (and a VpnService cannot express it).
+                if (!whitelist || !enabled || apps.length() > 0) out.put("exclude", ex);
             }
 
             JSONObject inRt = in.optJSONObject("routing");
@@ -603,7 +608,8 @@ final class ExternalSession {
                         rules.put(o);
                     }
                     rt.put("rules", rules);
-                    rt.put("mode", "prepend".equals(inRt.optString("mode")) ? "prepend" : "replace");
+                    String mode = inRt.optString("mode");
+                    rt.put("mode", "prepend".equals(mode) || "append".equals(mode) ? mode : "replace");
                 }
                 if (rt.length() > 0) out.put("routing", rt);
             }

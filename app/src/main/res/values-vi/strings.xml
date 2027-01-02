@@ -90,6 +90,7 @@
     <string name="ext_ov_traffic">Thiết lập lưu lượng</string>
     <string name="ext_ov_network">Thiết lập mạng</string>
     <string name="ext_ov_exclude">Ứng dụng loại trừ</string>
+    <string name="ext_ov_whitelist">Chỉ proxy các ứng dụng này</string>
     <string name="ext_ov_routing">Quy tắc định tuyến</string>
     <string name="ext_ov_hosts">Hosts tùy chỉnh</string>
     <string name="ext_ov_item">%1$s: %2$d</string>

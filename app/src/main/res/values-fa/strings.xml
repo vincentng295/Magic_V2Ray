@@ -90,6 +90,7 @@
     <string name="ext_ov_traffic">تنظیمات ترافیک</string>
     <string name="ext_ov_network">تنظیمات شبکه</string>
     <string name="ext_ov_exclude">برنامه‌های مستثنا</string>
+    <string name="ext_ov_whitelist">فقط این برنامه‌ها از پراکسی عبور می‌کنند</string>
     <string name="ext_ov_routing">قوانین مسیریابی</string>
     <string name="ext_ov_hosts">هاست‌های سفارشی</string>
     <string name="ext_ov_item">%1$s: %2$d</string>

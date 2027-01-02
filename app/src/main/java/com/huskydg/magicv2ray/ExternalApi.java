@@ -45,8 +45,10 @@ final class ExternalApi {
      * Level 4: custom outbounds ({@code overrides.routing.outbounds}): extra nodes the request defines itself, kept apart
      * from the user's nodes, that routing rules can target by their own name besides proxy / direct / block; and
      * {@code overrides.traffic.dnsOutboundDomain}, the DNS servers that resolve the domain of an outbound's address.
+     * Level 5: {@code overrides.exclude.listMode} ("whitelist": only the listed apps are proxied) and
+     * {@code overrides.routing.mode} "append" (the request's rules go after the user's own).
      */
-    static final int API_LEVEL = 4;
+    static final int API_LEVEL = 5;
 
     static final String ACTION_GET_INFO = "com.huskydg.magicv2ray.action.GET_INFO";
     static final String ACTION_STATE_CHANGED = "com.huskydg.magicv2ray.event.STATE_CHANGED";
@@ -157,7 +159,7 @@ final class ExternalApi {
                 .put("features", arr("connect", "disconnect", "overrides", "exclude", "info", "state_events", "state_provider",
                         "nodes", "node_access_request", "connect_freedom", "connect_chain", "connect_nodeid",
                         "overrides_unlimited", "overrides_uri", "custom_assets", "connect_policygroup",
-                        "custom_outbounds", "dns_outbound_domain"));
+                        "custom_outbounds", "dns_outbound_domain", "exclude_whitelist", "routing_append"));
     }
 
     /**

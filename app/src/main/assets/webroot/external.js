@@ -448,11 +448,17 @@ function _extMergeSettings(ov) {
         const { bypassIfaces, ...rest } = ov.network;
         Object.assign(m, rest);
     }
-    if (ov.exclude) m.excludeApps = ov.exclude.enabled !== false;
+    if (ov.exclude) {
+        m.excludeApps = ov.exclude.enabled !== false;
+        m.excludeMode = _extExcludeMode(ov.exclude);
+    }
     if (ov.routing) {
         if (ov.routing.domainStrategy) m.domainStrategy = ov.routing.domainStrategy;
         if (Array.isArray(ov.routing.rules)) {
-            m.routingRules = ov.routing.mode === 'prepend' ? ov.routing.rules.concat(m.routingRules || []) : ov.routing.rules;
+            const own = m.routingRules || [];
+            m.routingRules = ov.routing.mode === 'prepend' ? ov.routing.rules.concat(own)
+                : ov.routing.mode === 'append' ? own.concat(ov.routing.rules)
+                : ov.routing.rules;
         }
         // API level 4: the request's own outbounds, a { name: uri } map apart from the user's saved nodes.
         if (Array.isArray(ov.routing.outbounds) && ov.routing.outbounds.length) {
@@ -546,6 +552,9 @@ async function _extHandleConnectInner(req) {
             if (isPlainTrojanUri(o.uri)) warnings.push(t('warn_plain_trojan', { name: label }));
         });
     }
+    if (ov.exclude && ov.exclude.listMode === 'whitelist' && ov.exclude.enabled !== false && req.trusted !== true) {
+        warnings.push(t('ext_warn_whitelist'));
+    }
     if (Array.isArray(ov.assets) && ov.assets.length && req.trusted !== true) {
         warnings.push(t('ext_warn_assets', { files: ov.assets.map(a => `${a.name} (${a.sha256 ? String(a.sha256).slice(0, 12) : '?'})`).join(', ') }));
     }
@@ -601,6 +610,17 @@ async function _extBypassContent(ov) {
     return list.length ? list.join(',') : '-';
 }
 
+function _extListMode(v) {
+    return v === 'whitelist' ? 'whitelist' : 'blacklist';
+}
+
+// The list mode a session runs with. "add" extends the user's own setup, so while the user's Exclude Apps switch is on
+// their mode wins and the request's apps are translated into it (see _extExcludeListContent).
+function _extExcludeMode(e) {
+    if (e.mode === 'add' && advSettings.excludeApps) return _extListMode(advSettings.excludeMode);
+    return _extListMode(e.listMode);
+}
+
 // Effective exclude list of a session, or null when it does not override the list.
 async function _extExcludeListContent(ov) {
     const e = ov.exclude;
@@ -609,7 +629,14 @@ async function _extExcludeListContent(ov) {
     if (e.mode === 'add') {
         const cur = await _extExec(`cat ${shQuote(EXCLUDE_LIST_FILE)} 2>/dev/null`);
         const have = String(cur.out || '').split('\n').map(x => x.trim()).filter(Boolean);
-        apps = have.concat(apps.filter(a => !have.includes(a)));
+        const want = _extListMode(e.listMode);
+        if (_extExcludeMode(e) !== want) {
+            // Blacklisting under the user's whitelist (or the reverse) takes the apps off their list.
+            apps = have.filter(a => !apps.includes(a));
+        } else if (_extListMode(advSettings.excludeMode) === want) {
+            apps = have.concat(apps.filter(a => !have.includes(a)));
+        }
+        // else: the user's switch is off and their stored list means the opposite: only the request's apps
     }
     return apps.length ? apps.join('\n') + '\n' : '';
 }
