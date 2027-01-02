@@ -499,6 +499,7 @@ function applyExcludeChanges() {
                 showToast(t('toast_settings_saved'), 'success');
                 applyActiveConfig({
                     force: true,
+                    onlyIfRunning: true,     // saving the list must not start a stopped core
                     onDone: () => {
                         _exclude.committing = false;
                         if (_exclude.dirty && document.getElementById('set-exclude-autoapply').checked) {
