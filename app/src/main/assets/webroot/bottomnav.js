@@ -51,6 +51,8 @@
     function sync() {
         layout();
         var id = current();
+        // Bottom bar: the app header (title, status, Start/Stop) is shown on Home only (see style.css).
+        document.documentElement.classList.toggle('mg-no-header', id !== 'tab-dashboard');
         var key = (id === 'tab-dashboard' || id === 'tab-log') ? id : 'tab-hub';
         for (var i = 0; i < btns.length; i++) {
             var on = btns[i].getAttribute('data-mg') === key;

@@ -4058,3 +4058,6 @@ html[data-ui="bottombar"] .dash-card { border-radius: 20px; }
         box-shadow: inset 0 0 0 1px var(--md-primary);
     }
 }
+
+/* Bottom-bar interface: header on Home only (bottomnav.js sets .mg-no-header on the other pages) */
+html[data-ui="bottombar"].mg-no-header .container > header { display: none; }
