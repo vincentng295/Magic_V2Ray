@@ -15,7 +15,7 @@
         var boxes = ['#lan-bypass-list', '#btn-export-logs'].map(function (s) { return '.settings-group-box:has(' + s + ')'; });
         var style = document.createElement('style');
         style.textContent = rows.concat(boxes, ['#bypassiface-sub-fields', '#enableipv6ula-sub-fields', '#shizuku-share-box', '#socks-loopback-box',
-            '#nonroot-notice', '.root-only-note', '[data-tab="tab-access"]']).join(',') + '{display:none !important}';
+            '#nonroot-notice', '#btn-log-export', '.root-only-note', '[data-tab="tab-access"]']).join(',') + '{display:none !important}';
         document.head.appendChild(style);
     }
     window.writeFileB64 = function (path, content, callback) {

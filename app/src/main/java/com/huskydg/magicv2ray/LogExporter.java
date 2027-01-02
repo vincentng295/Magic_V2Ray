@@ -40,7 +40,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * "Export app logs" (App settings tab).
+ * "Export app logs" (App settings tab and the Log tab toolbar).
  *
  * Builds one zip with everything useful for a bug report:
  *
@@ -369,7 +369,7 @@ final class LogExporter {
             if (wv != null) line(sb, "WebView", wv.packageName + " " + wv.versionName);
         } catch (RuntimeException ignored) {
         }
-        line(sb, "Run mode", nonRoot ? "Non-root (VpnService)" : "Root (iptables / policy routing)");
+        line(sb, "Run mode", nonRoot ? (RunMode.isProxyOnly(c) ? "Proxy only" : "Non-root (VpnService)") : "Root (iptables / policy routing)");
 
         // ---- system tools (run as root in root mode, as the app otherwise)
         String script = ""

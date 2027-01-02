@@ -1,4 +1,4 @@
-// "Export app logs" (App settings tab).
+// "Export app logs" (App settings tab and the Log tab toolbar).
 //
 // The WebUI builds the two files that need knowledge of its own state:
 //   settings.txt  every option of the Traffic / Network settings tabs with its ENGLISH label
@@ -18,12 +18,17 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
+    var BUTTON_IDS = ['btn-export-logs', 'btn-log-export'];
+
+    function buttons() { return BUTTON_IDS.map($).filter(Boolean); }
+
     function init() {
-        var btn = $('btn-export-logs');
-        if (!btn) return;
         // Only the APK host can write the zip; a plain browser has no ksu.exportLogs.
-        if (!(window.ksu && typeof window.ksu.exportLogs === 'function')) { btn.disabled = true; return; }
-        btn.addEventListener('click', exportLogs);
+        var supported = !!(window.ksu && typeof window.ksu.exportLogs === 'function');
+        buttons().forEach(function (btn) {
+            if (supported) btn.addEventListener('click', exportLogs);
+            else btn.disabled = true;
+        });
     }
 
     // ------------------------------------------------------------ english labels
@@ -228,7 +233,7 @@
             L.push('');
         }
         L.push('== App ==');
-        L.push('  Root mode: ' + (nonRoot ? 'NO - Non-root (Android VpnService)' : 'YES - Root (iptables / policy routing)'));
+        L.push('  Root mode: ' + (nonRoot ? (MV_PROXYONLY ? 'NO - Proxy only' : 'NO - Non-root (Android VpnService)') : 'YES - Root (iptables / policy routing)'));
         L.push('  Engine status: ' + (engineStatus || '(unknown)'));
         L.push('  Module version: ' + ((verEl && verEl.textContent) || '(unknown)'));
         L.push('  UI language: ' + (typeof currentLang !== 'undefined' ? currentLang : '(unknown)'));
@@ -358,11 +363,10 @@
             return;
         }
         busy = true;
-        var btn = $('btn-export-logs');
-        if (btn) btn.disabled = true;
+        buttons().forEach(function (b) { b.disabled = true; });
         showToast(t('toast_export_logs_busy'), 'info');
 
-        var done = function () { busy = false; if (btn) btn.disabled = false; };
+        var done = function () { busy = false; buttons().forEach(function (b) { b.disabled = false; }); };
         var engineStatus = '', excludeList = [];
 
         execShell(MODDIR + '/bin/xhuskydg_helper proxy_control status', function (status, stderr, errno) {
