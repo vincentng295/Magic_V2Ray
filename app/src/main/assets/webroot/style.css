@@ -3961,3 +3961,48 @@ html[data-ui="bottombar"] .dash-card { border-radius: 20px; }
     }
     html[data-ui="bottombar"] .mg-nav button { flex: 0 0 auto; max-width: none; width: 100%; }
 }
+
+/* Wide / landscape: two panes (see bottomnav.js). Only panels tagged mg-left / mg-right / mg-full are laid out. */
+@media (orientation: landscape) and (max-height: 600px), (min-width: 900px) {
+    html[data-ui="bottombar"] .container {
+        display: grid;
+        grid-template-columns: minmax(300px, 460px) minmax(0, 1fr);
+        column-gap: 20px;
+        align-content: start;
+        max-width: none;
+        margin: 0;
+    }
+    html[data-ui="bottombar"] .container > header { grid-column: 1; grid-row: 1; position: static; }
+    html[data-ui="bottombar"] .tab-content.mg-left { display: block; grid-column: 1; grid-row: 2; min-width: 0; }
+    html[data-ui="bottombar"] .tab-content.mg-full { display: block; grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+    html[data-ui="bottombar"] .tab-content.mg-right {
+        display: block; grid-column: 2; grid-row: 1 / span 2;
+        position: sticky; top: 16px; align-self: start;
+        max-height: calc(100vh - 32px); overflow-y: auto; min-width: 0;
+        padding-top: 16px;
+    }
+    html[data-ui="bottombar"] .mg-hub-row.selected { background: var(--md-secondary-container, var(--md-outline-variant)); }
+}
+
+/* Two-pane fix: the page itself no longer scrolls; each pane scrolls on its own, so sticky bars stick to their pane */
+@media (orientation: landscape) and (max-height: 600px), (min-width: 900px) {
+    html[data-ui="bottombar"],
+    html[data-ui="bottombar"] body { height: 100%; overflow: hidden; }
+    html[data-ui="bottombar"] .container {
+        --app-header-h: 0px;
+        height: 100vh; height: 100dvh;
+        grid-template-rows: auto minmax(0, 1fr);
+        padding-bottom: 0;
+        overflow: hidden;
+    }
+    html[data-ui="bottombar"] .container > header { margin-bottom: 8px; }
+    html[data-ui="bottombar"] .tab-content.mg-left,
+    html[data-ui="bottombar"] .tab-content.mg-full {
+        overflow-y: auto; overflow-x: hidden; padding-bottom: 24px; scrollbar-width: thin;
+    }
+    html[data-ui="bottombar"] .tab-content.mg-right {
+        position: static; top: auto; max-height: none; height: 100%;
+        overflow-y: auto; overflow-x: hidden; padding: 0 0 24px; scrollbar-width: thin;
+    }
+    html[data-ui="bottombar"] .tab-content .view-head { top: 0; }
+}

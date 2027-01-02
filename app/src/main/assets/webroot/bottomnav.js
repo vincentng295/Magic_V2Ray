@@ -12,7 +12,43 @@
         var el = document.querySelector('.tab-content.active');
         return el ? el.id : 'tab-dashboard';
     }
+    // ---- wide / landscape: use the free space as a second pane (master-detail)
+    //   Home     -> Dashboard | Log
+    //   Log      -> Log full width
+    //   Settings -> settings list | the selected settings page
+    // Layout is only a set of classes (mg-left / mg-right / mg-full) on the tab panels; switchTab() is untouched.
+    var mq = window.matchMedia ? matchMedia('(orientation: landscape) and (max-height: 600px), (min-width: 900px)') : null;
+    var tabs = document.querySelectorAll('.tab-content');
+    var hub = document.getElementById('tab-hub'), logTab = document.getElementById('tab-log');
+    var lastDetail = 'tab-settings', logPane = false;
+    function setCls(el, cls, on) { if (el) el.classList.toggle(cls, on); }
+    function layout() {
+        var split = !!(mq && mq.matches) && document.documentElement.getAttribute('data-ui') === 'bottombar';
+        var id = current(), left = null, right = null, full = null, wantLog = false;
+        if (split) {
+            if (id === 'tab-hub') {                       // nothing selected yet: open the last (or first) settings page
+                if (typeof window.switchTab === 'function') { window.switchTab(lastDetail); return; }
+            } else if (id === 'tab-dashboard') {
+                left = document.getElementById(id); right = logTab; wantLog = true;
+            } else if (id === 'tab-log') {
+                full = logTab;
+            } else {
+                lastDetail = id; left = hub; right = document.getElementById(id);
+            }
+        }
+        for (var i = 0; i < tabs.length; i++) {
+            setCls(tabs[i], 'mg-left', tabs[i] === left);
+            setCls(tabs[i], 'mg-right', tabs[i] === right);
+            setCls(tabs[i], 'mg-full', tabs[i] === full);
+        }
+        var rows = document.querySelectorAll('.mg-hub-row');
+        for (var j = 0; j < rows.length; j++) rows[j].classList.toggle('selected', split && rows[j].getAttribute('data-tab') === id);
+        // The Log panel beside the Dashboard needs the same live refresh the Log tab has.
+        if (wantLog && !logPane) { logPane = true; if (typeof window.startLogAutoRefresh === 'function') window.startLogAutoRefresh(); }
+        else if (!wantLog && logPane) { logPane = false; if (id !== 'tab-log' && typeof window.stopLogAutoRefresh === 'function') window.stopLogAutoRefresh(); }
+    }
     function sync() {
+        layout();
         var id = current();
         var key = (id === 'tab-dashboard' || id === 'tab-log') ? id : 'tab-hub';
         for (var i = 0; i < btns.length; i++) {
@@ -26,5 +62,6 @@
     document.querySelectorAll('.tab-content').forEach(function (el) {
         mo.observe(el, { attributes: true, attributeFilter: ['class'] });
     });
+    if (mq) { try { mq.addEventListener('change', sync); } catch (e) { mq.addListener(sync); } }
     sync();
 })();
